@@ -334,13 +334,13 @@ Stable `area.kind` codes, same form as the app's `error.code`
 | workers.dev URL | `https://theodore-cloud-staging.theodore-cloud.workers.dev` | `https://theodore-cloud.theodore-cloud.workers.dev` |
 | Web app (`theodore-web[-staging]`, `docs/mobile.md`) | `https://app-staging.theodore.cloud` (workers.dev: `https://theodore-web-staging.theodore-cloud.workers.dev`) | `https://app.theodore.cloud` (workers.dev: `https://theodore-web.theodore-cloud.workers.dev`) |
 | WorkOS client id (`wrangler.toml` var) | `client_01M5RM1W36AHHEGBE37QD3PS6K` | `client_01M5RMBK860S2JJZNWJDDSH0BM` |
-| WorkOS API key | Worker secret `WORKOS_API_KEY` | Worker secret `WORKOS_API_KEY` |
+| WorkOS API key | Worker secret `WORKOS_API_KEY`, from GitHub `WORKOS_API_KEY_STAGING` | Worker secret `WORKOS_API_KEY`, from GitHub `WORKOS_API_KEY_PRODUCTION` |
 | Web app origins (`WEB_ORIGINS` var) | `https://app-staging.theodore.cloud,https://theodore-web-staging.theodore-cloud.workers.dev` | `https://app.theodore.cloud,https://theodore-web.theodore-cloud.workers.dev` |
 | Expo access token (optional) | Worker secret `EXPO_ACCESS_TOKEN` | Worker secret `EXPO_ACCESS_TOKEN` |
 | PostHog person deletion (optional, `docs/telemetry.md` "Account deletion") | Worker secret `POSTHOG_PERSONAL_API_KEY`, vars `POSTHOG_PROJECT_ID`, `POSTHOG_API_HOST` | same |
 | Environment name (`THEODORE_ENV` var; `deployment.environment.name`) | `staging` | `production` |
 | New Relic OTLP endpoint (`THEODORE_OTLP_ENDPOINT` var) | `https://otlp.nr-data.net` in `wrangler.toml` | same |
-| New Relic license key (`THEODORE_OTLP_HEADERS`, `api-key=<key>`) | Worker secret ("Pending" below) | same |
+| New Relic license key (`THEODORE_OTLP_HEADERS`, `api-key=<key>`) | Worker secret, from GitHub ("Accounts" below) | same |
 | Blob bucket (`BLOBS` binding, R2) | `theodore-blobs-staging` | `theodore-blobs` |
 | Deployed by | push to `staging` | push to `main` |
 
@@ -360,16 +360,23 @@ secret `CLOUDFLARE_ACCOUNT_ID`, never in the repo.
 | R2 | `theodore-blobs-staging`, `theodore-blobs` |
 | Durable Objects | `OrgHub`, one per org, per Worker |
 
-One-time secrets per environment (`--env staging`, then `--env production`,
-run in `cloud/`); a deploy keeps them:
+Worker secrets live in GitHub (Settings → Secrets and variables →
+Actions → **Secrets**); the account only receives them. `cloud.yml` sets
+them on the Worker after every deploy with one `wrangler secret bulk` per
+environment (values on stdin, never printed), so a fresh or moved account
+needs nothing set by hand:
 
-```
-wrangler secret put WORKOS_API_KEY              # required
-openssl rand -base64 48 | wrangler secret put MCP_KEY_WRAP   # MCP ("MCP" below)
-wrangler secret put POSTHOG_PERSONAL_API_KEY    # optional, account deletion
-wrangler secret put EXPO_ACCESS_TOKEN           # optional, enhanced push security
-THEODORE_OTLP_HEADERS                           # set by cloud.yml on each deploy
-```
+| Worker secret | GitHub secret | |
+| --- | --- | --- |
+| `WORKOS_API_KEY` | `WORKOS_API_KEY_STAGING`, `WORKOS_API_KEY_PRODUCTION` | required: missing fails the job before the deploy |
+| `MCP_KEY_WRAP` | `MCP_KEY_WRAP_STAGING`, `MCP_KEY_WRAP_PRODUCTION` (`openssl rand -base64 48`) | required ("MCP" below) |
+| `POSTHOG_PERSONAL_API_KEY` | `POSTHOG_PERSONAL_API_KEY` | optional, account deletion |
+| `EXPO_ACCESS_TOKEN` | `EXPO_ACCESS_TOKEN` | optional, enhanced push security |
+| `THEODORE_OTLP_HEADERS` | `THEODORE_OTLP_HEADERS` | optional, New Relic |
+
+An empty optional one is left out: the Worker keeps its current value, if
+any. Changing `MCP_KEY_WRAP` makes every MCP device key unreadable, so keep
+the GitHub value stable.
 
 The account was moved from a shared one in 2026-11: KV, R2 and Durable
 Objects started empty there (devices pair again, MCP devices are made
@@ -410,9 +417,9 @@ app[-staging].theodore.cloud  ─▶ theodore-web[-staging]     the web app
   and the new web origin as an allowed CORS origin ("MCP" checklist,
   `docs/releasing.md` "WorkOS redirects to register").
 
-- The API key is set by the owner, never in git or CI:
-  `wrangler secret put WORKOS_API_KEY --env staging|production`. A deploy
-  keeps it.
+- The API key is never in git: it is the GitHub secret
+  `WORKOS_API_KEY_STAGING|PRODUCTION`, put on the Worker by every deploy
+  ("Accounts" above).
 - Client ids are public: plain vars in `cloud/wrangler.toml`.
 - The key is also the client secret for the organization-selection grant.
 - `EXPO_ACCESS_TOKEN` is needed only if the Expo project turns on
@@ -421,21 +428,21 @@ app[-staging].theodore.cloud  ─▶ theodore-web[-staging]     the web app
 - New Relic (`docs/telemetry.md` "Cloud") lives in GitHub only, under the
   names `build.yml` already uses: the repository secret
   `THEODORE_OTLP_HEADERS` (`api-key=<ingest license key>`) and variable
-  `THEODORE_OTLP_ENDPOINT`. `cloud.yml` is meant to carry them to each
-  Worker on deploy ("Pending" below); until it does, the Workers have no
-  secret and send nothing: everything stays in Workers Logs and the relay
+  `THEODORE_OTLP_ENDPOINT`. `cloud.yml` carries them to each Worker on
+  deploy (below); without the secret, the Workers send nothing: everything stays in Workers Logs and the relay
   answers `202` and drops, so local dev and a fresh environment work the
   same. EU accounts: `https://otlp.eu01.nr-data.net`.
 
 ### New Relic secret in the deploy workflow
 
 `cloud.yml` passes `vars.THEODORE_OTLP_ENDPOINT` to the deploy (`--var`) and,
-after it, puts `secrets.THEODORE_OTLP_HEADERS` on the Worker with `wrangler
-secret put` (skipped when the secret is empty: the Worker keeps its value).
+after it, puts `secrets.THEODORE_OTLP_HEADERS` on the Worker in the same
+`wrangler secret bulk` as the other secrets (left out when empty: the
+Worker keeps its value).
 
 ```text
 vars.THEODORE_OTLP_ENDPOINT   ─▶ --var on deploy (unset: the wrangler.toml default)
-secrets.THEODORE_OTLP_HEADERS ─▶ wrangler secret put, after the deploy (empty: skipped)
+secrets.THEODORE_OTLP_HEADERS ─▶ wrangler secret bulk, after the deploy (empty: left out)
 ```
 
 ## Local dev
@@ -469,8 +476,8 @@ also creates the custom domains ("Hosts on theodore.cloud" above).
 Needed before the first deploy works; done.
 
 1. `pnpm -C cloud exec wrangler login`
-2. `wrangler secret put WORKOS_API_KEY --env staging`, then `--env production`
-   (run in `cloud/`).
+2. The Worker secrets as GitHub secrets ("Accounts" above); the deploy
+   puts them on the Workers.
 3. GitHub → Settings → Secrets and variables → Actions → **Secrets**:
    `CLOUDFLARE_API_TOKEN` (Workers Scripts: Edit; Zone: Read, DNS: Edit
    and Workers Routes: Edit on theodore.cloud for the custom domains) and
@@ -478,11 +485,9 @@ Needed before the first deploy works; done.
 4. The theodore.cloud zone active on the same account; the hosts
    themselves come from the deploy (`routes` in the wrangler configs,
    "Hosts on theodore.cloud" above).
-5. Optional: the New Relic key on each Worker, by the deploy steps once
-   they land ("Pending" above) or by hand,
-   `wrangler secret put THEODORE_OTLP_HEADERS --env staging|production`
-   (value `api-key=<ingest license key>`). Without it nothing is sent to
-   New Relic.
+5. Optional: the GitHub secret `THEODORE_OTLP_HEADERS` (value
+   `api-key=<ingest license key>`); the deploy puts it on each Worker.
+   Without it nothing is sent to New Relic.
 6. The blob buckets ("Blobs" below), one per environment, and the
    lifecycle rule that drops a chunk after a day. **A deploy fails until
    the environment's bucket exists** (`wrangler.toml` binds it), so this
@@ -1079,9 +1084,9 @@ Per environment (staging, production):
 
 - [x] `OAUTH_KV`: a KV namespace per environment, bound in `wrangler.toml`
       (`wrangler kv namespace create OAUTH_KV --env <env>`).
-- [ ] `MCP_KEY_WRAP` secret per environment, again in Theodore's own
-      account ("Accounts" above) (`openssl rand -base64 48 |
-      wrangler secret put MCP_KEY_WRAP --env <env>`). Never in git. Changing
+- [ ] `MCP_KEY_WRAP` per environment: the GitHub secrets
+      `MCP_KEY_WRAP_STAGING|PRODUCTION` (`openssl rand -base64 48`), put
+      on the Worker by every deploy ("Accounts" above). Never in git. Changing
       it makes every MCP device key unreadable: those devices must be made
       again (and trusted again on the computers).
 - [x] WorkOS staging ─▶ Redirects: `https://mcp-staging.theodore.cloud/oauth/callback`

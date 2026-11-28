@@ -47,8 +47,9 @@ push main    ─ cloud/** ─▶ theodore-cloud         ─▶ https://api.theod
 
 It needs the `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` secrets
 (the token with Zone: Read, DNS: Edit and Workers Routes: Edit on
-theodore.cloud, since the deploy creates the custom domains); the WorkOS
-API key is a Worker secret, never in CI. The `*.theodore-cloud.workers.dev`
+theodore.cloud, since the deploy creates the custom domains); the Worker
+secrets (WorkOS API key, `MCP_KEY_WRAP`, …) are GitHub secrets the deploy
+puts on each Worker (`docs/cloud.md` "Accounts"). The `*.theodore-cloud.workers.dev`
 URLs answer too. Setup and details: `docs/cloud.md`.
 
 ### Mobile and web

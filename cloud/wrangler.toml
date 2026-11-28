@@ -1,7 +1,7 @@
 # Theodore cloud (docs/cloud.md). One Worker per channel; each talks to its
-# own WorkOS environment. Secrets are never in this file:
-#   wrangler secret put WORKOS_API_KEY --env staging
-#   wrangler secret put WORKOS_API_KEY --env production
+# own WorkOS environment. Secrets are never in this file: they are GitHub
+# secrets that cloud.yml puts on the Worker after every deploy
+# (`wrangler secret bulk`, docs/cloud.md "Accounts").
 # Local `wrangler dev` reads WORKOS_API_KEY from .dev.vars (gitignored).
 # Optional: EXPO_ACCESS_TOKEN (secret), only if the Expo project turns on
 # "enhanced push security". MCP: MCP_KEY_WRAP (secret, ≥ 32 chars) and the
@@ -20,9 +20,8 @@
 # no renames or deletes.
 #
 # Telemetry (docs/telemetry.md "Cloud"): THEODORE_OTLP_ENDPOINT (var, per
-# environment) and the secret THEODORE_OTLP_HEADERS ("api-key=<license key>"):
-#   wrangler secret put THEODORE_OTLP_HEADERS --env staging|production
-# (or the deploy steps pending in docs/cloud.md). Without both, nothing
+# environment) and the secret THEODORE_OTLP_HEADERS ("api-key=<license key>"),
+# set by cloud.yml from the GitHub secret of that name. Without both, nothing
 # leaves the Worker and the relay drops what it gets.
 # THEODORE_ENV names deployment.environment.name.
 #
