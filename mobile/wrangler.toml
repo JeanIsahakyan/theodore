@@ -4,8 +4,8 @@
 #   wrangler deploy --env production   → theodore-web          (app.theodore.cloud)
 # Each environment's `routes` entry is a Workers custom domain on the
 # theodore.cloud zone: the deploy creates its DNS record and certificate.
-# `workers_dev` stays on so the old `*.prd-instance.workers.dev` URL keeps
-# working (docs/cloud.md "Environments"). theodore.cloud itself and www are
+# `workers_dev` stays on so the `*.theodore-cloud.workers.dev` URL answers
+# too (docs/cloud.md "Environments"). theodore.cloud itself and www are
 # the landing site's (Cloudflare Pages), not this Worker's.
 name = "theodore-web"
 compatibility_date = "2026-11-01"

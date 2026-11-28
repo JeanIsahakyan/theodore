@@ -48,8 +48,8 @@ push main    ─ cloud/** ─▶ theodore-cloud         ─▶ https://api.theod
 It needs the `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` secrets
 (the token with Zone: Read, DNS: Edit and Workers Routes: Edit on
 theodore.cloud, since the deploy creates the custom domains); the WorkOS
-API key is a Worker secret, never in CI. The old `workers.dev` URLs keep
-answering. Setup and details: `docs/cloud.md`.
+API key is a Worker secret, never in CI. The `*.theodore-cloud.workers.dev`
+URLs answer too. Setup and details: `docs/cloud.md`.
 
 ### Mobile and web
 
@@ -516,10 +516,10 @@ with an invalid redirect error:
 A nightly bakes in whichever client id the shell exported; register
 `theodore-nightly://callback` on the environment it uses. The mobile app adds
 `theodore-mobile://callback` and its web origins' `/callback`
-(`https://app[-staging].theodore.cloud`, and the old
-`https://theodore-web[-staging].prd-instance.workers.dev`) to each
+(`https://app[-staging].theodore.cloud`, and the workers.dev
+`https://theodore-web[-staging].theodore-cloud.workers.dev`) to each
 environment; MCP adds `https://mcp[-staging].theodore.cloud/oauth/callback`
-and the old Worker URL's (`docs/cloud.md` "MCP").
+and the Worker's workers.dev URL's (`docs/cloud.md` "MCP").
 
 ## Build colours
 
