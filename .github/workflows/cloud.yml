@@ -14,9 +14,21 @@ name: Cloud
 # needs Workers Scripts: Edit, and for the custom domains in
 # cloud/wrangler.toml (api[-staging] and mcp[-staging].theodore.cloud,
 # created by the deploy) Zone: Read, DNS: Edit and Workers Routes: Edit on
-# the theodore.cloud zone. The WorkOS API key is NOT here: it is a Worker
-# secret the owner sets once per environment with
-# `wrangler secret put WORKOS_API_KEY --env <env>`, and a deploy keeps it.
+# the theodore.cloud zone.
+#
+# Worker secrets live in GitHub; the Cloudflare account only receives them.
+# After each deploy one `wrangler secret bulk` call per environment sets
+# them on the Worker (values go through stdin, never printed), so a fresh
+# or moved account needs nothing set by hand (docs/cloud.md "Accounts"):
+#
+#   WORKOS_API_KEY            ◀─ WORKOS_API_KEY_STAGING | _PRODUCTION    required
+#   MCP_KEY_WRAP              ◀─ MCP_KEY_WRAP_STAGING | _PRODUCTION      required
+#   POSTHOG_PERSONAL_API_KEY  ◀─ POSTHOG_PERSONAL_API_KEY                optional
+#   EXPO_ACCESS_TOKEN         ◀─ EXPO_ACCESS_TOKEN                       optional
+#   THEODORE_OTLP_HEADERS     ◀─ THEODORE_OTLP_HEADERS                   optional
+#
+# A required one missing fails the job before the deploy; an optional one
+# missing is skipped and the Worker keeps its current value, if any.
 # Manual run: pick the environment; production deploys only from main.
 
 on:
@@ -81,6 +93,20 @@ jobs:
       - name: test
         run: pnpm -C cloud test
 
+      - name: required Worker secrets (${{ env.TARGET }})
+        run: |
+          missing=""
+          [ -n "$WORKOS_API_KEY" ] || missing="$missing WORKOS_API_KEY_${SUFFIX}"
+          [ -n "$MCP_KEY_WRAP" ] || missing="$missing MCP_KEY_WRAP_${SUFFIX}"
+          if [ -n "$missing" ]; then
+            echo "::error::missing GitHub secret(s):${missing}. Add them under Settings → Secrets and variables → Actions (docs/cloud.md \"Accounts\")."
+            exit 1
+          fi
+        env:
+          SUFFIX: ${{ env.TARGET == 'production' && 'PRODUCTION' || 'STAGING' }}
+          WORKOS_API_KEY: ${{ env.TARGET == 'production' && secrets.WORKOS_API_KEY_PRODUCTION || secrets.WORKOS_API_KEY_STAGING }}
+          MCP_KEY_WRAP: ${{ env.TARGET == 'production' && secrets.MCP_KEY_WRAP_PRODUCTION || secrets.MCP_KEY_WRAP_STAGING }}
+
       - name: deploy ${{ env.TARGET }}
         run: |
           if [ -n "$THEODORE_OTLP_ENDPOINT" ]; then
@@ -93,14 +119,21 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           THEODORE_OTLP_ENDPOINT: ${{ vars.THEODORE_OTLP_ENDPOINT }}
 
-      - name: New Relic secret (${{ env.TARGET }})
+      # One request for every secret: node builds the JSON from the env
+      # (empty optional ones left out) and pipes it to wrangler on stdin.
+      - name: Worker secrets (${{ env.TARGET }})
         run: |
-          if [ -z "$THEODORE_OTLP_HEADERS" ]; then
-            echo "THEODORE_OTLP_HEADERS not set: the Worker keeps its current value, if any"
-            exit 0
-          fi
-          printf '%s' "$THEODORE_OTLP_HEADERS" | pnpm -C cloud exec wrangler secret put THEODORE_OTLP_HEADERS --env "$TARGET"
+          node -e '
+            const keys = ["WORKOS_API_KEY", "MCP_KEY_WRAP", "POSTHOG_PERSONAL_API_KEY", "EXPO_ACCESS_TOKEN", "THEODORE_OTLP_HEADERS"];
+            const out = {};
+            for (const k of keys) if (process.env[k]) out[k] = process.env[k];
+            process.stdout.write(JSON.stringify(out));
+          ' | pnpm -C cloud exec wrangler secret bulk --env "$TARGET"
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WORKOS_API_KEY: ${{ env.TARGET == 'production' && secrets.WORKOS_API_KEY_PRODUCTION || secrets.WORKOS_API_KEY_STAGING }}
+          MCP_KEY_WRAP: ${{ env.TARGET == 'production' && secrets.MCP_KEY_WRAP_PRODUCTION || secrets.MCP_KEY_WRAP_STAGING }}
+          POSTHOG_PERSONAL_API_KEY: ${{ secrets.POSTHOG_PERSONAL_API_KEY }}
+          EXPO_ACCESS_TOKEN: ${{ secrets.EXPO_ACCESS_TOKEN }}
           THEODORE_OTLP_HEADERS: ${{ secrets.THEODORE_OTLP_HEADERS }}

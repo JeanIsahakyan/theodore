@@ -134,7 +134,7 @@ PR touching site/  ──▶ the same ──▶ --branch <pr branch> ──▶ a
 | | |
 | --- | --- |
 | Pages project | `theodore-site`, production branch `main` |
-| Domains | `theodore.cloud`, `www.theodore.cloud` (custom domains on the project; `theodore-site.pages.dev` stays) |
+| Domains | `theodore.cloud`, `www.theodore.cloud` (custom domains on the project; `theodore-site-6ni.pages.dev` stays: the plain `theodore-site.pages.dev` belongs to the old shared account, docs/cloud.md "Accounts") |
 | Secrets | `CLOUDFLARE_API_TOKEN` (Cloudflare Pages: Edit), `CLOUDFLARE_ACCOUNT_ID`, as `cloud.yml` |
 | Headers | `public/_headers`: immutable cache for `/assets`, nosniff, referrer policy, no framing; `application/json` for the two `.well-known` files |
 | Rewrites | `public/_redirects`: `/s/*` to the space link shell, status 200 |
@@ -165,6 +165,7 @@ push it there).
 ## Staging
 
 A push to `staging` that touches `site/` deploys the Pages branch `staging`:
-https://staging.theodore-site.pages.dev, and https://staging.theodore.cloud
-(a proxied CNAME `staging` → `staging.theodore-site.pages.dev` in the
-theodore.cloud zone). Production (`main`) stays https://theodore.cloud.
+https://staging.theodore-site-6ni.pages.dev, and https://staging.theodore.cloud
+(a proxied CNAME `staging` → `staging.theodore-site-6ni.pages.dev` in the
+theodore.cloud zone, made by hand: `pages.yml` doesn't create it, so after
+an account move it must be pointed at the new project's pages.dev host). Production (`main`) stays https://theodore.cloud.

@@ -28,7 +28,7 @@ describe('channelFor', () => {
     expect(channelFor('staging.theodore.cloud').webApp).toBe(
       'https://app-staging.theodore.cloud',
     );
-    expect(channelFor('abc123.theodore-site.pages.dev').scheme).toBe(
+    expect(channelFor('abc123.theodore-site-6ni.pages.dev').scheme).toBe(
       'theodore-staging',
     );
     expect(channelFor('localhost').scheme).toBe('theodore-staging');
