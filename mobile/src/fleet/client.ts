@@ -1499,6 +1499,12 @@ export function createFleetClient(
       const c = cloudSpaceOf(raw);
       if (!c) continue;
       const x = tracked.get(c.space);
+      // Archived on its host (a cloud before 13 still lists them): not
+      // listed here; one tracked and never named goes.
+      if (c.status === 'stopped') {
+        if (x && !x.view.name && !x.startedName) x.view.status = 'stopped';
+        continue;
+      }
       if (x) {
         if (x.awaiting) {
           x.awaiting = false;
@@ -1546,6 +1552,7 @@ export function createFleetClient(
       added++;
     }
     track('my_spaces_listed', { count: list.length, added });
+    dropUntitledGone();
     if (!added) return;
     publishSpaces();
     scheduleSave();
@@ -1746,6 +1753,31 @@ export function createFleetClient(
     touch(x);
     publishSpaces();
     publishLines(v.space);
+    if (untitledGone(x)) dropUntitledGone();
+  };
+
+  /**
+   * Archived on its host (`stopped`, or its mirrored row archived) and never
+   * named: nothing to show but "Untitled" (a host that announced its
+   * archived spaces after a hub reset; docs/fleet.md "Hub reset").
+   */
+  const untitledGone = (x: Tracked) =>
+    (x.view.status === 'stopped' || x.view.archived === true) &&
+    !x.view.name &&
+    !x.startedName &&
+    !x.mirror.space;
+
+  /** Every tracked space `untitledGone` says: forgotten here. */
+  const dropUntitledGone = () => {
+    const gone: string[] = [];
+    for (const [space, x] of [...tracked]) {
+      if (!untitledGone(x)) continue;
+      tracked.delete(space);
+      if (x.subscribed) sendMsg({ type: 'unsubscribe', space });
+      gone.push(space);
+    }
+    if (gone.length) track('untitled_archived_dropped', { count: gone.length });
+    dropShown(gone);
   };
 
   const onGap = (space: unknown, from: unknown, to: unknown) => {

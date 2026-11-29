@@ -546,3 +546,105 @@ describe('a pinned computer under a new id', () => {
     );
   });
 });
+
+// A host that re-announced its archived spaces (0.1.45): the phone listed
+// them as "Untitled". They go once the host or the cloud says archived.
+describe('archived spaces after a hub reset', () => {
+  const archivedIds = Array.from(
+    { length: 14 },
+    (_, i) => `rs_arch${String(i).padStart(2, '0')}`,
+  );
+  const started = (space: string, name: string) =>
+    event(space, 1, {
+      kind: 'started',
+      host_device: HOST,
+      origin_device: ME,
+      project_id: 'p1',
+      project_name: 'Theodore',
+      name,
+      branch: 'th/x',
+      mode: 'edit',
+      depth: 0,
+    });
+
+  it('drops the 14 untitled ones when the host says stopped, keeps the rest', async () => {
+    const { sock } = await connected();
+    // Exactly the state on the phone: 14 untitled rows and live ones.
+    sock.deliver({
+      type: 'my_spaces',
+      list: [
+        ...archivedIds.map((s) => row(s, { status: null })),
+        row('rs_live'),
+        row('rs_done'),
+      ],
+    });
+    await waitFor(() => state().spaces.length === 16, 'listed');
+    sock.deliver({
+      type: 'space_event',
+      envelope: await started('rs_live', 'Live'),
+    });
+    sock.deliver({
+      type: 'space_event',
+      envelope: await started('rs_done', 'Done'),
+    });
+    await waitFor(
+      () => state().spaces.filter((s) => s.name !== '').length === 2,
+      'named',
+    );
+    // The updated host: a fresh `stopped` for each archived one (and a
+    // titled space archived the normal way stays, archived).
+    for (const s of archivedIds) {
+      sock.deliver({
+        type: 'space_event',
+        envelope: await event(s, 4, { kind: 'status', status: 'stopped' }),
+      });
+    }
+    sock.deliver({
+      type: 'space_event',
+      envelope: await event('rs_done', 2, {
+        kind: 'status',
+        status: 'stopped',
+      }),
+    });
+    await waitFor(() => state().spaces.length === 2, 'dropped');
+    expect(
+      state()
+        .spaces.map((s) => [s.space, s.name, s.status])
+        .sort(),
+    ).toEqual([
+      ['rs_done', 'Done', 'stopped'],
+      ['rs_live', 'Live', 'idle'],
+    ]);
+    expect(
+      sock
+        .of('unsubscribe')
+        .map((u) => u.space)
+        .sort(),
+    ).toEqual(archivedIds);
+  });
+
+  it('never lists a stopped space from my_spaces; drops one tracked untitled', async () => {
+    const { sock } = await connected();
+    sock.deliver({
+      type: 'my_spaces',
+      list: [row('rs_old', { status: null })],
+    });
+    await waitFor(() => state().spaces.length === 1, 'tracked');
+    // A cloud (before 13) lists it stopped, with a new archived one.
+    sock.deliver({
+      type: 'my_spaces',
+      list: [
+        row('rs_old', { status: 'stopped' }),
+        row('rs_new', { status: 'stopped' }),
+        row('rs_ok', { status: 'idle' }),
+      ],
+    });
+    await waitFor(
+      () =>
+        state()
+          .spaces.map((s) => s.space)
+          .join() === 'rs_ok',
+      'filtered',
+    );
+  });
+});
