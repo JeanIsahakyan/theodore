@@ -1052,7 +1052,7 @@ then:         theodore_status ─▶ trust both ways (below) ─▶ space_start 
 ```
 
 Staging is `https://mcp-staging.theodore.cloud/mcp`; a connection added
-with a channel's old `workers.dev` URL keeps working (`docs/cloud.md`
+with a channel's `workers.dev` URL works too (`docs/cloud.md`
 "Environments"). MCP is off there until the checklist in `docs/cloud.md`
 "MCP" is done.
 

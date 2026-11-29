@@ -1,7 +1,7 @@
 # Theodore cloud (docs/cloud.md). One Worker per channel; each talks to its
-# own WorkOS environment. Secrets are never in this file:
-#   wrangler secret put WORKOS_API_KEY --env staging
-#   wrangler secret put WORKOS_API_KEY --env production
+# own WorkOS environment. Secrets are never in this file: they are GitHub
+# secrets that cloud.yml puts on the Worker after every deploy
+# (`wrangler secret bulk`, docs/cloud.md "Accounts").
 # Local `wrangler dev` reads WORKOS_API_KEY from .dev.vars (gitignored).
 # Optional: EXPO_ACCESS_TOKEN (secret), only if the Expo project turns on
 # "enhanced push security". MCP: MCP_KEY_WRAP (secret, ≥ 32 chars) and the
@@ -11,14 +11,17 @@
 # Hosts (docs/cloud.md "Environments"): each environment's `routes` are
 # Workers custom domains on the theodore.cloud zone (api-* for the app,
 # mcp-* for Claude); the deploy creates the DNS records and certificates.
-# `workers_dev` stays on: installed apps built before the domain keep
-# calling the `*.prd-instance.workers.dev` URL, and everything is built
-# from the request's host, so both answer.
+# `workers_dev` stays on: the `*.theodore-cloud.workers.dev` URL answers
+# too, and everything is built from the request's host.
+#
+# Account: Theodore's own Cloudflare account (docs/cloud.md "Accounts"); its
+# id is only in the CLOUDFLARE_ACCOUNT_ID GitHub secret. The single
+# migration below (v1, new_sqlite_classes) is all a fresh account needs:
+# no renames or deletes.
 #
 # Telemetry (docs/telemetry.md "Cloud"): THEODORE_OTLP_ENDPOINT (var, per
-# environment) and the secret THEODORE_OTLP_HEADERS ("api-key=<license key>"):
-#   wrangler secret put THEODORE_OTLP_HEADERS --env staging|production
-# (or the deploy steps pending in docs/cloud.md). Without both, nothing
+# environment) and the secret THEODORE_OTLP_HEADERS ("api-key=<license key>"),
+# set by cloud.yml from the GitHub secret of that name. Without both, nothing
 # leaves the Worker and the relay drops what it gets.
 # THEODORE_ENV names deployment.environment.name.
 #
@@ -75,9 +78,9 @@ routes = [
   { pattern = "api-staging.theodore.cloud", custom_domain = true },
   { pattern = "mcp-staging.theodore.cloud", custom_domain = true },
 ]
-vars = { WORKOS_CLIENT_ID = "client_01M5RM1W36AHHEGBE37QD3PS6K", WORKOS_API_BASE = "https://api.workos.com", WEB_ORIGINS = "https://app-staging.theodore.cloud,https://theodore-web-staging.prd-instance.workers.dev", THEODORE_ENV = "staging", THEODORE_OTLP_ENDPOINT = "https://otlp.nr-data.net" }
+vars = { WORKOS_CLIENT_ID = "client_01M5RM1W36AHHEGBE37QD3PS6K", WORKOS_API_BASE = "https://api.workos.com", WEB_ORIGINS = "https://app-staging.theodore.cloud,https://theodore-web-staging.theodore-cloud.workers.dev", THEODORE_ENV = "staging", THEODORE_OTLP_ENDPOINT = "https://otlp.nr-data.net" }
 durable_objects.bindings = [{ name = "ORG_HUB", class_name = "OrgHub" }]
-kv_namespaces = [{ binding = "OAUTH_KV", id = "942fd282ce274706bee69d7054122a5e" }]
+kv_namespaces = [{ binding = "OAUTH_KV", id = "d00023fd789b4d328987101f5615eabe" }]
 r2_buckets = [{ binding = "BLOBS", bucket_name = "theodore-blobs-staging" }]
 ratelimits = [
   { name = "RL_PUBLIC", namespace_id = "1101", simple = { limit = 30, period = 60 } },
@@ -92,9 +95,9 @@ routes = [
   { pattern = "api.theodore.cloud", custom_domain = true },
   { pattern = "mcp.theodore.cloud", custom_domain = true },
 ]
-vars = { WORKOS_CLIENT_ID = "client_01M5RMBK860S2JJZNWJDDSH0BM", WORKOS_API_BASE = "https://api.workos.com", WEB_ORIGINS = "https://app.theodore.cloud,https://theodore-web.prd-instance.workers.dev", THEODORE_ENV = "production", THEODORE_OTLP_ENDPOINT = "https://otlp.nr-data.net" }
+vars = { WORKOS_CLIENT_ID = "client_01M5RMBK860S2JJZNWJDDSH0BM", WORKOS_API_BASE = "https://api.workos.com", WEB_ORIGINS = "https://app.theodore.cloud,https://theodore-web.theodore-cloud.workers.dev", THEODORE_ENV = "production", THEODORE_OTLP_ENDPOINT = "https://otlp.nr-data.net" }
 durable_objects.bindings = [{ name = "ORG_HUB", class_name = "OrgHub" }]
-kv_namespaces = [{ binding = "OAUTH_KV", id = "e6b260ade48b4b3283ddd207f2a534ca" }]
+kv_namespaces = [{ binding = "OAUTH_KV", id = "a0ab89d8642a472f92b7a70211f8bb1c" }]
 r2_buckets = [{ binding = "BLOBS", bucket_name = "theodore-blobs" }]
 ratelimits = [
   { name = "RL_PUBLIC", namespace_id = "1201", simple = { limit = 30, period = 60 } },
