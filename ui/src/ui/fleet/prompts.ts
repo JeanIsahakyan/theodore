@@ -7,6 +7,7 @@ import type {
   FleetConfirm,
   FleetDevice,
   FleetAutoOn,
+  FleetRehomeOffer,
   FleetTrustNeeded,
 } from '../../gen/contract';
 import { AUTO_ORDER, autoOn, isClient } from './fleet';
@@ -23,14 +24,17 @@ export const CLOUD_KEY_NOTE =
  *  trusted. `key` is unique across both. */
 export type PendingPrompt =
   | { kind: 'confirm'; key: string; request: FleetConfirm }
-  | { kind: 'trust'; key: string; request: FleetTrustNeeded };
+  | { kind: 'trust'; key: string; request: FleetTrustNeeded }
+  | { kind: 'rehome'; key: string; request: FleetRehomeOffer };
 
 /** The dialog's queue at `now`: requests still in time, the one running
- *  out first on top (as `confirms` comes), then the trust requests. */
+ *  out first on top (as `confirms` comes), then the trust requests, then
+ *  spaces waiting to move to a device after a hub reset. */
 export function pendingPrompts(
   confirms: readonly FleetConfirm[],
   trusts: readonly FleetTrustNeeded[],
   now: number,
+  rehome: FleetRehomeOffer | null = null,
 ): PendingPrompt[] {
   return [
     ...confirms
@@ -45,6 +49,15 @@ export function pendingPrompts(
       key: `trust:${t.device_id}`,
       request: t,
     })),
+    ...(rehome
+      ? [
+          {
+            kind: 'rehome' as const,
+            key: `rehome:${rehome.device_id}`,
+            request: rehome,
+          },
+        ]
+      : []),
   ];
 }
 

@@ -233,6 +233,7 @@ fn start(cloud: &Cloud, timing: FleetTiming) -> (FleetLink, Arc<DeviceKey>) {
         spaces: vec![SpaceCursor {
             space: "rs_1".into(),
             seq: 3,
+            origin_device: None,
         }],
     });
     (link, key)
@@ -336,7 +337,8 @@ async fn handshake_signs_the_nonce_and_reports_resume() {
         hello.spaces,
         vec![SpaceCursor {
             space: "rs_1".into(),
-            seq: 3
+            seq: 3,
+            origin_device: None,
         }]
     );
     assert_eq!(connected(&mut link).await, ("dev_1".into(), 1, resume));
@@ -536,6 +538,7 @@ async fn update_is_announced_and_used_in_the_next_hello() {
     let spaces = vec![SpaceCursor {
         space: "rs_2".into(),
         seq: 9,
+        origin_device: None,
     }];
     link.commands
         .send(FleetCommand::Update {
@@ -568,6 +571,7 @@ async fn fatal_error_stops_redialing() {
     conn.send(&ServerMessage::Error {
         code: codes::KEY_MISMATCH.into(),
         message: "not your key".into(),
+        space: None,
     })
     .await;
     assert_eq!(fatal(&mut link).await, codes::KEY_MISMATCH);
@@ -585,6 +589,7 @@ async fn non_fatal_error_after_welcome_is_a_message() {
     conn.send(&ServerMessage::Error {
         code: codes::RATE_LIMITED.into(),
         message: "slow down".into(),
+        space: None,
     })
     .await;
     assert!(matches!(
@@ -665,6 +670,7 @@ async fn close_1011_unavailable_redials() {
     conn.send(&ServerMessage::Error {
         code: codes::UNAVAILABLE.into(),
         message: "signing keys unavailable".into(),
+        space: None,
     })
     .await;
     conn.ws
@@ -797,6 +803,7 @@ async fn oversize_frames_are_not_sent_or_read() {
     conn.send(&ServerMessage::Error {
         code: codes::INTERNAL.into(),
         message: big,
+        space: None,
     })
     .await;
     conn.send(&devices()).await;

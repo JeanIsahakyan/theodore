@@ -4,7 +4,7 @@
  * carries types only); the rest are the cloud's own (docs/cloud.md "Fleet").
  */
 
-export const PROTOCOL_VERSION = 12;
+export const PROTOCOL_VERSION = 13;
 /**
  * The oldest protocol still accepted. Protocol-3 connections never see
  * `mobile` / `web` devices (their `DeviceKind` can't read them) nor
@@ -16,7 +16,8 @@ export const PROTOCOL_VERSION = 12;
  * below 10, no `queued_message`; below 11, no `device_adopted` (a host
  * hears of a device taking over an earlier id of its own); below 12, no
  * `my_spaces` (the cloud lists a device the spaces it may follow) and no
- * `list_my_spaces`.
+ * `list_my_spaces`; below 13, a hello's cursors make no rows (a host
+ * announcing what it hosts after a hub reset) and no `rehome`.
  */
 export const MIN_PROTOCOL_VERSION = 3;
 /** Earlier device ids one `adopt` may name (`MAX_ADOPT_PREVIOUS`). */
@@ -77,6 +78,12 @@ export const MAX_CONFIRMS_PER_USER = 20;
 export const MAX_CONNS_PER_USER = 10;
 /** A space whose host has been offline this long is forgotten. */
 export const HOST_OFFLINE_PRUNE_MS = 30 * 24 * 3_600_000;
+/**
+ * A space the hub forgot on purpose (pruned, evicted at the cap, its start
+ * refused, its host removed) is remembered this long, so its host's hello
+ * doesn't make it again (docs/fleet.md "Hub reset").
+ */
+export const FORGOTTEN_SPACE_MS = 180 * 24 * 3_600_000;
 /**
  * A deleted account is refused this long (`gone_users`): longer than any
  * access token it signed in with lives, so none of them brings rows back.

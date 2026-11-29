@@ -395,6 +395,7 @@ export function DrawerContent({
   const spaces = useFleetState((s) => s.spaces);
   const computerSpaces = useFleetState((s) => s.computerSpaces);
   const refreshing = useFleetState((s) => s.refreshing);
+  const refreshError = useFleetState((s) => s.refreshError);
   const archive = useArchive('row_menu');
   // While the list shows: the computers' spaces stay current.
   useEffect(() => {
@@ -432,6 +433,19 @@ export function DrawerContent({
       </View>
 
       <SearchField value={query} onChangeText={setQuery} />
+
+      {refreshError && !refreshing ? (
+        <Text
+          accessibilityRole="alert"
+          className={
+            android
+              ? 'px-7 pt-2 text-sm text-muted-foreground'
+              : 'px-6 pt-2 text-[13px] text-muted-foreground'
+          }
+        >
+          {refreshError}
+        </Text>
+      ) : null}
 
       <SectionList
         className="flex-1"

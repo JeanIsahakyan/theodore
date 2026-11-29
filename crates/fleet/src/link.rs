@@ -329,12 +329,12 @@ impl Link {
                     };
                     debug!(kind = server_kind(&msg), "fleet: received");
                     match msg {
-                        ServerMessage::Error { code, message }
+                        ServerMessage::Error { code, message, .. }
                             if FATAL_CODES.contains(&code.as_str()) =>
                         {
                             return End::Fatal { code, message };
                         }
-                        ServerMessage::Error { code, message } if !s.welcomed => {
+                        ServerMessage::Error { code, message, .. } if !s.welcomed => {
                             return End::Lost(format!("{code}: {message}"));
                         }
                         ServerMessage::Challenge { .. } if challenged => {
@@ -520,6 +520,7 @@ fn kind(msg: &ClientMessage) -> &'static str {
         ClientMessage::ConfirmResolved { .. } => "confirm_resolved",
         ClientMessage::Adopt { .. } => "adopt",
         ClientMessage::ListMySpaces => "list_my_spaces",
+        ClientMessage::Rehome { .. } => "rehome",
     }
 }
 

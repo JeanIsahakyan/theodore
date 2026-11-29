@@ -276,6 +276,7 @@ export const commands = {
 	fleetSetSettings: (req: FleetSettingsRequest) => typedError<FleetStatus, CommandError>(__TAURI_INVOKE("fleet_set_settings", { req })),
 	fleetTrustDevice: (req: FleetTrustRequest) => typedError<FleetStatus, CommandError>(__TAURI_INVOKE("fleet_trust_device", { req })),
 	fleetRemoveDevice: (deviceId: string) => typedError<FleetStatus, CommandError>(__TAURI_INVOKE("fleet_remove_device", { deviceId })),
+	fleetRehome: (deviceId: string, accept: boolean) => typedError<FleetStatus, CommandError>(__TAURI_INVOKE("fleet_rehome", { deviceId, accept })),
 	fleetDelegate: (deviceId: string, on: boolean) => typedError<FleetStatus, CommandError>(__TAURI_INVOKE("fleet_delegate", { deviceId, on })),
 	fleetStartSpace: (req: FleetStartRequest) => typedError<FleetRemoteSpace, CommandError>(__TAURI_INVOKE("fleet_start_space", { req })),
 	fleetSend: (req: FleetSendRequest) => typedError<null, CommandError>(__TAURI_INVOKE("fleet_send", { req })),
@@ -1532,6 +1533,16 @@ export type FleetQuestionItem = {
 };
 
 /**
+ *  "Move these N spaces to <device>?" (docs/fleet.md "Hub reset"):
+ *  answered with `fleet_rehome`.
+ */
+export type FleetRehomeOffer = {
+	device_id: string,
+	device_name: string,
+	spaces: number,
+};
+
+/**
  *  A space in the fleet: hosted on another device and started from here,
  *  or hosted here for another device.
  */
@@ -1617,6 +1628,12 @@ export type FleetStatus = {
 	error: string | null,
 	/**  Auto modes on now on this computer (docs/fleet.md "Auto mode"). */
 	autos?: FleetAutoOn[],
+	/**
+	 *  Spaces hosted here for a device the cloud no longer knows, waiting
+	 *  for a person's yes to move to the one trusted phone or web app
+	 *  (docs/fleet.md "Hub reset").
+	 */
+	rehome?: FleetRehomeOffer | null,
 };
 
 /**  A request from `device_id` was refused because it isn't trusted here. */

@@ -520,6 +520,9 @@ export const api = {
    *  as a new device. */
   fleetRemoveDevice: (deviceId: string) =>
     call<FleetStatus>('fleet_remove_device', { deviceId }),
+  /** "Move these N spaces to <device>?" after a hub reset: Move or Not now. */
+  fleetRehome: (deviceId: string, accept: boolean) =>
+    call<FleetStatus>('fleet_rehome', { deviceId, accept }),
   /** Sends this device's spaces' questions to a trusted phone or web app
    *  (a delegation it signs), or stops. */
   fleetDelegate: (deviceId: string, on: boolean) =>

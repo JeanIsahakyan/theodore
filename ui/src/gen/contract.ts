@@ -1418,6 +1418,16 @@ export type FleetQuestionItem = {
 };
 
 /**
+ *  "Move these N spaces to <device>?" (docs/fleet.md "Hub reset"):
+ *  answered with `fleet_rehome`.
+ */
+export type FleetRehomeOffer = {
+	device_id: string,
+	device_name: string,
+	spaces: number,
+};
+
+/**
  *  A space in the fleet: hosted on another device and started from here,
  *  or hosted here for another device.
  */
@@ -1503,6 +1513,12 @@ export type FleetStatus = {
 	error: string | null,
 	/**  Auto modes on now on this computer (docs/fleet.md "Auto mode"). */
 	autos?: FleetAutoOn[],
+	/**
+	 *  Spaces hosted here for a device the cloud no longer knows, waiting
+	 *  for a person's yes to move to the one trusted phone or web app
+	 *  (docs/fleet.md "Hub reset").
+	 */
+	rehome?: FleetRehomeOffer | null,
 };
 
 /**  A request from `device_id` was refused because it isn't trusted here. */

@@ -175,6 +175,20 @@ pub struct FleetStatus {
     /// Auto modes on now on this computer (docs/fleet.md "Auto mode").
     #[serde(default)]
     pub autos: Vec<FleetAutoOn>,
+    /// Spaces hosted here for a device the cloud no longer knows, waiting
+    /// for a person's yes to move to the one trusted phone or web app
+    /// (docs/fleet.md "Hub reset").
+    #[serde(default)]
+    pub rehome: Option<FleetRehomeOffer>,
+}
+
+/// "Move these N spaces to <device>?" (docs/fleet.md "Hub reset"):
+/// answered with `fleet_rehome`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+pub struct FleetRehomeOffer {
+    pub device_id: String,
+    pub device_name: String,
+    pub spaces: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]

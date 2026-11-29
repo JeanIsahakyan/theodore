@@ -57,7 +57,7 @@ for repo commands, secrets stripped).
 ```
 core ─GET wss://<cloud>/v1/fleet/ws, Authorization: Bearer <access JWT with org_id>
 cloud ─▶ challenge{nonce}
-core  ─▶ hello{protocol: 3, device_id?, public_key, sign_hello(nonce), info, spaces:[{space, seq}]}
+core  ─▶ hello{protocol: 3, device_id?, public_key, sign_hello(nonce), info, spaces:[{space, seq, origin_device}]}
 cloud: device_id known ─▶ its pinned public key must match, same user; new ─▶ register
 cloud ─▶ welcome{device_id, generation, resume:{space → last seq the cloud has}}
 core  ─▶ adapter flushes its outbox (replies, ask_resolved), core replays its journal after `resume`
@@ -813,13 +813,15 @@ pins down what this doc leaves open:
   first, then their mirrors, else `error{fleet.busy}` and the host keeps
   the event in its journal). Only ring loss is a `space_gap`; seq holes
   from compaction or relayed `turn_step`s are not.
-- Protocols 3 to 12 are accepted. A protocol-3 connection never sees
+- Protocols 3 to 13 are accepted. A protocol-3 connection never sees
   `mobile` / `web` devices in `devices` nor gets `delegations`, one below 5
   never sees the `mcp` device ("MCP over the cloud"); a request to a
   `mobile` / `web` / `mcp` device is `refused{fleet.invalid}`; an op on
   any space to a computer below 7 is `refused{fleet.upgrade_required}`; a
   host below 11 never hears `device_adopted` ("A device id changes"); a
-  device below 12 never gets `my_spaces` ("The list comes from the cloud").
+  device below 12 never gets `my_spaces` ("The list comes from the cloud");
+  a hello below 13 makes no rows and `rehome` below 13 is
+  `fleet.bad_message` ("Hub reset").
 - A space's followers are its origin and the origin's live delegates
   (`docs/mobile.md`): they may subscribe, and its questions reach them as
   they reach the origin (escalation too). A delegation is signed by the
@@ -908,10 +910,69 @@ The phone also lists each trusted computer's other spaces: after its first
 "Any space on a computer") to every trusted computer online, and shows
 what they answer, without the spaces it already follows, under "On your
 computers" (docs/mobile.md "The list comes from the cloud"). A computer
-keeps its own list (its `fleet.follow:<rs_>` rows) and ignores `my_spaces`.
+keeps its own list (its `fleet.follow:<rs_>` rows); from `my_spaces` it
+takes only a space whose subscription the cloud refused ("Hub reset"). A
+pull-to-refresh that can't reach the cloud, or a computer that doesn't
+answer, says so under the list.
 In a `list_spaces` answer a space the computer hosts for the fleet carries
 its `rs_` id (`fleet_space`), so the device that follows it under that id
 lists it once.
+
+### Hub reset
+
+Protocol 13. The hub can lose its storage: a move to another Cloudflare
+account, a reset Durable Object. Every row is gone at once: devices (each
+joins again under a new `dev_` id, `adopt` finds nothing to take over),
+spaces (a host's events are `fleet.not_yours`), delegations. What the
+devices kept heals it:
+
+```
+host hello{spaces: [{space, seq, origin_device}]}   (every hosted space)
+cloud: per cursor with an origin:
+         a row for the space (anyone's)        ─▶ untouched
+         dropped on purpose (pruned, evicted,
+           refused, host removed; 180 days)    ─▶ no row
+         origin is ANOTHER user's device       ─▶ no row
+         over the user's 200 spaces            ─▶ no row
+         else ─▶ row: host = this device, user = its user, origin as said,
+                 last_seq 0 ─▶ welcome.resume{space: 0} ─▶ journal replayed
+host devices{list}, or a trust given here:
+       hosted rows whose origin isn't listed (and isn't this device)
+         origin pinned AND a listed device has that very key
+           ─▶ rows, pin, delegation move here (as for device_adopted)
+           ─▶ rehome{previous, device} ─▶ cloud: this host's rows of this
+              user, origin = device (previous unknown to it, device the
+              user's) ─▶ device online: my_spaces again
+         else, exactly one trusted phone / web app listed (and no pin says
+         the origin was a computer or Claude via cloud)
+           ─▶ "Move these N spaces to <name>?" (desktop dialog)
+              Move ─▶ the same, the pins stay   Not now ─▶ asked again
+                                                 after a restart only
+phone and computer, every devices{list}: a pin whose id isn't listed,
+  and a listed device (not this one) with that very key
+  ─▶ the pin moves to the new id (delegation too; on the phone the
+     spaces that computer hosts follow it), logged `fleet.pin_moved`;
+     never across keys: a pin under the new id for another key stays
+phone / computer: error{fleet.not_yours, space} for a space it follows
+  ─▶ subscribe again: phone after 5 s doubling to 5 min, at once when
+     my_spaces lists it or on pull-to-refresh; computer when my_spaces
+     lists it
+```
+
+| Guard | Holds |
+| --- | --- |
+| A row is made only for the connecting host, under its own user, for a space id the hub has no row for: no host takes over another's space, no user another's | the cloud |
+| The origin a host names may follow the space (as any origin): it must be the same user's device or one the hub doesn't know; the host signs every event anyway | the cloud + host |
+| Spaces move to another device on their own only for the very key pinned here for their origin: the key is the trust, never the id | host |
+| Another key moves them only on a person's yes on this computer, and only to a phone or web app trusted here; its pin is the one the person made | host + UI |
+| `rehome` takes only rows the sending host hosts, of its user, off an id the hub knows no device by, to a device of that user | the cloud |
+
+What the user does after a reset: nothing when the phone kept its key
+(the usual case: the keychain survives); on the Mac, "iPhone wants to run
+spaces here" may show for the new id once, and Trust is enough. A phone
+with a new key: Trust it, then Move on "Move these N spaces to iPhone?".
+"Send my spaces' questions here" follows the pin; with a new key turn it
+on again.
 
 ## Files (blobs)
 

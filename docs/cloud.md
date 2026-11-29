@@ -166,7 +166,7 @@ gone_users ◀─ user, refused for 24 h (GONE_USER_MS): any socket, one-shot
   token can't bring rows back. The alarm drops the row after.
 connections (sockets, the MCP device's) ─▶ error + close 4001 fleet.unauthorized (no redial)
 rows ─▶ devices, spaces (+ events, mirrors, subs), asks, confirms, pending,
-        push_tokens, delegations, conns           where user_id = user
+        push_tokens, delegations, conns, forgotten where user_id = user
         replies, subs, push_tokens, delegations   keyed by one of its devices
         mcp_devices, mcp_pins, mcp_inbox, mcp_requests, mcp_spaces
         (+ their mcp_lines, mcp_sub_spaces)       where user_id = user
@@ -549,7 +549,12 @@ Later protocols add ops the cloud routes only to a target that reads them
 "Sends queue"). Frames only a device on a later protocol gets: 11
 `device_adopted` (hosts), 12 `my_spaces` after the welcome and on
 `list_my_spaces` (docs/fleet.md "The list comes from the cloud"); below 12
-`list_my_spaces` is `fleet.bad_message`.
+`list_my_spaces` is `fleet.bad_message`. 13 (docs/fleet.md "Hub reset"):
+a host's hello cursors name each space's `origin_device`, and the hub
+makes the rows it lacks again (`reannounce`); `rehome{previous, device}`
+from a host moves its rows off an id the hub doesn't know (below 13:
+`fleet.bad_message`); every `error` carries `space` (the space a refused
+`subscribe`, `space_event` or `ask` named, else `null`).
 
 Kind `mcp` is the cloud's own device ("MCP" below): only its in-process
 connection says it, and says nothing else; a socket's hello or `announce`
@@ -875,6 +880,7 @@ Storage (DO SQLite):
 | `push_tokens` | device ─ its Expo token, this minute's push count |
 | `delegations` | (origin, delegate) ─ the latest signed delegation, issued/expiry, revoked (tombstone) |
 | `gone_users` | a deleted account's user id, refused until `until_ms` (24 h) ("Account deletion") |
+| `forgotten` | space ─ user, until (180 days): a space dropped on purpose (pruned, evicted at the cap, its start refused, its host removed), so a host's hello doesn't make it again (docs/fleet.md "Hub reset"); dropped with a schema reset |
 | `blob_quota` | (user, UTC day) ─ bytes and chunks uploaded through `/v1/fleet/blobs` ("Blobs"); not part of a schema reset |
 | `meta` | `schema` = 7; on any other value every table but `devices`, `conns`, `push_tokens`, `delegations` and `gone_users` is dropped (older rows carry older signatures); a new table (`confirms`) needs no bump. `mcp_schema` = 2 for the MCP device's own tables ("MCP" below) |
 

@@ -1309,6 +1309,18 @@ pub async fn fleet_remove_device(
 
 #[tauri::command]
 #[specta::specta]
+pub async fn fleet_rehome(
+    op: crate::op::Op,
+    device_id: String,
+    accept: bool,
+    core: State<'_, Arc<dyn CoreApi>>,
+) -> Result<theodore_contract::FleetStatus, CommandError> {
+    op.run(async move { core.fleet_rehome(device_id, accept).await })
+        .await
+}
+
+#[tauri::command]
+#[specta::specta]
 pub async fn fleet_delegate(
     op: crate::op::Op,
     device_id: String,

@@ -422,6 +422,15 @@ pub(crate) struct FleetMem {
     /// Installed agents and their models, with when they were detected
     /// (`fleet_agents`).
     pub agent_catalog: Option<(i64, crate::usecases::fleet_agents::Catalog)>,
+    /// Hosted spaces of origins the cloud forgot, waiting for a person's
+    /// yes to move to a device (docs/fleet.md "Hub reset").
+    pub rehome_offer: Option<crate::usecases::fleet_rehome::RehomeOffer>,
+    /// Devices a person said "Not now" to moving spaces to; memory only.
+    pub rehome_declined: HashSet<String>,
+    /// Spaces followed here whose `subscribe` the cloud refused
+    /// (`fleet.not_yours`): subscribed again once `my_spaces` lists them
+    /// (a host moved them to this device after a hub reset).
+    pub refused_subs: HashSet<String>,
 }
 
 impl FleetMem {
@@ -648,6 +657,8 @@ impl Core {
             .map(|h| SpaceCursor {
                 space: h.row.space.clone(),
                 seq: h.data.track.seq,
+                // A cloud that lost its storage makes the row again from it.
+                origin_device: Some(h.row.origin_device.clone()),
             })
             .collect();
         out.sort_by(|a, b| a.space.cmp(&b.space));
@@ -764,6 +775,8 @@ impl Core {
             self.fleet_revoke_if_held(&req.device_id, asked).await;
         }
         tracing::info!(device = %req.device_id, trusted = req.trusted, "fleet trust changed");
+        // A device trusted now may be where forgotten origins' spaces go.
+        self.fleet_heal_origins().await;
         let status = self.fleet_status().await?;
         self.emit(Ephemeral::FleetStatus {
             status: status.clone(),
@@ -1197,6 +1210,7 @@ impl Core {
                 None
             },
             autos,
+            rehome: mem.rehome_offer.as_ref().map(|o| o.view()),
         })
     }
 
@@ -1500,6 +1514,7 @@ impl Core {
                 }
                 self.fleet().devices = devices;
                 self.fleet_resend_delegations().await;
+                self.fleet_heal_origins().await;
                 self.fleet_emit_status().await;
             }
             ServerMessage::Request { envelope, .. } => self.fleet_on_request(envelope).await,
@@ -1529,9 +1544,39 @@ impl Core {
             ServerMessage::Challenge { .. } | ServerMessage::Welcome { .. } => {}
             // The phone's list (protocol 12): a computer keeps its own
             // `fleet.follow:<rs_>` rows and the cloud's `resume`.
-            ServerMessage::MySpaces { .. } => {}
-            ServerMessage::Error { code, message } => {
-                tracing::warn!(error.code = %code, error = %message, "the fleet cloud reported an error");
+            // A space it follows whose subscription was refused is
+            // subscribed again once listed (docs/fleet.md "Hub reset").
+            ServerMessage::MySpaces { list } => {
+                let subs: Vec<(String, u64)> = {
+                    let mut mem = self.fleet();
+                    let mut out = Vec::new();
+                    for m in &list {
+                        if mem.refused_subs.remove(&m.space)
+                            && let Some(o) = mem.outbound.get(&m.space)
+                        {
+                            out.push((m.space.clone(), o.last_seq));
+                        }
+                    }
+                    out
+                };
+                for (space, since) in subs {
+                    self.fleet_send_msg(ClientMessage::Subscribe { space, since });
+                }
+            }
+            ServerMessage::Error {
+                code,
+                message,
+                space,
+            } => {
+                tracing::warn!(error.code = %code, error = %message, space = space.as_deref().unwrap_or(""), "the fleet cloud reported an error");
+                if code == codes::NOT_YOURS
+                    && let Some(space) = space
+                {
+                    let mut mem = self.fleet();
+                    if mem.outbound.contains_key(&space) {
+                        mem.refused_subs.insert(space);
+                    }
+                }
                 // The cloud's text is unsigned: the user hears our words.
                 // `fleet.invalid` after the welcome: a refused removal (an
                 // online device) or delegation; `fleet.busy` an event over the

@@ -422,3 +422,33 @@ describe('a prompt waiting on another computer', () => {
     ]);
   });
 });
+
+describe('spaces of a device the cloud forgot (a hub reset)', () => {
+  const offer = { device_id: 'dev_phone', device_name: 'iPhone', spaces: 3 };
+
+  it('asks to move them, and Move answers with a yes', async () => {
+    transport.onCall('fleet_rehome', () => status());
+    store.fleet.setStatus(status({ rehome: offer }));
+    await render();
+    expect(dialog()!.textContent).toContain('Move these 3 spaces to iPhone?');
+    await click(q('.fleet-rehome-move')!);
+    await settle();
+    expect(calls('fleet_rehome')).toEqual([
+      { deviceId: 'dev_phone', accept: true },
+    ]);
+    expect(dialog()).toBeNull();
+  });
+
+  it('Not now answers with a no; one space says so', async () => {
+    transport.onCall('fleet_rehome', () => status());
+    store.fleet.setStatus(status({ rehome: { ...offer, spaces: 1 } }));
+    await render();
+    expect(dialog()!.textContent).toContain('Move this space to iPhone?');
+    await click(q('.fleet-rehome-later')!);
+    await settle();
+    expect(calls('fleet_rehome')).toEqual([
+      { deviceId: 'dev_phone', accept: false },
+    ]);
+    expect(dialog()).toBeNull();
+  });
+});
