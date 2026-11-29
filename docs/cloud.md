@@ -44,8 +44,8 @@ below).
 
 | | `WEB_ORIGINS` |
 | --- | --- |
-| staging | `https://app-staging.theodore.cloud`, `https://theodore-web-staging.theodore-cloud.workers.dev` |
-| production | `https://app.theodore.cloud`, `https://theodore-web.theodore-cloud.workers.dev` |
+| staging | `https://app-staging.theodore.cloud`, `https://theodore-web-staging.prd-instance.workers.dev` |
+| production | `https://app.theodore.cloud`, `https://theodore-web.prd-instance.workers.dev` |
 
 ```
 OPTIONS /v1/orgs*, /v1/auth/select-organization, /v1/fleet/request, /v1/account, /v1/telemetry/logs
@@ -331,11 +331,11 @@ Stable `area.kind` codes, same form as the app's `error.code`
 | Worker | `theodore-cloud-staging` | `theodore-cloud` |
 | API host (the apps) | `https://api-staging.theodore.cloud` | `https://api.theodore.cloud` |
 | MCP host (Claude) | `https://mcp-staging.theodore.cloud` | `https://mcp.theodore.cloud` |
-| workers.dev URL | `https://theodore-cloud-staging.theodore-cloud.workers.dev` | `https://theodore-cloud.theodore-cloud.workers.dev` |
-| Web app (`theodore-web[-staging]`, `docs/mobile.md`) | `https://app-staging.theodore.cloud` (workers.dev: `https://theodore-web-staging.theodore-cloud.workers.dev`) | `https://app.theodore.cloud` (workers.dev: `https://theodore-web.theodore-cloud.workers.dev`) |
+| workers.dev URL | `https://theodore-cloud-staging.prd-instance.workers.dev` | `https://theodore-cloud.prd-instance.workers.dev` |
+| Web app (`theodore-web[-staging]`, `docs/mobile.md`) | `https://app-staging.theodore.cloud` (workers.dev: `https://theodore-web-staging.prd-instance.workers.dev`) | `https://app.theodore.cloud` (workers.dev: `https://theodore-web.prd-instance.workers.dev`) |
 | WorkOS client id (`wrangler.toml` var) | `client_01M5RM1W36AHHEGBE37QD3PS6K` | `client_01M5RMBK860S2JJZNWJDDSH0BM` |
 | WorkOS API key | Worker secret `WORKOS_API_KEY`, from GitHub `WORKOS_API_KEY_STAGING` | Worker secret `WORKOS_API_KEY`, from GitHub `WORKOS_API_KEY_PRODUCTION` |
-| Web app origins (`WEB_ORIGINS` var) | `https://app-staging.theodore.cloud,https://theodore-web-staging.theodore-cloud.workers.dev` | `https://app.theodore.cloud,https://theodore-web.theodore-cloud.workers.dev` |
+| Web app origins (`WEB_ORIGINS` var) | `https://app-staging.theodore.cloud,https://theodore-web-staging.prd-instance.workers.dev` | `https://app.theodore.cloud,https://theodore-web.prd-instance.workers.dev` |
 | Expo access token (optional) | Worker secret `EXPO_ACCESS_TOKEN` | Worker secret `EXPO_ACCESS_TOKEN` |
 | PostHog person deletion (optional, `docs/telemetry.md` "Account deletion") | Worker secret `POSTHOG_PERSONAL_API_KEY`, vars `POSTHOG_PROJECT_ID`, `POSTHOG_API_HOST` | same |
 | Environment name (`THEODORE_ENV` var; `deployment.environment.name`) | `staging` | `production` |
@@ -346,8 +346,10 @@ Stable `area.kind` codes, same form as the app's `error.code`
 
 ### Accounts
 
-Theodore runs in its own Cloudflare account (workers.dev subdomain
-`theodore-cloud`), shared with nothing else. Its id is only in the GitHub
+Theodore runs in its own Cloudflare account, shared with nothing else. It
+owns the workers.dev subdomain `prd-instance` (the old shared account was
+renamed to `old-instance` to free it), so the `*.prd-instance.workers.dev`
+URLs are this account's. Its id is only in the GitHub
 secret `CLOUDFLARE_ACCOUNT_ID`, never in the repo.
 
 | Lives there | Name |
@@ -380,9 +382,11 @@ the GitHub value stable.
 
 The account was moved from a shared one in 2026-11: KV, R2 and Durable
 Objects started empty there (devices pair again, MCP devices are made
-again), and the shared account's old workers.dev URLs stop
-answering once its Workers are deleted. Builds that still call those URLs
-lose the cloud until updated.
+again). Installed builds up to 0.1.44 have
+`https://theodore-cloud.prd-instance.workers.dev` baked in (the
+`THEODORE_CLOUD_URL` repo variable at the time); with the subdomain moved
+over they reach this account's Worker. Newer builds get
+`https://api.theodore.cloud`, the variable's value now.
 
 ### Hosts on theodore.cloud
 
@@ -391,7 +395,7 @@ theodore.cloud, www.          ─▶ the landing site (Cloudflare Pages, not thi
 api[-staging].theodore.cloud  ─▶ theodore-cloud[-staging]   the apps' cloud URL
 mcp[-staging].theodore.cloud  ─▶ theodore-cloud[-staging]   claude mcp add … https://mcp.theodore.cloud/mcp
 app[-staging].theodore.cloud  ─▶ theodore-web[-staging]     the web app
-*.theodore-cloud.workers.dev  ─▶ the same Workers             fallback, no custom domain needed
+*.prd-instance.workers.dev  ─▶ the same Workers             fallback, no custom domain needed
 ```
 
 - The hosts are **Workers custom domains**: `routes = [{ pattern, custom_domain = true }]`
@@ -408,9 +412,9 @@ app[-staging].theodore.cloud  ─▶ theodore-web[-staging]     the web app
   the request's origin (`src/mcp/oauth.ts`, one provider per origin), so
   every host above works for MCP, the workers.dev one included.
 - `workers_dev = true` stays in both configs, so the
-  `*.theodore-cloud.workers.dev` URLs answer too. Builds and docs use the
-  theodore.cloud hosts. The shared account's old workers.dev
-  URLs are gone with the move ("Accounts" above).
+  `*.prd-instance.workers.dev` URLs answer too. Builds and docs use the
+  theodore.cloud hosts; older builds still call the workers.dev one
+  ("Accounts" above).
 - WorkOS: each environment has the new hosts' redirect URIs
   (`https://mcp[-staging].theodore.cloud/oauth/callback`,
   `https://app[-staging].theodore.cloud/callback`) next to the workers.dev ones,
@@ -944,7 +948,7 @@ claude mcp add --transport http theodore https://mcp.theodore.cloud/mcp
 ```
 
 (`https://mcp-staging.theodore.cloud/mcp` for staging. The workers.dev URL,
-`https://theodore-cloud[-staging].theodore-cloud.workers.dev/mcp`, works
+`https://theodore-cloud[-staging].prd-instance.workers.dev/mcp`, works
 too: "Environments" above.)
 
 ```
@@ -1090,12 +1094,11 @@ Per environment (staging, production):
       it makes every MCP device key unreadable: those devices must be made
       again (and trusted again on the computers).
 - [x] WorkOS staging ─▶ Redirects: `https://mcp-staging.theodore.cloud/oauth/callback`
-      and (pending, the workers.dev subdomain changed with the move)
-      `https://theodore-cloud-staging.theodore-cloud.workers.dev/oauth/callback`
+      and `https://theodore-cloud-staging.prd-instance.workers.dev/oauth/callback`
       (added through the WorkOS API: `POST /user_management/redirect_uris`
       with that environment's API key).
 - [x] WorkOS production ─▶ Redirects: `https://mcp.theodore.cloud/oauth/callback`
-      and (pending) `https://theodore-cloud.theodore-cloud.workers.dev/oauth/callback`
+      and `https://theodore-cloud.prd-instance.workers.dev/oauth/callback`
       (dashboard). Check: WorkOS's authorize with this URI goes to the
       AuthKit sign-in, an unknown one to `error.workos.com/redirect-uri-invalid`.
       The callback URI is built from the host the sign-in started on, so
