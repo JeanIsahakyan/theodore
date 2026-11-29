@@ -209,7 +209,7 @@ The app speaks protocol 12. Since v4 it also reads (and sends):
 - Delegations stored per origin; subscribe/ask routing = origin, host, and the
   origin's live delegates.
 - CORS for the web app's origins only (`https://app[-staging].theodore.cloud`
-  and the workers.dev `https://theodore-web[-staging].theodore-cloud.workers.dev`, per env).
+  and the workers.dev `https://theodore-web[-staging].prd-instance.workers.dev`, per env).
 - Requests targeting a `mobile` / `web` device: `refused{fleet.invalid}`.
 
 ## App (mobile/)
@@ -1224,7 +1224,7 @@ variables the desktop builds already use:
 Each host is a Workers custom domain in `mobile/wrangler.toml` (`routes`,
 `custom_domain = true`): the deploy creates its DNS record and certificate
 (`docs/cloud.md` "Hosts on theodore.cloud"). The
-`https://theodore-web[-staging].theodore-cloud.workers.dev` URLs answer
+`https://theodore-web[-staging].prd-instance.workers.dev` URLs answer
 too (`workers_dev = true`). The app served from either host calls
 the cloud baked in at build time: the channel's `api[-staging]` host, so
 web app and cloud sit on one site (no cookies are involved: the bearer
@@ -1305,7 +1305,7 @@ production  ─▶ eas submit --platform ios     ─▶ App Store Connect ─▶
   About (`privacyPolicyUrl` in `src/config.ts`). `mobile/public/privacy.html`
   is the same text, still served by the web Worker at `/privacy` for older
   builds (`https://app.theodore.cloud/privacy`, and the workers.dev
-  `theodore-web.theodore-cloud.workers.dev`). Keep both true when data handling changes (cloud, push payloads,
+  `theodore-web.prd-instance.workers.dev`). Keep both true when data handling changes (cloud, push payloads,
   telemetry).
 - Account deletion (App Store 5.1.1(v)), `src/ui/deleteAccount.ts`:
 
@@ -1384,7 +1384,7 @@ release vX.Y.Z on main ─▶ release.yml `ios` ─▶ build X.Y.Z in App Store 
 | 4 | iOS push key | done (2026-11-20): APNs key TG8NSFRC8T (Sandbox & Production) on EAS for `app.theodore.mobile`; Expo's push service uses it. Replace with `eas credentials` → iOS → Push Notifications. Never commit it |
 | 5 | Google Play Console | pay, create the app `app.theodore.mobile`; make a service account key for `eas submit` (`eas credentials` → Android) |
 | 6 | FCM for Android push | create a Firebase project, add the Android app, download `google-services.json`, point `expo.android.googleServicesFile` at it (upload it as an EAS file env var, not in git), then `eas credentials` → Android → FCM V1 service account key |
-| 7 | WorkOS redirects | add `theodore-mobile://callback`, `https://app-staging.theodore.cloud/callback` and the workers.dev `https://theodore-web-staging.theodore-cloud.workers.dev/callback` to the staging environment; `theodore-mobile://callback`, `https://app.theodore.cloud/callback` and the workers.dev `https://theodore-web.theodore-cloud.workers.dev/callback` to production (docs/releasing.md "WorkOS redirects to register"); each web origin also as an allowed CORS origin there |
+| 7 | WorkOS redirects | add `theodore-mobile://callback`, `https://app-staging.theodore.cloud/callback` and the workers.dev `https://theodore-web-staging.prd-instance.workers.dev/callback` to the staging environment; `theodore-mobile://callback`, `https://app.theodore.cloud/callback` and the workers.dev `https://theodore-web.prd-instance.workers.dev/callback` to production (docs/releasing.md "WorkOS redirects to register"); each web origin also as an allowed CORS origin there |
 | 8 | Web Workers' hosts | nothing by hand: `mobile/wrangler.toml` declares `app[-staging].theodore.cloud` as custom domains and the deploy creates them (the zone must be active on the account) |
 | 9 | Cloud CORS | the web origins, new and old, in `WEB_ORIGINS` ("Cloud" above) |
 

@@ -11,7 +11,7 @@
 # Hosts (docs/cloud.md "Environments"): each environment's `routes` are
 # Workers custom domains on the theodore.cloud zone (api-* for the app,
 # mcp-* for Claude); the deploy creates the DNS records and certificates.
-# `workers_dev` stays on: the `*.theodore-cloud.workers.dev` URL answers
+# `workers_dev` stays on: the `*.prd-instance.workers.dev` URL answers
 # too, and everything is built from the request's host.
 #
 # Account: Theodore's own Cloudflare account (docs/cloud.md "Accounts"); its
@@ -78,7 +78,7 @@ routes = [
   { pattern = "api-staging.theodore.cloud", custom_domain = true },
   { pattern = "mcp-staging.theodore.cloud", custom_domain = true },
 ]
-vars = { WORKOS_CLIENT_ID = "client_01M5RM1W36AHHEGBE37QD3PS6K", WORKOS_API_BASE = "https://api.workos.com", WEB_ORIGINS = "https://app-staging.theodore.cloud,https://theodore-web-staging.theodore-cloud.workers.dev", THEODORE_ENV = "staging", THEODORE_OTLP_ENDPOINT = "https://otlp.nr-data.net" }
+vars = { WORKOS_CLIENT_ID = "client_01M5RM1W36AHHEGBE37QD3PS6K", WORKOS_API_BASE = "https://api.workos.com", WEB_ORIGINS = "https://app-staging.theodore.cloud,https://theodore-web-staging.prd-instance.workers.dev", THEODORE_ENV = "staging", THEODORE_OTLP_ENDPOINT = "https://otlp.nr-data.net" }
 durable_objects.bindings = [{ name = "ORG_HUB", class_name = "OrgHub" }]
 kv_namespaces = [{ binding = "OAUTH_KV", id = "d00023fd789b4d328987101f5615eabe" }]
 r2_buckets = [{ binding = "BLOBS", bucket_name = "theodore-blobs-staging" }]
@@ -95,7 +95,7 @@ routes = [
   { pattern = "api.theodore.cloud", custom_domain = true },
   { pattern = "mcp.theodore.cloud", custom_domain = true },
 ]
-vars = { WORKOS_CLIENT_ID = "client_01M5RMBK860S2JJZNWJDDSH0BM", WORKOS_API_BASE = "https://api.workos.com", WEB_ORIGINS = "https://app.theodore.cloud,https://theodore-web.theodore-cloud.workers.dev", THEODORE_ENV = "production", THEODORE_OTLP_ENDPOINT = "https://otlp.nr-data.net" }
+vars = { WORKOS_CLIENT_ID = "client_01M5RMBK860S2JJZNWJDDSH0BM", WORKOS_API_BASE = "https://api.workos.com", WEB_ORIGINS = "https://app.theodore.cloud,https://theodore-web.prd-instance.workers.dev", THEODORE_ENV = "production", THEODORE_OTLP_ENDPOINT = "https://otlp.nr-data.net" }
 durable_objects.bindings = [{ name = "ORG_HUB", class_name = "OrgHub" }]
 kv_namespaces = [{ binding = "OAUTH_KV", id = "a0ab89d8642a472f92b7a70211f8bb1c" }]
 r2_buckets = [{ binding = "BLOBS", bucket_name = "theodore-blobs" }]
