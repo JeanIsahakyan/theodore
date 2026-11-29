@@ -49,7 +49,7 @@ It needs the `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` secrets
 (the token with Zone: Read, DNS: Edit and Workers Routes: Edit on
 theodore.cloud, since the deploy creates the custom domains); the Worker
 secrets (WorkOS API key, `MCP_KEY_WRAP`, …) are GitHub secrets the deploy
-puts on each Worker (`docs/cloud.md` "Accounts"). The `*.theodore-cloud.workers.dev`
+puts on each Worker (`docs/cloud.md` "Accounts"). The `*.prd-instance.workers.dev`
 URLs answer too. Setup and details: `docs/cloud.md`.
 
 ### Mobile and web
@@ -518,7 +518,7 @@ A nightly bakes in whichever client id the shell exported; register
 `theodore-nightly://callback` on the environment it uses. The mobile app adds
 `theodore-mobile://callback` and its web origins' `/callback`
 (`https://app[-staging].theodore.cloud`, and the workers.dev
-`https://theodore-web[-staging].theodore-cloud.workers.dev`) to each
+`https://theodore-web[-staging].prd-instance.workers.dev`) to each
 environment; MCP adds `https://mcp[-staging].theodore.cloud/oauth/callback`
 and the Worker's workers.dev URL's (`docs/cloud.md` "MCP").
 
