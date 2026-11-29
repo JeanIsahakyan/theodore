@@ -102,6 +102,11 @@ export const CATALOG = {
       'How many spaces does the cloud list after a welcome, and how many were missing here?',
     props: ['count', 'added'],
   },
+  untitled_archived_dropped: {
+    answers:
+      'How many archived spaces that never got a title did the phone drop (a hub reset)?',
+    props: ['count'],
+  },
   space_stopped: {
     answers: 'Do people stop spaces from the phone?',
     props: ['outcome', 'code'],

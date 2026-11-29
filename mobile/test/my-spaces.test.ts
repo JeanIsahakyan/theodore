@@ -1,7 +1,11 @@
 // Protocol 12: the list comes from the cloud (docs/fleet.md "The list comes
 // from the cloud"); the saved set is only a fast cache.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { REFRESH_OFFLINE_TEXT, createFleetClient } from '../src/fleet/client';
+import {
+  REFRESH_OFFLINE_TEXT,
+  REFRESH_TIMEOUT_TEXT,
+  createFleetClient,
+} from '../src/fleet/client';
 import { open } from '../src/fleet/crypto';
 import type { FleetClient } from '../src/fleet/types';
 import type { MySpace, RemoteRequest } from '../src/gen/fleet';
@@ -544,5 +548,138 @@ describe('a pinned computer under a new id', () => {
     expect(state().devices.find((d) => d.deviceId === NEW_HOST)!.trusted).toBe(
       false,
     );
+  });
+});
+
+// A host that re-announced its archived spaces (0.1.45): the phone listed
+// them as "Untitled". They go once the host or the cloud says archived.
+describe('archived spaces after a hub reset', () => {
+  const archivedIds = Array.from(
+    { length: 14 },
+    (_, i) => `rs_arch${String(i).padStart(2, '0')}`,
+  );
+  const started = (space: string, name: string) =>
+    event(space, 1, {
+      kind: 'started',
+      host_device: HOST,
+      origin_device: ME,
+      project_id: 'p1',
+      project_name: 'Theodore',
+      name,
+      branch: 'th/x',
+      mode: 'edit',
+      depth: 0,
+    });
+
+  it('drops the 14 untitled ones when the host says stopped, keeps the rest', async () => {
+    const { sock } = await connected();
+    // Exactly the state on the phone: 14 untitled rows and live ones.
+    sock.deliver({
+      type: 'my_spaces',
+      list: [
+        ...archivedIds.map((s) => row(s, { status: null })),
+        row('rs_live'),
+        row('rs_done'),
+      ],
+    });
+    await waitFor(() => state().spaces.length === 16, 'listed');
+    sock.deliver({
+      type: 'space_event',
+      envelope: await started('rs_live', 'Live'),
+    });
+    sock.deliver({
+      type: 'space_event',
+      envelope: await started('rs_done', 'Done'),
+    });
+    await waitFor(
+      () => state().spaces.filter((s) => s.name !== '').length === 2,
+      'named',
+    );
+    // The updated host: a fresh `stopped` for each archived one (and a
+    // titled space archived the normal way stays, archived).
+    for (const s of archivedIds) {
+      sock.deliver({
+        type: 'space_event',
+        envelope: await event(s, 4, { kind: 'status', status: 'stopped' }),
+      });
+    }
+    sock.deliver({
+      type: 'space_event',
+      envelope: await event('rs_done', 2, {
+        kind: 'status',
+        status: 'stopped',
+      }),
+    });
+    await waitFor(() => state().spaces.length === 2, 'dropped');
+    expect(
+      state()
+        .spaces.map((s) => [s.space, s.name, s.status])
+        .sort(),
+    ).toEqual([
+      ['rs_done', 'Done', 'stopped'],
+      ['rs_live', 'Live', 'idle'],
+    ]);
+    expect(
+      sock
+        .of('unsubscribe')
+        .map((u) => u.space)
+        .sort(),
+    ).toEqual(archivedIds);
+  });
+
+  it('never lists a stopped space from my_spaces; drops one tracked untitled', async () => {
+    const { sock } = await connected();
+    sock.deliver({
+      type: 'my_spaces',
+      list: [row('rs_old', { status: null })],
+    });
+    await waitFor(() => state().spaces.length === 1, 'tracked');
+    // A cloud (before 13) lists it stopped, with a new archived one.
+    sock.deliver({
+      type: 'my_spaces',
+      list: [
+        row('rs_old', { status: 'stopped' }),
+        row('rs_new', { status: 'stopped' }),
+        row('rs_ok', { status: 'idle' }),
+      ],
+    });
+    await waitFor(
+      () =>
+        state()
+          .spaces.map((s) => s.space)
+          .join() === 'rs_ok',
+      'filtered',
+    );
+  });
+});
+
+describe('pull-to-refresh is bounded', () => {
+  it('ends in time when a computer never answers, and says so', async () => {
+    const hub = fakePlatform();
+    const client = createFleetClient(fakeAuth().auth, keys, {
+      platform: hub.platform,
+      cloudUrl: CLOUD,
+      // The computer's answer would be waited for far longer than the bound.
+      timing: { ...TIMING, replyWaitMs: 5_000, refreshMaxMs: 80 },
+      random: () => 0.5,
+    });
+    clients.push(client);
+    await client.start();
+    const sock = await handshake(hub, [device(HOST, hostKey)]);
+    await waitFor(() => state().devices.length === 1, 'devices');
+    await client.trust(HOST, hostKey.publicKey);
+    // Untitled rows (no title, no mirror ever) don't hold it either.
+    sock.deliver({ type: 'my_spaces', list: [row('rs_1'), row('rs_2')] });
+    await waitFor(() => state().spaces.length === 2, 'listed');
+    for (let i = 0; i < 2; i++) {
+      const at = Date.now();
+      const done = client.refreshSpaces();
+      expect(state().refreshing).toBe(true);
+      await done;
+      expect(Date.now() - at).toBeLessThan(1_000);
+      expect(state().refreshing).toBe(false);
+      expect(state().refreshError).toBe(REFRESH_TIMEOUT_TEXT);
+    }
+    expect(sock.of('list_my_spaces').length).toBeGreaterThanOrEqual(2);
   });
 });

@@ -84,6 +84,23 @@ pub(crate) struct Track {
     pub question: Option<String>,
     pub status: Option<RemoteSpaceStatus>,
     pub last_reply: Option<String>,
+    /// Archived, and told so again to a cloud that still listed it after a
+    /// hub reset (docs/fleet.md "Hub reset"): once.
+    #[serde(default)]
+    pub gone_told: bool,
+}
+
+/// Events a replay sends before it pauses ([`REPLAY_PAUSE`]): the cloud
+/// takes a burst of 500 frames, then 50 a second; a hub that lost its
+/// storage has every hosted space replayed from 0.
+const REPLAY_BURST: usize = 200;
+const REPLAY_PAUSE: std::time::Duration = std::time::Duration::from_secs(5);
+
+impl Track {
+    /// Archived here: reported `stopped` (only an archived space is).
+    pub(crate) fn archived(&self) -> bool {
+        self.status == Some(RemoteSpaceStatus::Stopped)
+    }
 }
 
 /// `FleetHostedRow::data`.
@@ -1524,6 +1541,8 @@ impl Core {
         let status = remote_status(&space);
         if track.status != Some(status) {
             track.status = Some(status);
+            // Unarchived: told again if it is archived and a reset lists it.
+            track.gone_told &= status == RemoteSpaceStatus::Stopped;
             events.push(RemoteSpaceEvent::Status { status });
         }
         let renamed = space.name != data.name || space.branch != data.branch;
@@ -1591,6 +1610,40 @@ impl Core {
         self.fleet_send_event(remote, seq, event).await;
     }
 
+    /// An archived hosted space the cloud still lists: a fresh `stopped`
+    /// event (journaled, the next seq), once per space.
+    async fn fleet_tell_gone(&self, remote: &str) {
+        let Some(mut track) = self
+            .fleet()
+            .hosted
+            .get(remote)
+            .map(|h| h.data.track.clone())
+            .filter(|t| !t.gone_told)
+        else {
+            return;
+        };
+        track.gone_told = true;
+        self.fleet_journal(
+            remote,
+            &mut track,
+            RemoteSpaceEvent::Status {
+                status: RemoteSpaceStatus::Stopped,
+            },
+        )
+        .await;
+        let row = {
+            let mut mem = self.fleet();
+            let Some(h) = mem.hosted.get_mut(remote) else {
+                return;
+            };
+            h.data.track = track;
+            h.row.data = serde_json::to_value(&h.data).unwrap_or_default();
+            h.row.clone()
+        };
+        self.fleet_put_hosted(&row).await;
+        tracing::info!(space = %remote, "fleet: told the cloud an archived hosted space is archived");
+    }
+
     /// Sends event `seq` of hosted space `remote`, signed as its host.
     pub(super) async fn fleet_send_event(&self, remote: &str, seq: u64, event: RemoteSpaceEvent) {
         let Some(me) = self.fleet().device_id.clone() else {
@@ -1632,7 +1685,7 @@ impl Core {
     /// questions still waiting (an `ask` sent while offline was dropped).
     async fn fleet_replay(&self, resume: BTreeMap<String, u64>) {
         self.fleet_pass_all().await;
-        let hosted: Vec<(String, String, u64)> = self
+        let hosted: Vec<(String, String, u64, bool)> = self
             .fleet()
             .hosted
             .values()
@@ -1641,12 +1694,14 @@ impl Core {
                     h.row.space.clone(),
                     h.row.local_space.clone(),
                     h.data.track.seq,
+                    h.data.track.archived(),
                 )
             })
             .collect();
+        let mut sent = 0usize;
         let me = self.fleet().device_id.clone().unwrap_or_default();
         let device_name = self.fleet_name(&self.fleet_settings().await).await;
-        for (remote, local, seq) in hosted {
+        for (remote, local, seq, archived) in hosted {
             // The welcome lists every space the cloud has this device host;
             // one it doesn't know (forgotten, pruned, or a reset relay)
             // would only be refused, event by event, on every connect.
@@ -1654,6 +1709,13 @@ impl Core {
                 tracing::debug!(%remote, "not replayed: the cloud doesn't know this hosted space");
                 continue;
             };
+            // Archived here, listed by the cloud (a hub reset made it again
+            // from an older build's hello): nothing to replay, and a fresh
+            // `stopped` once, so the cloud and its followers let it go.
+            if archived {
+                self.fleet_tell_gone(&remote).await;
+                continue;
+            }
             if since < seq {
                 let store = self.0.deps.store.clone();
                 let space = remote.clone();
@@ -1669,6 +1731,10 @@ impl Core {
                         continue;
                     };
                     self.fleet_send_event(&remote, seq, event).await;
+                    sent += 1;
+                    if sent.is_multiple_of(REPLAY_BURST) {
+                        tokio::time::sleep(REPLAY_PAUSE).await;
+                    }
                 }
             }
             if let Ok(space) = self.space_row(&local).await

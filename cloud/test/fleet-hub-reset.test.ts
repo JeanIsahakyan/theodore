@@ -222,6 +222,30 @@ describe('hub reset', () => {
     // After a reset (the tombstones go with everything else) it would be.
   });
 
+  it('lists no archived space: what 0.1.45 made again goes once told', async () => {
+    const { mac, phone, oldPhone } = await setup();
+    // 0.1.45 re-announced an archived space along with a live one.
+    await mac.connect({ spaces: hosted(oldPhone) });
+    await phone.connect();
+    phone.clear();
+    await mac.send({ type: 'rehome', previous: oldPhone, device: phone.id! });
+    expect(
+      phone
+        .take('my_spaces')[0]!
+        .list.map((s) => s.space)
+        .sort(),
+    ).toEqual(['rs_1', 'rs_2']);
+    // The host (0.1.46) says rs_2 is archived: a fresh `stopped`.
+    await mac.emit('rs_2', 3, { kind: 'status', status: 'stopped' });
+    await phone.send({ type: 'list_my_spaces' });
+    expect(
+      phone
+        .take('my_spaces')
+        .at(-1)!
+        .list.map((s) => s.space),
+    ).toEqual(['rs_1']);
+  });
+
   it('keeps the user’s space cap', async () => {
     const { h, mac, oldPhone } = await setup();
     const many = Array.from({ length: 205 }, (_, i) => ({
