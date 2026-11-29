@@ -4605,6 +4605,90 @@ async fn after_a_hub_reset_the_spaces_move_to_the_device_with_the_pinned_key() {
     assert_eq!(rehomes_sent(&f).len(), 1);
 }
 
+/// An archived hosted space is never re-announced; one a cloud still lists
+/// (made again from 0.1.45's hello) gets a fresh `stopped`, once, and no
+/// replay.
+#[tokio::test]
+async fn after_a_hub_reset_archived_spaces_arent_announced_and_are_told_gone() {
+    let f = fixtures();
+    let (core, _recv, phone) = hub_reset(&f).await;
+    f.agents.push_script(done("two"));
+    let project_id = f.store.fleet_hosted_all().unwrap()[0].data["project_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let ok = run_from(&f, ORIGIN, &phone, start_op(&project_id, "rs_2")).await;
+    assert!(matches!(ok, ReplyOutcome::Ok { .. }), "{ok:?}");
+    let local = local_of(&f, "rs_2");
+    wait_until("idle", || space(&f, &local).status == SpaceStatus::Idle).await;
+    core.archive_space(&local).await.unwrap();
+    eventually("archived as reported", || async {
+        core.fleet_cursors()
+            .iter()
+            .any(|c| c.space == "rs_2" && c.origin_device.is_none())
+    })
+    .await;
+    let cursors = core.fleet_cursors();
+    assert_eq!(
+        cursors
+            .iter()
+            .map(|c| (c.space.as_str(), c.origin_device.is_some()))
+            .collect::<Vec<_>>(),
+        vec![("rs_1", true), ("rs_2", false)]
+    );
+    let seq2 = cursors.iter().find(|c| c.space == "rs_2").unwrap().seq;
+    let stopped_sent = |f: &Fixtures| -> Vec<u64> {
+        f.fleet
+            .sent()
+            .iter()
+            .filter_map(|m| sent_event(f, m))
+            .filter(|b| {
+                b.space == "rs_2"
+                    && matches!(
+                        b.event,
+                        RemoteSpaceEvent::Status {
+                            status: RemoteSpaceStatus::Stopped
+                        }
+                    )
+            })
+            .map(|b| b.seq)
+            .collect()
+    };
+    let before = stopped_sent(&f);
+    // The cloud lists both (the state 0.1.45 left): rs_2 from 0.
+    let welcome = || FleetInbound::Connected {
+        device_id: ME.into(),
+        generation: GENERATION + 1,
+        resume: BTreeMap::from([("rs_1".to_string(), 0), ("rs_2".to_string(), 0)]),
+    };
+    f.fleet.push(welcome());
+    wait_until("told gone", || stopped_sent(&f).len() == before.len() + 1).await;
+    assert_eq!(*stopped_sent(&f).last().unwrap(), seq2 + 1);
+    // No replay of the archived one's journal.
+    let rs2_old: Vec<u64> = f
+        .fleet
+        .sent()
+        .iter()
+        .filter_map(|m| sent_event(&f, m))
+        .filter(|b| b.space == "rs_2" && b.seq <= seq2)
+        .map(|b| b.seq)
+        .collect();
+    let n_old = rs2_old.len();
+    // Again: told once only.
+    f.fleet.push(welcome());
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(stopped_sent(&f).len(), before.len() + 1);
+    assert_eq!(
+        f.fleet
+            .sent()
+            .iter()
+            .filter_map(|m| sent_event(&f, m))
+            .filter(|b| b.space == "rs_2" && b.seq <= seq2)
+            .count(),
+        n_old
+    );
+}
+
 /// Another key: nothing moves on its own. Once the user trusts the one
 /// phone there is, "Move these N spaces to <phone>?" waits for their yes.
 #[tokio::test]

@@ -927,7 +927,8 @@ spaces (a host's events are `fleet.not_yours`), delegations. What the
 devices kept heals it:
 
 ```
-host hello{spaces: [{space, seq, origin_device}]}   (every hosted space)
+host hello{spaces: [{space, seq, origin_device}]}   (origin only for a space
+                                                    not archived here)
 cloud: per cursor with an origin:
          a row for the space (anyone's)        ─▶ untouched
          dropped on purpose (pruned, evicted,
@@ -948,6 +949,15 @@ host devices{list}, or a trust given here:
            ─▶ "Move these N spaces to <name>?" (desktop dialog)
               Move ─▶ the same, the pins stay   Not now ─▶ asked again
                                                  after a restart only
+host welcome{resume}: a space archived here that the cloud still lists
+  (0.1.45 announced archived ones too) ─▶ no replay, a fresh signed
+  `status: stopped` (the next seq) once ─▶ the cloud's row is `stopped`
+host replay: a pause of 5 s after every 200 events (the cloud takes a
+  burst of 500, then 50 a second; 0.1.45's burst lost titles)
+my_spaces never lists a `stopped` (archived) space
+phone: a space archived on its host (`stopped`, or its mirrored row
+  archived) that never got a title ─▶ dropped (unsubscribed), not shown as
+  "Untitled"; a `stopped` one in my_spaces isn't listed
 phone and computer, every devices{list}: a pin whose id isn't listed,
   and a listed device (not this one) with that very key
   ─▶ the pin moves to the new id (delegation too; on the phone the

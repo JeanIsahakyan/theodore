@@ -2224,7 +2224,8 @@ export class Hub {
    * `my_spaces{list}` (protocol 12, docs/fleet.md "The list comes from the
    * cloud"): every space of the connection's own user whose origin is this
    * device or an origin with a live delegation to it, the most recently
-   * active first, at most MAX_MY_SPACES. Sent after the welcome and on
+   * active first, at most MAX_MY_SPACES, archived ones (`stopped`) left
+   * out. Sent after the welcome and on
    * `list_my_spaces`; nothing to a connection below 12. The rows are the
    * user's own by construction (`user_id` on the query), and a delegation
    * counts only as the origin signed it (`delegations`, not revoked, not
@@ -2251,8 +2252,10 @@ export class Hub {
     const marks = origins.map(() => '?').join(', ');
     const list: MySpace[] = this.store
       .rows<SpaceRow>(
+        // Archived on its host (`stopped`): nothing to follow.
         `SELECT * FROM spaces
          WHERE user_id = ? AND origin_device IN (${marks})
+           AND (status IS NULL OR status != 'stopped')
          ORDER BY last_ms DESC, space LIMIT ?`,
         s.user,
         ...origins,

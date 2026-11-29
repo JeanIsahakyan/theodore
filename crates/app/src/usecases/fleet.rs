@@ -657,8 +657,9 @@ impl Core {
             .map(|h| SpaceCursor {
                 space: h.row.space.clone(),
                 seq: h.data.track.seq,
-                // A cloud that lost its storage makes the row again from it.
-                origin_device: Some(h.row.origin_device.clone()),
+                // A cloud that lost its storage makes the row again from
+                // it; never an archived one's.
+                origin_device: (!h.data.track.archived()).then(|| h.row.origin_device.clone()),
             })
             .collect();
         out.sort_by(|a, b| a.space.cmp(&b.space));
