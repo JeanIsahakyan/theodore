@@ -149,6 +149,10 @@ export const V11 = 11;
 /** Protocol 12: `my_spaces` (the spaces a device may follow, after its
  *  welcome) and `list_my_spaces` (the same on demand). */
 export const V12 = 12;
+/** Protocol 13: a hello's cursors name each hosted space's origin (a hub
+ *  that lost its storage makes the rows again), `rehome`, and the `space`
+ *  of an `error` (docs/fleet.md "Hub reset"). */
+export const V13 = 13;
 
 /** A device id as the cloud issues them. */
 const DEVICE_ID = /^dev_[0-9a-f-]{36}$/;
@@ -302,7 +306,14 @@ function deviceInfo(
 
 function cursor(v: unknown): SpaceCursor {
   const o = obj(v, 'space cursor');
-  return { space: str(o, 'space'), seq: uint(o, 'seq') };
+  // An origin that isn't a device id is no origin: the row isn't made.
+  const origin = o.origin_device;
+  return {
+    space: str(o, 'space'),
+    seq: uint(o, 'seq'),
+    origin_device:
+      typeof origin === 'string' && DEVICE_ID.test(origin) ? origin : null,
+  };
 }
 
 function envelope(v: unknown): SignedEnvelope {
@@ -504,6 +515,17 @@ export function parseClient(
     case 'list_my_spaces':
       if (protocol < V12) break;
       return { type: 'list_my_spaces' };
+    case 'rehome': {
+      if (protocol < V13) break;
+      const id = (k: string) => {
+        const v = o[k];
+        if (typeof v !== 'string' || !DEVICE_ID.test(v)) {
+          throw bad(`${k} must be a device id`);
+        }
+        return v;
+      };
+      return { type: 'rehome', previous: id('previous'), device: id('device') };
+    }
     default:
       break;
   }

@@ -747,6 +747,14 @@ pub trait CoreApi: Send + Sync {
     ) -> Result<theodore_contract::FleetStatus, CommandError> {
         Err(not_ready())
     }
+    /// Answers "Move these N spaces to <device>?" (docs/fleet.md "Hub reset").
+    async fn fleet_rehome(
+        &self,
+        _device_id: String,
+        _accept: bool,
+    ) -> Result<theodore_contract::FleetStatus, CommandError> {
+        Err(not_ready())
+    }
     /// Removes another of the user's devices from the fleet.
     async fn fleet_remove_device(
         &self,

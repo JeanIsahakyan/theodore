@@ -7,7 +7,8 @@
 //! device ─▶ cloud   ClientMessage   hello, reauth, presence, announce, request,
 //!                                   claim, reply, space_event, ask, ask_resolved,
 //!                                   subscribe, unsubscribe, confirm,
-//!                                   confirm_resolved, adopt, list_my_spaces
+//!                                   confirm_resolved, adopt, list_my_spaces,
+//!                                   rehome
 //! cloud  ─▶ device  ServerMessage   challenge, welcome, devices, request,
 //!                                   claim_result, reply, space_event, ask,
 //!                                   dismiss, error, confirm, confirm_dismissed,
@@ -32,7 +33,7 @@ pub use keys::{DeviceKey, KeyError, fingerprint, verify};
 
 /// Protocol version sent in `hello`; the cloud refuses others with
 /// `fleet.version`.
-pub const PROTOCOL_VERSION: u32 = 12;
+pub const PROTOCOL_VERSION: u32 = 13;
 /// The oldest protocol the cloud still accepts (it hides `mobile` / `web`
 /// devices from protocol-3 connections and `mcp` ones from protocol < 5,
 /// whose `DeviceKind` can't read them; `confirm` / `confirm_dismissed` and
@@ -43,7 +44,9 @@ pub const PROTOCOL_VERSION: u32 = 12;
 /// `queued_message` op needs protocol 10; `adopt` / `device_adopted`
 /// (a device taking over an earlier id of its own) need protocol 11;
 /// `my_spaces` / `list_my_spaces` (the cloud lists a device the spaces it
-/// may follow) need protocol 12).
+/// may follow) need protocol 12; a hello's [`SpaceCursor::origin_device`]
+/// (a host announcing what it hosts again after the cloud lost it),
+/// `rehome` and the `space` of an `error` need protocol 13).
 pub const MIN_PROTOCOL_VERSION: u32 = 3;
 /// Most earlier device ids one `adopt` may name.
 pub const MAX_ADOPT_PREVIOUS: usize = 10;
@@ -336,6 +339,12 @@ pub struct DeviceSummary {
 pub struct SpaceCursor {
     pub space: RemoteSpaceId,
     pub seq: u64,
+    /// The device the space is hosted for, as this host recorded it
+    /// (protocol 13, docs/fleet.md "Hub reset"): a cloud that lost the
+    /// space (its storage reset) makes the row again from this, for this
+    /// host and its user only.
+    #[serde(default)]
+    pub origin_device: Option<DeviceId>,
 }
 
 /// One space the cloud lists to a device in `my_spaces` (protocol 12,
@@ -1342,6 +1351,16 @@ pub enum ClientMessage {
     /// sends it after every welcome on its own (protocol 12, docs/fleet.md
     /// "The list comes from the cloud").
     ListMySpaces,
+    /// The spaces this device hosts for `previous`, an id the cloud no
+    /// longer knows (its storage reset, or the device was removed), are
+    /// hosted for `device` now: another of the same user's devices, which
+    /// this host trusts with the very key it pinned for `previous`, or that
+    /// a person here chose (protocol 13, docs/fleet.md "Hub reset"). The
+    /// cloud moves only this host's rows of this user.
+    Rehome {
+        previous: DeviceId,
+        device: DeviceId,
+    },
 }
 
 /// Device ⇄ cloud, cloud side.
@@ -1349,9 +1368,7 @@ pub enum ClientMessage {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ServerMessage {
     /// First frame after the upgrade: sign `nonce` (base64 of 32 random bytes).
-    Challenge {
-        nonce: String,
-    },
+    Challenge { nonce: String },
     Welcome {
         device_id: DeviceId,
         /// Bumps on every accepted hello; fences claims of old connections.
@@ -1361,9 +1378,7 @@ pub enum ServerMessage {
     },
     /// The user's devices in this org (this one included), sent on welcome
     /// and whenever one changes.
-    Devices {
-        devices: Vec<DeviceSummary>,
-    },
+    Devices { devices: Vec<DeviceSummary> },
     /// A request for this device to verify, claim and run.
     Request {
         envelope: SignedEnvelope,
@@ -1377,9 +1392,7 @@ pub enum ServerMessage {
     },
     /// The target's signed [`ReplyBody`] to a request this device sent,
     /// forwarded unchanged.
-    Reply {
-        envelope: SignedEnvelope,
-    },
+    Reply { envelope: SignedEnvelope },
     /// The cloud couldn't deliver or route a request (`fleet.offline`,
     /// `fleet.not_yours`, `fleet.depth`, …). Unsigned: the origin shows the
     /// code, never hands `message` to an agent.
@@ -1389,9 +1402,7 @@ pub enum ServerMessage {
         message: String,
     },
     /// A host's signed [`SpaceEventBody`], forwarded unchanged.
-    SpaceEvent {
-        envelope: SignedEnvelope,
-    },
+    SpaceEvent { envelope: SignedEnvelope },
     /// The cloud no longer has events `from..=to` of `space` (unsigned,
     /// informational: never trusted for content).
     SpaceGap {
@@ -1411,22 +1422,21 @@ pub enum ServerMessage {
     Error {
         code: String,
         message: String,
+        /// The space a refused frame named (a `subscribe` or `space_event`
+        /// the cloud has no row for), so the device can try it again
+        /// (protocol 13).
+        #[serde(default)]
+        space: Option<RemoteSpaceId>,
     },
     /// The live delegations naming this device (as origin or delegate), each
     /// as the origin signed it; sent after welcome and on change.
-    Delegations {
-        list: Vec<SignedEnvelope>,
-    },
+    Delegations { list: Vec<SignedEnvelope> },
     /// A host's signed [`RemoteConfirm`], forwarded unchanged to the
     /// devices it delegates to (protocol 6), again after their welcome
     /// while it waits.
-    Confirm {
-        envelope: SignedEnvelope,
-    },
+    Confirm { envelope: SignedEnvelope },
     /// The confirm is no longer waiting on its host.
-    ConfirmDismissed {
-        confirm_id: String,
-    },
+    ConfirmDismissed { confirm_id: String },
     /// One of the user's devices took over an earlier id of its own
     /// (`adopt`): the spaces this device hosts for `previous` are
     /// `device`'s now, and a pin or delegation of `previous` may follow it
@@ -1441,9 +1451,7 @@ pub enum ServerMessage {
     /// [`MAX_MY_SPACES`]. Sent after the welcome and on `list_my_spaces`
     /// (protocol 12). Unsigned and informational: a device lists and
     /// subscribes from it, and shows nothing of it as a host's word.
-    MySpaces {
-        list: Vec<MySpace>,
-    },
+    MySpaces { list: Vec<MySpace> },
 }
 
 /// Every type the Worker needs, for the TS export.

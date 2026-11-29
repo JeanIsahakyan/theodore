@@ -36,6 +36,7 @@ export const TIMING = {
   startWaitMs: 100,
   pendingTtlMs: 2_000,
   readFileWaitMs: 300,
+  resubscribeMs: 30,
 };
 
 export async function waitFor(

@@ -21,6 +21,7 @@ import type {
   FleetConfirm,
   FleetDevice,
   FleetQuestion,
+  FleetRehomeOffer,
   FleetRemoteSpace,
   FleetStatus,
   FleetTrustNeeded,
@@ -64,6 +65,7 @@ export class FleetStore {
       trustNeededList: computed,
       confirmList: computed,
       autos: computed,
+      rehome: computed,
       handle: action,
       setConfirms: action,
       dropConfirm: action,
@@ -113,6 +115,17 @@ export class FleetStore {
    *  yes): the notice that stays while one lasts. */
   get autos(): FleetAutoOn[] {
     return this.status?.autos ?? [];
+  }
+
+  /** Spaces waiting to move to a device after a hub reset (docs/fleet.md
+   *  "Hub reset"), or null. */
+  get rehome(): FleetRehomeOffer | null {
+    return this.status?.rehome ?? null;
+  }
+
+  /** Move them (or Not now). Answered with the new status. */
+  async answerRehome(deviceId: string, accept: boolean): Promise<void> {
+    this.setStatus(await api.fleetRehome(deviceId, accept));
   }
 
   device(id: string): FleetDevice | undefined {

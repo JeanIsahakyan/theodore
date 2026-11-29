@@ -26,13 +26,16 @@
  * push_tokens  device_id ─ its Expo push token, this minute's push count
  * delegations  (origin, delegate) ─ the origin's latest signed delegation;
  *          a revocation stays as a tombstone for the 5 min freshness window
+ * forgotten  space ─ a space dropped on purpose (pruned, evicted, its start
+ *          refused, its host removed), until `until_ms`
+ *          (FORGOTTEN_SPACE_MS): a host's hello doesn't make it again
  * gone_users  user ─ a deleted account (DELETE /v1/account): refused until
  *          `until_ms` (GONE_USER_MS), so a token still valid can't bring
  *          its rows back
  * meta     schema ─ SCHEMA_VERSION (7: pending.ttl_ms); on any other, every table but devices,
  *          conns, push_tokens, delegations and gone_users is dropped (older
  *          rows carry older signatures). A new table needs no bump (`IF NOT
- *          EXISTS`): confirms came at 7, gone_users after
+ *          EXISTS`): confirms came at 7, gone_users and forgotten after
  * ```
  */
 import { CLOUD_RING, MAX_SPACE_EVENT_BYTES } from './limits';
@@ -56,6 +59,7 @@ const RESET = [
   'asks',
   'confirms',
   'subs',
+  'forgotten',
 ];
 
 const SCHEMA = [
@@ -178,6 +182,10 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS gone_users (
     user_id TEXT PRIMARY KEY,
     until_ms INTEGER NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS forgotten (
+    space TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    until_ms INTEGER NOT NULL)`,
 ];
 
 /** The hub's tables that hold users' data (all but `meta`, `gone_users`). */
@@ -194,6 +202,7 @@ export const DATA_TABLES = [
   'conns',
   'push_tokens',
   'delegations',
+  'forgotten',
 ];
 
 export interface DeviceRow {

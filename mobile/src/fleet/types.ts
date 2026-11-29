@@ -279,6 +279,9 @@ export interface FleetSnapshot {
   computerSpaces: ComputerSpaceView[];
   /** `refreshSpaces` is under way (the list's pull-to-refresh spinner). */
   refreshing: boolean;
+  /** Why the last pull-to-refresh came back short (not connected, a
+   *  computer that didn't answer); cleared by the next one. */
+  refreshError: string | null;
 }
 
 /**

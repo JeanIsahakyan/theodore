@@ -162,7 +162,19 @@ import type {
 
 export { FleetError } from './errors';
 
-export const PROTOCOL_VERSION = 12;
+export const PROTOCOL_VERSION = 13;
+/**
+ * A subscription the cloud refused (`fleet.not_yours` naming the space: it
+ * lost the space, or it is hosted for this device's earlier id) is tried
+ * again after this, doubling up to RESUBSCRIBE_MAX_MS, while the link
+ * lasts; at once when `my_spaces` lists the space or on pull-to-refresh
+ * (docs/fleet.md "Hub reset").
+ */
+export const RESUBSCRIBE_FIRST_MS = 5_000;
+export const RESUBSCRIBE_MAX_MS = 5 * 60_000;
+/** Said under the list when pull-to-refresh can't reach the cloud. */
+export const REFRESH_OFFLINE_TEXT =
+  'Not connected to the Theodore cloud. Pull again once it is.';
 /** Most confirms kept at once (the oldest go first). */
 export const CONFIRMS_KEPT = 20;
 /** Earlier device ids remembered per org, and named in one `adopt`
@@ -222,6 +234,8 @@ export interface FleetTiming {
   /** `read_file` waits this long: the host seals and uploads up to 50 MiB
    *  before it answers. */
   readFileWaitMs?: number;
+  /** A refused subscription's first retry (RESUBSCRIBE_FIRST_MS). */
+  resubscribeMs?: number;
 }
 
 export const DEFAULT_TIMING: FleetTiming = {
@@ -438,8 +452,14 @@ export function createFleetClient(
     string,
     { hostName: string; spaces: ListedSpace[] }
   >();
-  /** The computers' lists being asked for (one run at a time). */
-  let listing: Promise<void> | null = null;
+  /** The computers' lists being asked for (one run at a time): resolves
+   *  with the computers asked and those that didn't answer. */
+  let listing: Promise<{ asked: number; failed: string[] }> | null = null;
+  /** Subscriptions the cloud refused, tried again with backoff. */
+  const refusedSubs = new Map<
+    string,
+    { attempt: number; timer: ReturnType<typeof setTimeout> | null }
+  >();
   /** `<user>.<org>` whose saved set is loaded and written; `null`: none yet. */
   let scope: string | null = null;
   /** The device id the loaded set was written for. */
@@ -874,6 +894,8 @@ export function createFleetClient(
     if (adoptGrace) clearTimeout(adoptGrace);
     adoptGrace = null;
     adoptedAt = 0;
+    // The next welcome subscribes everything again.
+    clearRefused();
     if (!l) return;
     clearLinkTimers(l);
     try {
@@ -898,6 +920,56 @@ export function createFleetClient(
     };
     track('fleet_disconnected', fields);
     log.info('fleet disconnected', fields);
+  };
+
+  const clearRefused = () => {
+    for (const r of refusedSubs.values()) if (r.timer) clearTimeout(r.timer);
+    refusedSubs.clear();
+  };
+
+  /** Subscribes `space` again from its last seq, if it is still followed. */
+  const resubscribe = (space: string) => {
+    const x = tracked.get(space);
+    if (!x?.subscribed) {
+      const r = refusedSubs.get(space);
+      if (r?.timer) clearTimeout(r.timer);
+      refusedSubs.delete(space);
+      return;
+    }
+    sendMsg({ type: 'subscribe', space, since: x.lastSeq });
+  };
+
+  /**
+   * The cloud refused a subscription (`fleet.not_yours` naming it): not
+   * dropped, tried again with backoff (RESUBSCRIBE_FIRST_MS doubling to
+   * RESUBSCRIBE_MAX_MS) on this link. After a hub reset the space comes
+   * back once its host announced it and moved it to this device.
+   */
+  const onRefusedSub = (space: string) => {
+    if (!tracked.get(space)?.subscribed) return;
+    const r = refusedSubs.get(space) ?? { attempt: 0, timer: null };
+    if (r.timer) clearTimeout(r.timer);
+    const delay = Math.min(
+      RESUBSCRIBE_MAX_MS,
+      (t.resubscribeMs ?? RESUBSCRIBE_FIRST_MS) * 2 ** r.attempt,
+    );
+    r.attempt++;
+    const l = link;
+    r.timer = setTimeout(() => {
+      r.timer = null;
+      if (link === l) resubscribe(space);
+    }, delay);
+    refusedSubs.set(space, r);
+  };
+
+  /** The refused subscriptions (those in `only`), tried again now. */
+  const retryRefused = (only?: ReadonlySet<string>) => {
+    for (const [space, r] of [...refusedSubs]) {
+      if (only && !only.has(space)) continue;
+      if (r.timer) clearTimeout(r.timer);
+      r.timer = null;
+      resubscribe(space);
+    }
   };
 
   const lost = (l: Link, code: number | null = null) => {
@@ -1096,8 +1168,11 @@ export function createFleetClient(
       if ((FATAL_CODES as readonly string[]).includes(msg.code)) {
         return toFatal(l, msg.code);
       }
-      // Before the welcome: a protocol slip, redial. After: informational.
+      // Before the welcome: a protocol slip, redial. After: informational,
+      // but a refused subscription is tried again.
       if (!l.welcomed) lost(l);
+      else if (msg.code === 'fleet.not_yours' && typeof msg.space === 'string')
+        onRefusedSub(msg.space);
       return;
     }
     if (msg.type === 'challenge') {
@@ -1426,6 +1501,9 @@ export function createFleetClient(
           x.awaiting = false;
           x.subscribed = true;
           sendMsg({ type: 'subscribe', space: c.space, since: x.lastSeq });
+        } else if (refusedSubs.has(c.space)) {
+          // Refused before; listed now (its host moved it here).
+          retryRefused(new Set([c.space]));
         }
         continue;
       }
@@ -1476,8 +1554,10 @@ export function createFleetClient(
    * keeps the rows it gave last; one no longer listed or trusted loses
    * them. One run at a time.
    */
-  const listComputers = (): Promise<void> => {
+  const listComputers = (): Promise<{ asked: number; failed: string[] }> => {
     listing ??= (async () => {
+      const failed: string[] = [];
+      let asked = 0;
       // Its link: a stop, an account or org switch meanwhile drops the answers.
       const l = link;
       const mine = epoch;
@@ -1495,24 +1575,26 @@ export function createFleetClient(
         const keep = new Set(hostsNow.map((d) => d.device_id));
         for (const id of [...computers.keys()])
           if (!keep.has(id)) computers.delete(id);
+        const online = hostsNow.filter((d) => d.online === true);
+        asked = online.length;
         await Promise.all(
-          hostsNow
-            .filter((d) => d.online === true)
-            .map(async (d) => {
-              try {
-                const value = await steerOn(d.device_id, {
-                  op: 'list_spaces',
-                  project: null,
-                });
-                if (!live()) return;
-                computers.set(d.device_id, {
-                  hostName: pinned.get(d.device_id)!.name,
-                  spaces: listedSpacesOf(value),
-                });
-              } catch {
-                // Refused (not trusted there, too old) or away: its last rows stay.
-              }
-            }),
+          online.map(async (d) => {
+            try {
+              const value = await steerOn(d.device_id, {
+                op: 'list_spaces',
+                project: null,
+              });
+              if (!live()) return;
+              computers.set(d.device_id, {
+                hostName: pinned.get(d.device_id)!.name,
+                spaces: listedSpacesOf(value),
+              });
+            } catch {
+              // Refused (not trusted there, too old) or away: its last
+              // rows stay; a pull-to-refresh says so.
+              failed.push(pinned.get(d.device_id)!.name);
+            }
+          }),
         );
         if (live()) {
           publishSpaces();
@@ -1521,6 +1603,7 @@ export function createFleetClient(
       } finally {
         listing = null;
       }
+      return { asked, failed };
     })();
     return listing;
   };
@@ -1541,6 +1624,12 @@ export function createFleetClient(
     if (!pin) return;
     const body = open(envelope, pin.publicKey, 'event');
     if (!body || body.space !== space || typeof body.seq !== 'number') return;
+    if (refusedSubs.has(space)) {
+      // Its subscription holds now.
+      const r = refusedSubs.get(space)!;
+      if (r.timer) clearTimeout(r.timer);
+      refusedSubs.delete(space);
+    }
     if (!x) {
       // A space not tracked here: followed if an origin delegated to us;
       // its history (this event included) comes with the subscription.
@@ -2227,12 +2316,26 @@ export function createFleetClient(
     },
 
     async refreshSpaces(opts = {}) {
-      if (!link?.welcomed) return;
-      if (opts.quiet) return listComputers();
-      set({ refreshing: true });
+      if (!link?.welcomed) {
+        // Said, not swallowed: the spinner ends with why nothing came.
+        if (!opts.quiet && !superseded)
+          set({ refreshError: REFRESH_OFFLINE_TEXT });
+        return;
+      }
+      if (opts.quiet) {
+        await listComputers();
+        return;
+      }
+      set({ refreshing: true, refreshError: null });
       try {
         sendMsg({ type: 'list_my_spaces' });
-        await listComputers();
+        // Refused subscriptions (a hub reset) are tried again at once.
+        retryRefused();
+        const { failed } = await listComputers();
+        if (!superseded && failed.length)
+          set({
+            refreshError: `Couldn't list the spaces on ${failed.join(', ')}.`,
+          });
       } finally {
         if (!superseded) set({ refreshing: false });
       }

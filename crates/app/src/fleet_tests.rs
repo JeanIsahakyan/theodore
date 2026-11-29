@@ -4413,12 +4413,20 @@ async fn an_adopted_device_id_takes_over_the_hosted_spaces_pin_and_delegation() 
             device: DEV_A.into(),
             previous: ORIGIN.into(),
         }));
-    eventually("the row moved", || async {
+    // The row moves first, then the pin (the device list alone already
+    // moves both: the key pinned for ORIGIN is listed as DEV_A, "Hub reset").
+    eventually("the row and the pin moved", || async {
         f.store
             .fleet_hosted_all()
             .unwrap()
             .iter()
             .any(|r| r.space == "rs_1" && r.origin_device == DEV_A)
+            && core
+                .fleet_settings()
+                .await
+                .trusted_devices
+                .iter()
+                .any(|t| t.device_id == DEV_A)
     })
     .await;
     let s = core.fleet_settings().await;
@@ -4493,6 +4501,257 @@ async fn an_adopted_device_id_takes_over_the_hosted_spaces_pin_and_delegation() 
     );
     deliver(&f, env);
     assert_eq!(refusal(&f, &id).await, codes::UNTRUSTED_DEVICE);
+}
+
+// ── the hub lost its storage (protocol 13) ────────────────────────────────
+
+/// `rehome{previous, device}` frames this device sent.
+fn rehomes_sent(f: &Fixtures) -> Vec<(String, String)> {
+    f.fleet
+        .sent()
+        .into_iter()
+        .filter_map(|m| match m {
+            ClientMessage::Rehome { previous, device } => Some((previous, device)),
+            _ => None,
+        })
+        .collect()
+}
+
+fn hosted_origin(f: &Fixtures, space: &str) -> Option<String> {
+    f.store
+        .fleet_hosted_all()
+        .unwrap()
+        .into_iter()
+        .find(|r| r.space == space)
+        .map(|r| r.origin_device)
+}
+
+/// A host whose phone (`ORIGIN`, pinned here) started rs_1, then the cloud
+/// lost everything: the phone is listed under `id` with `key`.
+async fn hub_reset(f: &Fixtures) -> (Core, Receivers, DeviceKey) {
+    let (core, recv) = start(f);
+    let project = project(f, &core).await;
+    let phone = DeviceKey::generate().unwrap();
+    connect(
+        f,
+        &core,
+        true,
+        vec![client(ORIGIN, &phone, "iPhone", DeviceKind::Mobile)],
+    )
+    .await;
+    trust(&core, ORIGIN).await;
+    f.agents.push_script(done("one"));
+    run_from(f, ORIGIN, &phone, start_op(&project.id, "rs_1")).await;
+    let local = local_of(f, "rs_1");
+    wait_until("idle", || space(f, &local).status == SpaceStatus::Idle).await;
+    core.fleet_delegate(ORIGIN, true).await.unwrap();
+    (core, recv, phone)
+}
+
+/// The host names each hosted space's origin in its hello, so a cloud that
+/// lost its storage makes the rows again; and the phone back under a new id
+/// with the key pinned here gets its spaces, pin and delegation at once.
+#[tokio::test]
+async fn after_a_hub_reset_the_spaces_move_to_the_device_with_the_pinned_key() {
+    let f = fixtures();
+    let (core, _recv, phone) = hub_reset(&f).await;
+    assert_eq!(
+        core.fleet_cursors()
+            .into_iter()
+            .map(|c| (c.space, c.origin_device))
+            .collect::<Vec<_>>(),
+        vec![("rs_1".to_string(), Some(ORIGIN.to_string()))]
+    );
+    assert!(rehomes_sent(&f).is_empty());
+
+    // The cloud forgot ORIGIN; the same phone is listed as DEV_A.
+    f.fleet.push(FleetInbound::Message(ServerMessage::Devices {
+        devices: vec![client(DEV_A, &phone, "iPhone", DeviceKind::Mobile)],
+    }));
+    wait_until("the rehome", || !rehomes_sent(&f).is_empty()).await;
+    assert_eq!(
+        rehomes_sent(&f),
+        vec![(ORIGIN.to_string(), DEV_A.to_string())]
+    );
+    assert_eq!(hosted_origin(&f, "rs_1").as_deref(), Some(DEV_A));
+    let s = core.fleet_settings().await;
+    assert_eq!(
+        s.trusted_devices
+            .iter()
+            .map(|t| t.device_id.as_str())
+            .collect::<Vec<_>>(),
+        vec![DEV_A]
+    );
+    assert_eq!(s.delegates, vec![DEV_A.to_string()]);
+    assert_eq!(core.fleet_status().await.unwrap().rehome, None);
+
+    // The phone's send under its new id reaches the space.
+    let ok = run_from(
+        &f,
+        DEV_A,
+        &phone,
+        RemoteOp::Stop {
+            space: "rs_1".into(),
+        },
+    )
+    .await;
+    assert!(matches!(ok, ReplyOutcome::Ok { .. }), "{ok:?}");
+
+    // Listed again: nothing more to move.
+    f.fleet.push(FleetInbound::Message(ServerMessage::Devices {
+        devices: vec![client(DEV_A, &phone, "iPhone", DeviceKind::Mobile)],
+    }));
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(rehomes_sent(&f).len(), 1);
+}
+
+/// Another key: nothing moves on its own. Once the user trusts the one
+/// phone there is, "Move these N spaces to <phone>?" waits for their yes.
+#[tokio::test]
+async fn after_a_hub_reset_a_new_key_moves_only_on_a_persons_yes() {
+    let f = fixtures();
+    let (core, _recv, _old_key) = hub_reset(&f).await;
+    let new_key = DeviceKey::generate().unwrap();
+    f.fleet.push(FleetInbound::Message(ServerMessage::Devices {
+        devices: vec![client(PHONE, &new_key, "iPhone", DeviceKind::Mobile)],
+    }));
+    eventually("listed", || async {
+        core.fleet_status()
+            .await
+            .unwrap()
+            .devices
+            .iter()
+            .any(|d| d.device_id == PHONE)
+    })
+    .await;
+    // Not trusted here: no offer, nothing moved.
+    assert_eq!(core.fleet_status().await.unwrap().rehome, None);
+    assert_eq!(hosted_origin(&f, "rs_1").as_deref(), Some(ORIGIN));
+
+    trust(&core, PHONE).await;
+    let offer = core.fleet_status().await.unwrap().rehome.expect("offered");
+    assert_eq!(
+        offer,
+        theodore_contract::FleetRehomeOffer {
+            device_id: PHONE.into(),
+            device_name: "iPhone".into(),
+            spaces: 1,
+        }
+    );
+    assert!(rehomes_sent(&f).is_empty());
+    assert_eq!(hosted_origin(&f, "rs_1").as_deref(), Some(ORIGIN));
+    // Only for the device offered.
+    assert!(core.fleet_rehome(DEV_B, true).await.is_err());
+
+    let status = core.fleet_rehome(PHONE, true).await.unwrap();
+    assert_eq!(status.rehome, None);
+    assert_eq!(
+        rehomes_sent(&f),
+        vec![(ORIGIN.to_string(), PHONE.to_string())]
+    );
+    assert_eq!(hosted_origin(&f, "rs_1").as_deref(), Some(PHONE));
+    // Another key: the old pin stays as it was, the new one is the user's.
+    let s = core.fleet_settings().await;
+    let mut pinned: Vec<_> = s
+        .trusted_devices
+        .iter()
+        .map(|t| t.device_id.as_str())
+        .collect();
+    pinned.sort();
+    assert_eq!(pinned, vec![ORIGIN, PHONE]);
+}
+
+/// "Not now": not offered again for that device (until a restart).
+#[tokio::test]
+async fn a_declined_rehome_isnt_offered_again() {
+    let f = fixtures();
+    let (core, _recv, _old_key) = hub_reset(&f).await;
+    let new_key = DeviceKey::generate().unwrap();
+    let devices = vec![client(PHONE, &new_key, "iPhone", DeviceKind::Mobile)];
+    f.fleet.push(FleetInbound::Message(ServerMessage::Devices {
+        devices: devices.clone(),
+    }));
+    eventually("listed", || async {
+        core.fleet_status()
+            .await
+            .unwrap()
+            .devices
+            .iter()
+            .any(|d| d.device_id == PHONE)
+    })
+    .await;
+    trust(&core, PHONE).await;
+    assert!(core.fleet_status().await.unwrap().rehome.is_some());
+    assert_eq!(core.fleet_rehome(PHONE, false).await.unwrap().rehome, None);
+    f.fleet
+        .push(FleetInbound::Message(ServerMessage::Devices { devices }));
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(core.fleet_status().await.unwrap().rehome, None);
+    assert!(rehomes_sent(&f).is_empty());
+    assert_eq!(hosted_origin(&f, "rs_1").as_deref(), Some(ORIGIN));
+}
+
+/// A refused subscription (`fleet.not_yours` naming the space) is tried
+/// again once `my_spaces` lists it: a host moved it here after a reset.
+#[tokio::test]
+async fn a_refused_subscription_is_tried_again_once_listed() {
+    let f = fixtures();
+    let (core, _recv) = start(&f);
+    let other = DeviceKey::generate().unwrap();
+    connect(
+        &f,
+        &core,
+        false,
+        vec![summary(TARGET, &other, "mac1", vec![app_project()])],
+    )
+    .await;
+    trust(&core, TARGET).await;
+    let started = core
+        .fleet_start_space(FleetStartRequest {
+            device_id: TARGET.into(),
+            project_id: "local:app".into(),
+            goal: "Port it".into(),
+            mode: SpaceMode::Edit,
+            agent: None,
+            model: None,
+            effort: None,
+        })
+        .await
+        .unwrap();
+    let rs = started.space.clone();
+    let subs = |f: &Fixtures| {
+        f.fleet
+            .sent()
+            .into_iter()
+            .filter(|m| matches!(m, ClientMessage::Subscribe { space, .. } if *space == rs))
+            .count()
+    };
+    let before = subs(&f);
+    let listed = theodore_fleet_protocol::MySpace {
+        space: rs.clone(),
+        host_device: TARGET.into(),
+        origin_device: ME.into(),
+        name: None,
+        mode: None,
+        status: None,
+        last_seq: 0,
+        last_ms: 0,
+    };
+    // Listed without a refusal first: nothing more is sent.
+    f.fleet.push(FleetInbound::Message(ServerMessage::MySpaces {
+        list: vec![listed.clone()],
+    }));
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(subs(&f), before);
+    f.fleet.push(FleetInbound::Message(ServerMessage::Error {
+        code: codes::NOT_YOURS.into(),
+        message: "no such space".into(),
+        space: Some(rs.clone()),
+    }));
+    f.fleet.push(FleetInbound::Message(ServerMessage::MySpaces {
+        list: vec![listed],
+    }));
+    wait_until("subscribed again", || subs(&f) == before + 1).await;
 }
 
 #[tokio::test]

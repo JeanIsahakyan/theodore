@@ -56,6 +56,7 @@ import type {
   RemoteConfirm,
   ServerMessage,
   SignedEnvelope,
+  SpaceCursor,
   SpaceEventBody,
 } from '../gen/fleet';
 import { CloudError } from '../errors';
@@ -70,6 +71,7 @@ import {
   GONE_USER_MS,
   GRACE_MS,
   HELLO_TIMEOUT_MS,
+  FORGOTTEN_SPACE_MS,
   HOST_OFFLINE_PRUNE_MS,
   MAX_ASKS_PER_SPACE,
   MAX_ASKS_PER_USER,
@@ -137,6 +139,7 @@ import {
   V6,
   V11,
   V12,
+  V13,
   verifyEnvelope,
   verifyHello,
 } from './wire';
@@ -239,6 +242,8 @@ type RouteOutcome =
 
 /** Statuses that end a turn: a space's followers get a push for them. */
 const FINISHED = ['idle', 'failed', 'stopped'];
+/** A cloud space id as an origin makes them (`rs_<uuid>`). */
+const SPACE_ID = /^rs_[0-9A-Za-z-]{1,64}$/;
 
 /** Protocol 3 knew neither phones nor delegations. */
 const V4 = 4;
@@ -411,6 +416,8 @@ export class Hub {
           return this.adopt(r, msg.previous);
         case 'list_my_spaces':
           return this.sendMySpaces(r.conn, r.state);
+        case 'rehome':
+          return this.rehome(r, msg.previous, msg.device);
       }
     });
   }
@@ -504,7 +511,13 @@ export class Hub {
           }>('SELECT space FROM spaces WHERE user_id = ?', user)
           .map((x) => x.space),
       );
-      for (const t of ['asks', 'confirms', 'pending', 'push_tokens']) {
+      for (const t of [
+        'asks',
+        'confirms',
+        'pending',
+        'push_tokens',
+        'forgotten',
+      ]) {
         this.store.run(`DELETE FROM ${t} WHERE user_id = ?`, user);
       }
       for (const d of devices) {
@@ -667,6 +680,9 @@ export class Hub {
       this.attempt('forget deleted users', () =>
         this.store.run('DELETE FROM gone_users WHERE until_ms <= ?', now),
       );
+      this.attempt('forget forgotten spaces', () =>
+        this.store.run('DELETE FROM forgotten WHERE until_ms <= ?', now),
+      );
       const stuck = this.dueTerms().filter((t) => t.at <= now);
       if (stuck.length === 0) {
         this.alarmRetryAt = null;
@@ -805,6 +821,12 @@ export class Hub {
       new_device: !dev,
     });
 
+    // A hub that lost its storage (docs/fleet.md "Hub reset"): the host's
+    // spaces it doesn't know are made again, before `resume` says what to
+    // replay.
+    if (msg.protocol >= V13 && hosts(msg.info.kind)) {
+      this.reannounce(s.user, deviceId, msg.spaces);
+    }
     const resume: Record<string, number> = {};
     for (const sp of this.store.rows<{ space: string; last_seq: number }>(
       'SELECT space, last_seq FROM spaces WHERE host_device = ?',
@@ -1392,6 +1414,7 @@ export class Hub {
         r.conn,
         codes.NOT_YOURS,
         'not a space this device hosts',
+        body.space,
       );
     }
     if (body.seq <= sp.last_seq) return; // a replay: already have it
@@ -1522,7 +1545,7 @@ export class Hub {
       sp.user_id !== r.state.user ||
       (d !== sp.host_device && !this.followers(sp).includes(d))
     ) {
-      return this.error(r.conn, codes.NOT_YOURS, 'no such space');
+      return this.error(r.conn, codes.NOT_YOURS, 'no such space', msg.space);
     }
     this.store.run(
       'INSERT OR IGNORE INTO subs (device_id, space) VALUES (?, ?)',
@@ -1596,6 +1619,7 @@ export class Hub {
         r.conn,
         codes.NOT_YOURS,
         'not a space this device hosts',
+        ask.space,
       );
     }
     const existing = this.store.ask(ask.ask_id);
@@ -2082,6 +2106,121 @@ export class Hub {
   }
 
   /**
+   * A host's hello after the hub lost its storage (a new account, a reset
+   * Durable Object; docs/fleet.md "Hub reset"): each hosted space it names
+   * with an origin and the hub has no row for is made again, hosted by this
+   * very device for its own user, from seq 0 so `resume` has the host replay
+   * its journal. A row the hub has (any host's, any user's) is never
+   * touched, nor one it dropped on purpose (`forgotten`); an origin that
+   * is another user's device makes no row; the user's space cap holds. Who may follow the space is then what it is for
+   * any space: the origin (and its delegates), same user only.
+   */
+  private reannounce(user: string, host: string, cursors: SpaceCursor[]) {
+    let made = 0;
+    let refused = 0;
+    for (const c of cursors) {
+      if (!c.origin_device || !SPACE_ID.test(c.space)) continue;
+      if (this.store.space(c.space)) continue;
+      // Dropped on purpose (pruned, evicted, refused): stays dropped.
+      if (
+        this.store.num(
+          'SELECT COUNT(*) AS n FROM forgotten WHERE space = ?',
+          c.space,
+        )
+      ) {
+        continue;
+      }
+      const origin = this.store.device(c.origin_device);
+      if (origin && origin.user_id !== user) {
+        refused++;
+        continue;
+      }
+      if (!this.roomForSpace(user)) {
+        refused++;
+        break;
+      }
+      this.store.run(
+        `INSERT INTO spaces
+         (space, user_id, host_device, origin_device, parent, depth, last_ms)
+         VALUES (?, ?, ?, ?, NULL, 0, ?) ON CONFLICT (space) DO NOTHING`,
+        c.space,
+        user,
+        host,
+        c.origin_device,
+        this.env.now(),
+      );
+      made++;
+    }
+    if (made || refused) {
+      this.log.info('fleet spaces re-announced', {
+        user_id: user,
+        device_id: host,
+        spaces: made,
+        refused,
+      });
+    }
+  }
+
+  /**
+   * `rehome{previous, device}` (protocol 13, docs/fleet.md "Hub reset"):
+   * the sending host's spaces hosted for `previous`, an id the hub knows no
+   * device by (its storage reset, or the device was removed), are hosted
+   * for `device` now, one of the same user's devices. The host decides
+   * (the key it pinned, or a person's yes there); the hub moves only that
+   * host's rows of that user, and never away from a device it knows. The
+   * new origin, online, gets `my_spaces` again so it subscribes.
+   */
+  private rehome(r: Ready, previous: string, device: string) {
+    const user = r.state.user;
+    const me = r.state.device;
+    const host = this.store.device(me);
+    const target = this.store.device(device);
+    if (
+      !host ||
+      !hosts(infoOf(host).kind) ||
+      previous === device ||
+      previous === me ||
+      device === me ||
+      !target ||
+      target.user_id !== user ||
+      this.store.device(previous)
+    ) {
+      return this.error(r.conn, codes.INVALID, 'nothing to rehome');
+    }
+    const moved =
+      this.store.num(
+        `SELECT COUNT(*) AS n FROM spaces
+         WHERE host_device = ? AND user_id = ? AND origin_device = ?`,
+        me,
+        user,
+        previous,
+      ) ?? 0;
+    this.store.run(
+      `UPDATE spaces SET origin_device = ?
+       WHERE host_device = ? AND user_id = ? AND origin_device = ?`,
+      device,
+      me,
+      user,
+      previous,
+    );
+    this.store.run(
+      `UPDATE asks SET origin_device = ?
+       WHERE host_device = ? AND user_id = ? AND origin_device = ?`,
+      device,
+      me,
+      user,
+      previous,
+    );
+    this.log.info('fleet spaces rehomed', {
+      ...this.connAttrs(r.state),
+      spaces: moved,
+    });
+    if (!moved) return;
+    const to = this.readyDevice(user, device);
+    if (to) this.sendMySpaces(to.conn, to.state);
+  }
+
+  /**
    * `my_spaces{list}` (protocol 12, docs/fleet.md "The list comes from the
    * cloud"): every space of the connection's own user whose origin is this
    * device or an origin with a live delegation to it, the most recently
@@ -2517,7 +2656,15 @@ export class Hub {
 
   /** Spaces gone for good: their questions are dismissed, then dropped. */
   private forgetSpaces(spaces: string[]) {
+    const until = this.env.now() + FORGOTTEN_SPACE_MS;
     for (const sp of spaces) {
+      // Forgotten on purpose: its host's next hello doesn't make it again.
+      this.store.run(
+        `INSERT OR REPLACE INTO forgotten (space, user_id, until_ms)
+         SELECT space, user_id, ? FROM spaces WHERE space = ?`,
+        until,
+        sp,
+      );
       for (const a of this.store.rows<AskRow>(
         'SELECT * FROM asks WHERE space = ?',
         sp,
@@ -2730,11 +2877,12 @@ export class Hub {
     }
   }
 
-  private error(conn: Conn, code: string, message: string) {
+  /** `space`: the space a refused frame named, so the device may retry it. */
+  private error(conn: Conn, code: string, message: string, space?: string) {
     if (QUOTA_CODES.has(code)) {
       this.log.info('quota hit', { code, ...this.connAttrs(stateOf(conn)) });
     }
-    this.send(conn, { type: 'error', code, message });
+    this.send(conn, { type: 'error', code, message, space: space ?? null });
   }
 
   /** Error, then close with the code as the reason: the connection is done. */
