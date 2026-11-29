@@ -4691,6 +4691,77 @@ async fn a_declined_rehome_isnt_offered_again() {
     assert_eq!(hosted_origin(&f, "rs_1").as_deref(), Some(ORIGIN));
 }
 
+/// A pinned computer listed under a new id with the same key (the cloud
+/// lost its id): the pin and the delegation follow it; another key never.
+#[tokio::test]
+async fn a_pin_follows_its_key_to_a_new_device_id() {
+    let f = fixtures();
+    let (core, _recv) = start(&f);
+    let mac = DeviceKey::generate().unwrap();
+    connect(
+        &f,
+        &core,
+        false,
+        vec![summary(TARGET, &mac, "mac1", vec![])],
+    )
+    .await;
+    trust(&core, TARGET).await;
+    core.fleet_delegate(TARGET, true).await.unwrap();
+
+    // Another key under a new id: nothing moves.
+    let other = DeviceKey::generate().unwrap();
+    f.fleet.push(FleetInbound::Message(ServerMessage::Devices {
+        devices: vec![summary(DEV_B, &other, "mac1", vec![])],
+    }));
+    eventually("listed", || async {
+        core.fleet_status()
+            .await
+            .unwrap()
+            .devices
+            .iter()
+            .any(|d| d.device_id == DEV_B)
+    })
+    .await;
+    let s = core.fleet_settings().await;
+    assert_eq!(
+        s.trusted_devices
+            .iter()
+            .map(|t| t.device_id.as_str())
+            .collect::<Vec<_>>(),
+        vec![TARGET]
+    );
+
+    // The same key under a new id: the pin and the delegation move.
+    f.fleet.push(FleetInbound::Message(ServerMessage::Devices {
+        devices: vec![summary(DEV_A, &mac, "mac1", vec![])],
+    }));
+    eventually("the pin moved", || async {
+        core.fleet_settings()
+            .await
+            .trusted_devices
+            .iter()
+            .any(|t| t.device_id == DEV_A && t.public_key == mac.public_key())
+    })
+    .await;
+    let s = core.fleet_settings().await;
+    assert_eq!(s.trusted_devices.len(), 1);
+    assert_eq!(s.delegates, vec![DEV_A.to_string()]);
+    assert!(
+        core.fleet_status()
+            .await
+            .unwrap()
+            .devices
+            .iter()
+            .any(|d| d.device_id == DEV_A && d.trusted)
+    );
+    wait_until("the delegation moved", || {
+        delegations_sent(&f)
+            .iter()
+            .any(|d| d.delegate_device == DEV_A && !d.revoke)
+    })
+    .await;
+}
+
 /// A refused subscription (`fleet.not_yours` naming the space) is tried
 /// again once `my_spaces` lists it: a host moved it here after a reset.
 #[tokio::test]

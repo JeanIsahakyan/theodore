@@ -948,6 +948,11 @@ host devices{list}, or a trust given here:
            ─▶ "Move these N spaces to <name>?" (desktop dialog)
               Move ─▶ the same, the pins stay   Not now ─▶ asked again
                                                  after a restart only
+phone and computer, every devices{list}: a pin whose id isn't listed,
+  and a listed device (not this one) with that very key
+  ─▶ the pin moves to the new id (delegation too; on the phone the
+     spaces that computer hosts follow it), logged `fleet.pin_moved`;
+     never across keys: a pin under the new id for another key stays
 phone / computer: error{fleet.not_yours, space} for a space it follows
   ─▶ subscribe again: phone after 5 s doubling to 5 min, at once when
      my_spaces lists it or on pull-to-refresh; computer when my_spaces

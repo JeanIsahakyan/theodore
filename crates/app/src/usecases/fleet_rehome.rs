@@ -30,6 +30,9 @@ use crate::core::Core;
 use crate::error::{AppError, AppResult};
 use crate::usecases::fleet::pin_name;
 
+/// Logged when a pin follows its key to a new device id.
+const PIN_MOVED: &str = "fleet.pin_moved";
+
 /// An offer waiting for a person here: the origins the cloud forgot and
 /// the one device they may move to.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -77,6 +80,39 @@ impl Core {
             }
             (me, mem.devices.clone(), orphans)
         };
+        // Pins of devices the list no longer names, listed under another
+        // id with the very same key, follow it (with the delegation); an
+        // origin of spaces hosted here moves below, rows and all.
+        let pins = self.fleet_settings().await.trusted_devices;
+        for p in &pins {
+            if p.device_id == me
+                || orphans.contains_key(&p.device_id)
+                || listed.iter().any(|d| d.device_id == p.device_id)
+            {
+                continue;
+            }
+            let Some(d) = listed
+                .iter()
+                .find(|d| d.device_id != me && d.public_key == p.public_key)
+            else {
+                continue;
+            };
+            // Never across keys: a pin under the new id for another key stays.
+            if pins
+                .iter()
+                .any(|t| t.device_id == d.device_id && t.public_key != p.public_key)
+            {
+                continue;
+            }
+            tracing::info!(
+                error.code = PIN_MOVED,
+                previous = %p.device_id,
+                device = %d.device_id,
+                "fleet: a pinned device has a new id, same key: the pin follows it"
+            );
+            self.fleet_on_device_adopted(&d.device_id, &p.device_id)
+                .await;
+        }
         if orphans.is_empty() {
             self.fleet_set_rehome_offer(None).await;
             return;
@@ -94,6 +130,7 @@ impl Core {
                 (Some(d), _) => {
                     let device = d.device_id.clone();
                     tracing::info!(
+                        error.code = PIN_MOVED,
                         previous = %previous,
                         device = %device,
                         spaces = n,

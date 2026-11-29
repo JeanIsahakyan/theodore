@@ -21,6 +21,7 @@ import {
   hostKey,
   sealAs,
   sleep,
+  strangerKey,
   waitFor,
 } from './fake-hub';
 
@@ -490,5 +491,58 @@ describe('after a hub reset', () => {
     void t.client.refreshSpaces();
     expect(sock.of('list_my_spaces')).toHaveLength(1);
     expect(sock.of('subscribe').map((s) => s.space)).toContain('rs_2');
+  });
+});
+
+describe('a pinned computer under a new id', () => {
+  const NEW_HOST = 'dev_00000000-0000-4000-8000-0000000000e5';
+
+  it('moves the pin when the key is the same, and lists its spaces', async () => {
+    const { client, sock } = await connected();
+    sock.deliver({ type: 'my_spaces', list: [row('rs_1')] });
+    await waitFor(() => state().spaces.length === 1, 'tracked');
+    // The cloud lost the Mac's id: the same key under another one.
+    sock.deliver({ type: 'devices', devices: [device(NEW_HOST, hostKey)] });
+    await waitFor(
+      () => state().devices.some((d) => d.deviceId === NEW_HOST && d.trusted),
+      'pin moved',
+    );
+    expect(state().spaces[0]!.hostDevice).toBe(NEW_HOST);
+    sock.sent = [];
+    void client.refreshSpaces();
+    await waitFor(() => sock.of('request').length === 1, 'list_spaces');
+    expect(lastRequest(sock)).toMatchObject({
+      target_device: NEW_HOST,
+      op: { op: 'list_spaces', project: null },
+    });
+    // Its events (signed by the new id) are taken.
+    sock.deliver({
+      type: 'space_event',
+      envelope: await sealAs(
+        {
+          space: 'rs_1',
+          seq: 1,
+          host_device: NEW_HOST,
+          event: { kind: 'status', status: 'idle' },
+        },
+        NEW_HOST,
+        hostKey,
+        'event',
+      ),
+    });
+    await waitFor(() => state().spaces[0]!.status === 'idle', 'event');
+  });
+
+  it('never moves a pin to another key', async () => {
+    const { sock } = await connected();
+    sock.deliver({ type: 'devices', devices: [device(NEW_HOST, strangerKey)] });
+    await waitFor(
+      () => state().devices.some((d) => d.deviceId === NEW_HOST),
+      'listed',
+    );
+    await sleep(10);
+    expect(state().devices.find((d) => d.deviceId === NEW_HOST)!.trusted).toBe(
+      false,
+    );
   });
 });

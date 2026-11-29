@@ -188,6 +188,8 @@ export const FORMER_IDS_MAX = 10;
 export const ADOPT_GRACE_MS = 30_000;
 /** Logged (warn) when the cloud gives this device another id than it had. */
 export const DEVICE_ID_CHANGED = 'fleet.device_id_changed';
+/** Logged (info) when a pin follows its key to a new device id. */
+export const PIN_MOVED = 'fleet.pin_moved';
 /** A late answer to a confirm: answered elsewhere, or expired. */
 const LATE_CONFIRM = 'fleet.invalid';
 export const MAX_FRAME_BYTES = 256 * 1024;
@@ -1316,6 +1318,7 @@ export function createFleetClient(
                 validDeviceId(d?.device_id) && typeof d.public_key === 'string',
             )
           : [];
+        await followPins();
         await verifyDelegations();
         await publishDevices();
         // Who is online changed: the computers' rows dim or light up.
@@ -1817,6 +1820,51 @@ export function createFleetClient(
   };
 
   /** Delegations to this device, each opened with its origin's key. */
+  /**
+   * A pinned device the list no longer names, listed under another id
+   * with the very same key (the cloud lost its id: a hub reset, a removal
+   * while away): the pin moves to the new id, and the spaces it hosts with
+   * it. Never across keys: the key is the trust, the id is the cloud's
+   * (docs/fleet.md "Hub reset").
+   */
+  const followPins = async () => {
+    const pinned = await pins.list();
+    const listed = new Set(devices.map((d) => d.device_id));
+    let moved = false;
+    for (const p of pinned) {
+      if (listed.has(p.deviceId)) continue;
+      const d = devices.find(
+        (x) => x.device_id !== me && x.public_key === p.publicKey,
+      );
+      if (!d) continue;
+      const there = pinned.find((q) => q.deviceId === d.device_id);
+      if (there && there.publicKey !== p.publicKey) continue;
+      await pins.put({ ...p, deviceId: d.device_id });
+      await pins.remove(p.deviceId);
+      for (const x of tracked.values()) {
+        if (x.view.hostDevice === p.deviceId) {
+          x.view.hostDevice = d.device_id;
+          dirty.add(x.view.space);
+        }
+      }
+      const rows = computers.get(p.deviceId);
+      if (rows) {
+        computers.delete(p.deviceId);
+        computers.set(d.device_id, rows);
+      }
+      moved = true;
+      log.info('a pinned device has a new fleet id', {
+        'error.code': PIN_MOVED,
+        device_id: d.device_id,
+        previous: p.deviceId,
+      });
+    }
+    if (moved) {
+      publishSpaces();
+      scheduleSave();
+    }
+  };
+
   const verifyDelegations = async () => {
     const next = new Map<string, number>();
     for (const env of rawDelegations) {

@@ -663,7 +663,10 @@ no choice recorded ─▶ nothing sent, nothing queued; a switch off ─▶ its 
   the device's fleet identity at warn: `fleet.key_generated` (a device key
   made, with `reason` and whether two stores raced) and
   `fleet.device_id_changed` (the cloud gave this device another id than it
-  had: `previous` ids named in its `adopt`, `spaces` kept, `reason`). The
+  had: `previous` ids named in its `adopt`, `spaces` kept, `reason`), and
+  at info `fleet.pin_moved` (a pinned device listed under a new id with the
+  same key: the pin follows it, `device_id`, `previous`; the desktop logs
+  the same code). The
   file flows (protocol v8) have their events in the catalog (`file_attached`,
   `file_uploaded`, `file_viewed`: kind, size, chunks, latency, outcome, and for
   `file_viewed` the `surface`: `viewer` or `step_thumbnail`, an image the agent
