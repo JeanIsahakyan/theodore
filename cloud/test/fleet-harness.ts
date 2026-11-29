@@ -167,7 +167,7 @@ export class Device {
     o: {
       deviceId?: string | null;
       expMs?: number;
-      spaces?: { space: string; seq: number }[];
+      spaces?: { space: string; seq: number; origin_device?: string | null }[];
     } = {},
   ): Promise<Msg<'welcome'>> {
     const { nonce } = await this.open({ expMs: o.expMs });
@@ -178,7 +178,10 @@ export class Device {
       public_key: this.publicKey,
       signature: await this.signHello(nonce),
       info: info(this.name, this.infoOver),
-      spaces: o.spaces ?? [],
+      spaces: (o.spaces ?? []).map((c) => ({
+        origin_device: null,
+        ...c,
+      })),
     });
     const welcome = this.take('welcome')[0];
     if (!welcome) throw new Error(`no welcome: ${JSON.stringify(this.sent)}`);
@@ -406,6 +409,24 @@ export class Harness {
       .prepare('SELECT origin_device FROM pending WHERE req_id = ?')
       .all(reqId)[0] as { origin_device: string } | undefined;
     return row?.origin_device ?? '';
+  }
+
+  /**
+   * The hub loses its storage (a new account, a reset Durable Object): every
+   * socket drops and every table is emptied.
+   */
+  async wipe() {
+    for (const c of this.conns) {
+      if (!c.open) continue;
+      c.open = false;
+      await this.hub.closed(c);
+    }
+    const tables = this.db
+      .prepare(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
+      )
+      .all() as { name: string }[];
+    for (const t of tables) this.db.prepare(`DELETE FROM ${t.name}`).all();
   }
 
   /** Moves the clock and lets the alarm run. */

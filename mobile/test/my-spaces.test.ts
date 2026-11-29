@@ -1,7 +1,7 @@
 // Protocol 12: the list comes from the cloud (docs/fleet.md "The list comes
 // from the cloud"); the saved set is only a fast cache.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createFleetClient } from '../src/fleet/client';
+import { REFRESH_OFFLINE_TEXT, createFleetClient } from '../src/fleet/client';
 import { open } from '../src/fleet/crypto';
 import type { FleetClient } from '../src/fleet/types';
 import type { MySpace, RemoteRequest } from '../src/gen/fleet';
@@ -21,6 +21,7 @@ import {
   hostKey,
   sealAs,
   sleep,
+  strangerKey,
   waitFor,
 } from './fake-hub';
 
@@ -407,10 +408,141 @@ describe('refresh and the computers’ own spaces', () => {
     expect(lastRequest(sock).op).toEqual({ op: 'list_spaces', project: null });
   });
 
-  it('does nothing without a welcomed link', async () => {
+  it('says so without a welcomed link, and sends nothing', async () => {
     const { client, hub } = setup();
     await client.refreshSpaces();
     expect(hub.sockets.flatMap((s) => s.sent)).toEqual([]);
     expect(state().refreshing).toBe(false);
+    expect(state().refreshError).toBe(REFRESH_OFFLINE_TEXT);
+  });
+
+  it('says which computer didn’t answer, and clears it on the next pull', async () => {
+    const { client, sock } = await connected();
+    await client.refreshSpaces();
+    expect(state().refreshError).toMatch(/^Couldn't list the spaces on .+\.$/);
+    sock.sent = [];
+    const done = client.refreshSpaces();
+    expect(state().refreshError).toBeNull();
+    await answerList(sock, listing([item('a1b2c3d4e5f6')]));
+    await done;
+    expect(state().refreshError).toBeNull();
+  });
+});
+
+// Protocol 13: the hub lost its storage (docs/fleet.md "Hub reset"): a
+// subscription it refuses is tried again, not dropped.
+describe('after a hub reset', () => {
+  const refused = (space: string) => ({
+    type: 'error' as const,
+    code: 'fleet.not_yours',
+    message: 'no such space',
+    space,
+  });
+
+  it('tries a refused subscription again with backoff', async () => {
+    const { sock } = await connected();
+    sock.deliver({ type: 'my_spaces', list: [row('rs_1')] });
+    await waitFor(() => sock.of('subscribe').length === 1, 'subscribed');
+    sock.deliver(refused('rs_1'));
+    await waitFor(() => sock.of('subscribe').length === 2, 'again');
+    expect(sock.of('subscribe')[1]).toEqual({
+      type: 'subscribe',
+      space: 'rs_1',
+      since: 0,
+    });
+    // Refused again: later (the delay doubles), still not dropped.
+    sock.deliver(refused('rs_1'));
+    await sleep(40);
+    expect(sock.of('subscribe')).toHaveLength(2);
+    await waitFor(() => sock.of('subscribe').length === 3, 'later');
+    expect(state().spaces.map((s) => s.space)).toEqual(['rs_1']);
+    // Its events flow: no more retries.
+    sock.deliver({
+      type: 'space_event',
+      envelope: await event('rs_1', 1, { kind: 'status', status: 'idle' }),
+    });
+    await sleep(150);
+    expect(sock.of('subscribe')).toHaveLength(3);
+    // A space not followed here: nothing.
+    sock.deliver(refused('rs_9'));
+    await sleep(60);
+    expect(sock.of('subscribe').map((s) => s.space)).not.toContain('rs_9');
+  });
+
+  it('subscribes at once when my_spaces lists it, or on pull-to-refresh', async () => {
+    const t = setup();
+    await t.client.start();
+    const sock = await handshake(t.hub, [device(HOST, hostKey)]);
+    await waitFor(() => state().devices.length === 1, 'devices');
+    sock.deliver({ type: 'my_spaces', list: [row('rs_1'), row('rs_2')] });
+    await waitFor(() => sock.of('subscribe').length === 2, 'subscribed');
+    // Refused: the retry would come much later than this test waits.
+    sock.deliver(refused('rs_1'));
+    sock.deliver(refused('rs_2'));
+    await sleep(5);
+    // The host moved rs_1 here: the cloud lists it again.
+    sock.deliver({ type: 'my_spaces', list: [row('rs_1')] });
+    await waitFor(
+      () => sock.of('subscribe').filter((s) => s.space === 'rs_1').length === 2,
+      'rs_1 again',
+    );
+    // Pull-to-refresh: list_my_spaces, and rs_2 tried again now.
+    sock.sent = [];
+    void t.client.refreshSpaces();
+    expect(sock.of('list_my_spaces')).toHaveLength(1);
+    expect(sock.of('subscribe').map((s) => s.space)).toContain('rs_2');
+  });
+});
+
+describe('a pinned computer under a new id', () => {
+  const NEW_HOST = 'dev_00000000-0000-4000-8000-0000000000e5';
+
+  it('moves the pin when the key is the same, and lists its spaces', async () => {
+    const { client, sock } = await connected();
+    sock.deliver({ type: 'my_spaces', list: [row('rs_1')] });
+    await waitFor(() => state().spaces.length === 1, 'tracked');
+    // The cloud lost the Mac's id: the same key under another one.
+    sock.deliver({ type: 'devices', devices: [device(NEW_HOST, hostKey)] });
+    await waitFor(
+      () => state().devices.some((d) => d.deviceId === NEW_HOST && d.trusted),
+      'pin moved',
+    );
+    expect(state().spaces[0]!.hostDevice).toBe(NEW_HOST);
+    sock.sent = [];
+    void client.refreshSpaces();
+    await waitFor(() => sock.of('request').length === 1, 'list_spaces');
+    expect(lastRequest(sock)).toMatchObject({
+      target_device: NEW_HOST,
+      op: { op: 'list_spaces', project: null },
+    });
+    // Its events (signed by the new id) are taken.
+    sock.deliver({
+      type: 'space_event',
+      envelope: await sealAs(
+        {
+          space: 'rs_1',
+          seq: 1,
+          host_device: NEW_HOST,
+          event: { kind: 'status', status: 'idle' },
+        },
+        NEW_HOST,
+        hostKey,
+        'event',
+      ),
+    });
+    await waitFor(() => state().spaces[0]!.status === 'idle', 'event');
+  });
+
+  it('never moves a pin to another key', async () => {
+    const { sock } = await connected();
+    sock.deliver({ type: 'devices', devices: [device(NEW_HOST, strangerKey)] });
+    await waitFor(
+      () => state().devices.some((d) => d.deviceId === NEW_HOST),
+      'listed',
+    );
+    await sleep(10);
+    expect(state().devices.find((d) => d.deviceId === NEW_HOST)!.trusted).toBe(
+      false,
+    );
   });
 });

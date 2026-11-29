@@ -96,7 +96,16 @@ idle_ms: number } |
  *  sends it after every welcome on its own (protocol 12, docs/fleet.md
  *  "The list comes from the cloud").
  */
-{ type: "list_my_spaces" };
+{ type: "list_my_spaces" } |
+/**
+ *  The spaces this device hosts for `previous`, an id the cloud no
+ *  longer knows (its storage reset, or the device was removed), are
+ *  hosted for `device` now: another of the same user's devices, which
+ *  this host trusts with the very key it pinned for `previous`, or that
+ *  a person here chose (protocol 13, docs/fleet.md "Hub reset"). The
+ *  cloud moves only this host's rows of this user.
+ */
+{ type: "rehome"; previous: string; device: string };
 
 /**  What a request waiting for a person would do (`RemoteConfirm::action`). */
 export type ConfirmAction =
@@ -591,7 +600,13 @@ resume: { [key in string]: number } } |
  */
 { type: "space_gap"; space: string; from: number; to: number } |
 /**  A host's signed [`RemoteAsk`], forwarded unchanged. */
-{ type: "ask"; envelope: SignedEnvelope; via: AskVia } | { type: "dismiss"; ask_id: string; reason: DismissReason } | { type: "error"; code: string; message: string } |
+{ type: "ask"; envelope: SignedEnvelope; via: AskVia } | { type: "dismiss"; ask_id: string; reason: DismissReason } | { type: "error"; code: string; message: string;
+/**
+ *  The space a refused frame named (a `subscribe` or `space_event`
+ *  the cloud has no row for), so the device can try it again
+ *  (protocol 13).
+ */
+space?: string | null } |
 /**
  *  The live delegations naming this device (as origin or delegate), each
  *  as the origin signed it; sent after welcome and on change.
@@ -638,6 +653,13 @@ export type SignedEnvelope = {
 export type SpaceCursor = {
 	space: string,
 	seq: number,
+	/**
+	 *  The device the space is hosted for, as this host recorded it
+	 *  (protocol 13, docs/fleet.md "Hub reset"): a cloud that lost the
+	 *  space (its storage reset) makes the row again from this, for this
+	 *  host and its user only.
+	 */
+	origin_device?: string | null,
 };
 
 /**  One event of a hosted space, as its host signs it ([`Domain::Event`]). */

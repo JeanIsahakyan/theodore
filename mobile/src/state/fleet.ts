@@ -19,6 +19,7 @@ export const initialFleet: FleetSnapshot = {
   confirms: [],
   computerSpaces: [],
   refreshing: false,
+  refreshError: null,
 };
 
 export const useFleetState = create<FleetSnapshot>(() => initialFleet);

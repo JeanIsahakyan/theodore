@@ -13,7 +13,11 @@ import {
 } from '@gravity-ui/icons';
 import { Button, Modal } from '@heroui/react';
 import { observer } from 'mobx-react-lite';
-import type { FleetConfirm, FleetTrustNeeded } from '../../gen/contract';
+import type {
+  FleetConfirm,
+  FleetRehomeOffer,
+  FleetTrustNeeded,
+} from '../../gen/contract';
 import { notifySpace } from '../../core/native';
 import { useRootStore } from '../../stores/context';
 import type { FleetStore } from '../../stores/FleetStore';
@@ -38,7 +42,12 @@ const what = (c: FleetConfirm) =>
  *  the dialog is up: some prompt in it wasn't put away. */
 export function promptQueue(fleet: FleetStore, now: number) {
   const queue = fleet.available
-    ? pendingPrompts(fleet.confirmList, fleet.trustNeededList, now)
+    ? pendingPrompts(
+        fleet.confirmList,
+        fleet.trustNeededList,
+        now,
+        fleet.rehome,
+      )
     : [];
   const fresh = queue.filter((p) => !fleet.promptsAway.has(p.key));
   return { queue, open: fresh.length > 0, firstFresh: fresh[0] };
@@ -91,7 +100,9 @@ export const FleetPrompts = observer(function FleetPrompts() {
   const label =
     cur.kind === 'confirm'
       ? `${CLOUD_CLAUDE} wants to ${what(cur.request)}`
-      : `${cur.request.device_name} wants to run spaces here`;
+      : cur.kind === 'rehome'
+        ? rehomeTitle(cur.request)
+        : `${cur.request.device_name} wants to run spaces here`;
   return (
     <Modal.Backdrop
       isOpen
@@ -127,11 +138,14 @@ function PromptBody({
   prompt: PendingPrompt;
   nav: ReactNode;
 }) {
-  return prompt.kind === 'confirm' ? (
-    <ConfirmPrompt request={prompt.request} nav={nav} />
-  ) : (
-    <TrustPrompt request={prompt.request} nav={nav} />
-  );
+  switch (prompt.kind) {
+    case 'confirm':
+      return <ConfirmPrompt request={prompt.request} nav={nav} />;
+    case 'rehome':
+      return <RehomePrompt request={prompt.request} nav={nav} />;
+    default:
+      return <TrustPrompt request={prompt.request} nav={nav} />;
+  }
 }
 
 /** "1 of 3" with the previous and next prompt; nothing for one. */
@@ -374,6 +388,74 @@ const TrustPrompt = observer(function TrustPrompt({
           </div>
         </>
       )}
+    </div>
+  );
+});
+
+/** "Move these 3 spaces to iPhone?" */
+export const rehomeTitle = (o: FleetRehomeOffer) =>
+  `Move ${o.spaces === 1 ? 'this space' : `these ${o.spaces} spaces`} to ${o.device_name}?`;
+
+/** Spaces hosted here for a device the cloud no longer knows (docs/fleet.md
+ *  "Hub reset"), and the one trusted phone or web app they may move to:
+ *  its key differs from the one pinned for them, so only a person's yes
+ *  moves them. Not now asks no more until Theodore restarts. */
+const RehomePrompt = observer(function RehomePrompt({
+  request,
+  nav,
+}: {
+  request: FleetRehomeOffer;
+  nav: ReactNode;
+}) {
+  const fleet = useRootStore().fleet;
+  const [busy, setBusy] = useState<'move' | 'later' | null>(null);
+  const answer = async (accept: boolean) => {
+    setBusy(accept ? 'move' : 'later');
+    try {
+      await fleet.answerRehome(request.device_id, accept);
+    } finally {
+      setBusy(null);
+    }
+  };
+  return (
+    <div
+      className="fleet-rehome flex flex-col gap-3"
+      data-device={request.device_id}
+    >
+      <PromptHead
+        icon={<ShieldExclamation />}
+        title={rehomeTitle(request)}
+        sub="The Theodore cloud forgot the device that started them."
+      />
+      <span className="text-xs text-muted">
+        They run here for a device the cloud no longer knows. Move them to{' '}
+        {request.device_name} if it is the one that started them: it then
+        follows and steers them from there.
+      </span>
+      <div className="flex shrink-0 items-center gap-2">
+        {nav}
+        <span className="flex-1" />
+        <Button
+          size="sm"
+          variant="secondary"
+          className="fleet-rehome-later"
+          isDisabled={busy !== null}
+          isPending={busy === 'later'}
+          onPress={() => void answer(false)}
+        >
+          Not now
+        </Button>
+        <Button
+          size="sm"
+          variant="primary"
+          className="fleet-rehome-move"
+          isDisabled={busy !== null}
+          isPending={busy === 'move'}
+          onPress={() => void answer(true)}
+        >
+          Move
+        </Button>
+      </div>
     </div>
   );
 });

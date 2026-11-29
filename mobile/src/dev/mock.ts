@@ -596,6 +596,7 @@ export function mockSnapshot(over: Partial<FleetSnapshot> = {}): FleetSnapshot {
     confirms: [],
     computerSpaces: [],
     refreshing: false,
+    refreshError: null,
     ...over,
   };
 }

@@ -161,8 +161,45 @@ fn adopt_frames_are_protocol_11() {
 }
 
 #[test]
+fn hub_reset_frames_are_protocol_13() {
+    assert_eq!(PROTOCOL_VERSION, 13);
+    let m = ClientMessage::Rehome {
+        previous: "dev_old".into(),
+        device: "dev_new".into(),
+    };
+    let json = serde_json::json!({"type": "rehome", "previous": "dev_old", "device": "dev_new"});
+    assert_eq!(serde_json::to_value(&m).unwrap(), json);
+    assert_eq!(serde_json::from_value::<ClientMessage>(json).unwrap(), m);
+    // A cursor from a host below 13 has no origin; an error from a cloud
+    // below 13 no space.
+    let c: SpaceCursor =
+        serde_json::from_value(serde_json::json!({"space": "rs_1", "seq": 3})).unwrap();
+    assert_eq!(c.origin_device, None);
+    let c = SpaceCursor {
+        space: "rs_1".into(),
+        seq: 3,
+        origin_device: Some("dev_phone".into()),
+    };
+    assert_eq!(
+        serde_json::to_value(&c).unwrap(),
+        serde_json::json!({"space": "rs_1", "seq": 3, "origin_device": "dev_phone"})
+    );
+    let e: ServerMessage = serde_json::from_value(
+        serde_json::json!({"type": "error", "code": "fleet.not_yours", "message": "no such space"}),
+    )
+    .unwrap();
+    assert_eq!(
+        e,
+        ServerMessage::Error {
+            code: "fleet.not_yours".into(),
+            message: "no such space".into(),
+            space: None,
+        }
+    );
+}
+
+#[test]
 fn my_spaces_frames_are_protocol_12() {
-    assert_eq!(PROTOCOL_VERSION, 12);
     assert_eq!(MAX_MY_SPACES, 200);
     // A unit variant still carries its tag, and nothing else.
     let m = ClientMessage::ListMySpaces;
@@ -581,7 +618,7 @@ fn ops_on_any_space_are_tagged_and_on_no_cloud_space() {
         .protocol(),
         10
     );
-    assert_eq!(PROTOCOL_VERSION, 12);
+    assert_eq!(PROTOCOL_VERSION, 13);
     assert!(
         !RemoteOp::Stop {
             space: "rs_1".into()
@@ -617,7 +654,7 @@ fn archive_ops_are_on_a_hosted_space_and_need_protocol_9() {
         assert_eq!(serde_json::to_value(&op).unwrap(), json);
         assert_eq!(serde_json::from_value::<RemoteOp>(json).unwrap(), op);
     }
-    assert_eq!(PROTOCOL_VERSION, 12);
+    assert_eq!(PROTOCOL_VERSION, 13);
     assert_eq!(
         RemoteOp::Stop {
             space: "rs_1".into()
@@ -1181,7 +1218,7 @@ mod blobs {
         assert_eq!(ok.validate_blobs(), Ok(()));
         let v = serde_json::to_value(ReadFileResult { blob: good() }).unwrap();
         assert_eq!(v["blob"]["name"], "notes.md");
-        assert_eq!(PROTOCOL_VERSION, 12);
+        assert_eq!(PROTOCOL_VERSION, 13);
         assert_eq!(codes::BLOB_NOT_FOUND, "fleet.blob_not_found");
         assert_eq!(codes::QUOTA, "fleet.quota");
     }

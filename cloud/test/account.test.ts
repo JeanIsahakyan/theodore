@@ -153,6 +153,12 @@ async function seed(h: Harness, user: string, tag: string): Promise<Seeded> {
   );
   run('INSERT INTO mcp_inbox (user_id, frame) VALUES (?, ?)', user, '{}');
   run(
+    'INSERT INTO forgotten (space, user_id, until_ms) VALUES (?, ?, ?)',
+    `rs_gone_${tag}`,
+    user,
+    now + 60_000,
+  );
+  run(
     `INSERT INTO mcp_requests (req_id, user_id, target_device, target_key, op, space, created_ms)
      VALUES (?, ?, ?, ?, 'start_space', ?, ?)`,
     `mr_${tag}`,
