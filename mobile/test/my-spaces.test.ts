@@ -1,7 +1,11 @@
 // Protocol 12: the list comes from the cloud (docs/fleet.md "The list comes
 // from the cloud"); the saved set is only a fast cache.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { REFRESH_OFFLINE_TEXT, createFleetClient } from '../src/fleet/client';
+import {
+  REFRESH_OFFLINE_TEXT,
+  REFRESH_TIMEOUT_TEXT,
+  createFleetClient,
+} from '../src/fleet/client';
 import { open } from '../src/fleet/crypto';
 import type { FleetClient } from '../src/fleet/types';
 import type { MySpace, RemoteRequest } from '../src/gen/fleet';
@@ -646,5 +650,36 @@ describe('archived spaces after a hub reset', () => {
           .join() === 'rs_ok',
       'filtered',
     );
+  });
+});
+
+describe('pull-to-refresh is bounded', () => {
+  it('ends in time when a computer never answers, and says so', async () => {
+    const hub = fakePlatform();
+    const client = createFleetClient(fakeAuth().auth, keys, {
+      platform: hub.platform,
+      cloudUrl: CLOUD,
+      // The computer's answer would be waited for far longer than the bound.
+      timing: { ...TIMING, replyWaitMs: 5_000, refreshMaxMs: 80 },
+      random: () => 0.5,
+    });
+    clients.push(client);
+    await client.start();
+    const sock = await handshake(hub, [device(HOST, hostKey)]);
+    await waitFor(() => state().devices.length === 1, 'devices');
+    await client.trust(HOST, hostKey.publicKey);
+    // Untitled rows (no title, no mirror ever) don't hold it either.
+    sock.deliver({ type: 'my_spaces', list: [row('rs_1'), row('rs_2')] });
+    await waitFor(() => state().spaces.length === 2, 'listed');
+    for (let i = 0; i < 2; i++) {
+      const at = Date.now();
+      const done = client.refreshSpaces();
+      expect(state().refreshing).toBe(true);
+      await done;
+      expect(Date.now() - at).toBeLessThan(1_000);
+      expect(state().refreshing).toBe(false);
+      expect(state().refreshError).toBe(REFRESH_TIMEOUT_TEXT);
+    }
+    expect(sock.of('list_my_spaces').length).toBeGreaterThanOrEqual(2);
   });
 });

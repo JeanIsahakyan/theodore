@@ -173,6 +173,10 @@ export const PROTOCOL_VERSION = 13;
 export const RESUBSCRIBE_FIRST_MS = 5_000;
 export const RESUBSCRIBE_MAX_MS = 5 * 60_000;
 /** Said under the list when pull-to-refresh can't reach the cloud. */
+export const REFRESH_TIMEOUT_TEXT =
+  "Some computers didn't answer in time. Pull again to retry.";
+/** Pull-to-refresh ends within this, whatever any computer answers. */
+export const REFRESH_MAX_MS = 10_000;
 export const REFRESH_OFFLINE_TEXT =
   'Not connected to the Theodore cloud. Pull again once it is.';
 /** Most confirms kept at once (the oldest go first). */
@@ -238,6 +242,8 @@ export interface FleetTiming {
   readFileWaitMs?: number;
   /** A refused subscription's first retry (RESUBSCRIBE_FIRST_MS). */
   resubscribeMs?: number;
+  /** Pull-to-refresh's bound (REFRESH_MAX_MS). */
+  refreshMaxMs?: number;
 }
 
 export const DEFAULT_TIMING: FleetTiming = {
@@ -1587,13 +1593,17 @@ export function createFleetClient(
           if (!keep.has(id)) computers.delete(id);
         const online = hostsNow.filter((d) => d.online === true);
         asked = online.length;
+        // Each computer within its own bound: one whose request never
+        // settles (a sign or a send that hangs) can't hold this listing,
+        // nor every one after it (`listing` is shared).
+        const hostBound = t.replyWaitMs + 1_000;
         await Promise.all(
           online.map(async (d) => {
             try {
-              const value = await steerOn(d.device_id, {
-                op: 'list_spaces',
-                project: null,
-              });
+              const value = await boundedBy(
+                steerOn(d.device_id, { op: 'list_spaces', project: null }),
+                hostBound,
+              );
               if (!live()) return;
               computers.set(d.device_id, {
                 hostName: pinned.get(d.device_id)!.name,
@@ -2017,6 +2027,22 @@ export function createFleetClient(
   };
 
   /** A request to `host`: its verified ok value within the wait, or throws. */
+  /** `p`, or a rejection once `ms` passed. */
+  const boundedBy = <T>(p: Promise<T>, ms: number): Promise<T> =>
+    new Promise<T>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new FleetError('timed out')), ms);
+      p.then(
+        (v) => {
+          clearTimeout(timer);
+          resolve(v);
+        },
+        (e: unknown) => {
+          clearTimeout(timer);
+          reject(e instanceof Error ? e : new FleetError('failed'));
+        },
+      );
+    });
+
   const steerOn = async (host: string, op: RemoteOp): Promise<unknown> => {
     const { answer, reqId } = await request(host, op, false);
     const a = await within(answer, t.replyWaitMs, reqId);
@@ -2411,10 +2437,17 @@ export function createFleetClient(
         sendMsg({ type: 'list_my_spaces' });
         // Refused subscriptions (a hub reset) are tried again at once.
         retryRefused();
-        const { failed } = await listComputers();
-        if (!superseded && failed.length)
+        // Ends within the bound whatever any computer does; nothing else
+        // (titles, mirrors, the cloud's list) is waited for.
+        const listed = await boundedBy(
+          listComputers(),
+          t.refreshMaxMs ?? REFRESH_MAX_MS,
+        ).catch(() => null);
+        if (superseded) return;
+        if (!listed) set({ refreshError: REFRESH_TIMEOUT_TEXT });
+        else if (listed.failed.length)
           set({
-            refreshError: `Couldn't list the spaces on ${failed.join(', ')}.`,
+            refreshError: `Couldn't list the spaces on ${listed.failed.join(', ')}.`,
           });
       } finally {
         if (!superseded) set({ refreshing: false });
