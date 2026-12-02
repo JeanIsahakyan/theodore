@@ -22,14 +22,16 @@ use std::collections::VecDeque;
 use std::time::Duration;
 
 use theodore_contract::{
-    Ephemeral, FleetAnswerRequest, FleetLineKind, FleetQuestion, FleetRemoteSpace,
-    FleetSendRequest, FleetSpaceLine, FleetSpaceStatus, FleetStartRequest, SpaceMode,
+    Ephemeral, FleetAnswerRequest, FleetLineKind, FleetMachineSize, FleetQuestion,
+    FleetRemoteSpace, FleetSendRequest, FleetSpaceLine, FleetSpaceStatus, FleetStartRequest,
+    SpaceMode,
 };
 use theodore_fleet_protocol::{
-    AskVia, ClientMessage, Domain, RemoteAsk, RemoteOp, RemoteRequest, RemoteSpaceEvent,
-    RemoteSpaceStatus, ReplyBody, ReplyOutcome, SignedEnvelope, SpaceEventBody, StartedSpace,
-    TurnOutcome,
+    AskVia, ClientMessage, DeviceKind, Domain, MachineSize, RemoteAsk, RemoteOp, RemoteRequest,
+    RemoteSpaceEvent, RemoteSpaceStatus, ReplyBody, ReplyOutcome, SignedEnvelope, SpaceEventBody,
+    StartedSpace, TurnOutcome,
 };
+use theodore_ports::PLAN_LIMIT_REACHED;
 use tokio::sync::oneshot;
 
 use crate::core::Core;
@@ -46,6 +48,18 @@ pub(crate) struct RemotePick {
     pub agent: Option<theodore_domain::AgentId>,
     pub model: Option<String>,
     pub effort: Option<String>,
+    /// The container size, for a start on the cloud device
+    /// (docs/cloud-spaces.md "Machines and plans"); dropped for a computer.
+    pub machine: Option<MachineSize>,
+}
+
+/// The wire size of the UI's pick.
+pub(crate) fn machine_size(m: FleetMachineSize) -> MachineSize {
+    match m {
+        FleetMachineSize::Small => MachineSize::Small,
+        FleetMachineSize::Standard => MachineSize::Standard,
+        FleetMachineSize::Large => MachineSize::Large,
+    }
 }
 
 /// History kept per remote space in memory.
@@ -59,13 +73,36 @@ const NAME_MAX: usize = 200;
 pub(crate) fn answer_error(answer: &Answer) -> Option<String> {
     match answer {
         Answer::Ok(_) => None,
+        Answer::Err { code, .. } | Answer::Refused { code, .. }
+            if cloud_refusal(code).is_some() =>
+        {
+            cloud_refusal(code).map(str::to_string)
+        }
         Answer::Err { code, message } if message.is_empty() => {
             Some(format!("the other device refused: {code}"))
         }
         Answer::Err { code, message } => {
             Some(format!("the other device refused: {code}: {message}"))
         }
-        Answer::Refused { code } => Some(format!("refused by the cloud: {code}")),
+        Answer::Refused {
+            code,
+            words: Some(words),
+        } => Some(format!("{words} ({code})")),
+        Answer::Refused { code, .. } => Some(format!("refused by the cloud: {code}")),
+    }
+}
+
+/// What to do about the cloud device's refusals (docs/cloud-spaces.md
+/// "Desktop and phone"), in our words: the cloud's own aren't shown.
+pub(crate) fn cloud_refusal(code: &str) -> Option<&'static str> {
+    match code {
+        theodore_fleet_protocol::codes::QUOTA_EXCEEDED => {
+            Some("Out of cloud hours, or too many cloud spaces running. See Settings → Cloud.")
+        }
+        theodore_fleet_protocol::codes::CLOUD_UNAVAILABLE => {
+            Some("The cloud couldn't start this space.")
+        }
+        _ => None,
     }
 }
 
@@ -76,7 +113,7 @@ pub(crate) fn agent_error(answer: &Answer) -> Option<String> {
     match answer {
         Answer::Ok(_) => None,
         Answer::Err { code, .. } => Some(format!("the other device refused: {code}")),
-        Answer::Refused { code } => Some(format!("refused by the cloud: {code}")),
+        Answer::Refused { code, .. } => Some(format!("refused by the cloud: {code}")),
     }
 }
 
@@ -306,6 +343,21 @@ impl Core {
         Ok(rx)
     }
 
+    /// `fleet_request` for a start, with its machine size set on the op
+    /// (`StartSpace::machine`; any other op is sent as it is).
+    async fn fleet_request_sized(
+        &self,
+        machine: Option<MachineSize>,
+        target: &str,
+        mut op: RemoteOp,
+        start: bool,
+    ) -> AppResult<oneshot::Receiver<Answer>> {
+        if let RemoteOp::StartSpace { machine: m, .. } = &mut op {
+            *m = machine;
+        }
+        self.fleet_request(target, op, start).await
+    }
+
     /// The other device's word on a request, within `wait`. A refusal is
     /// `FleetFail::Refused` with the answer: the caller picks what it may
     /// show (`for_ui` / `for_agent`).
@@ -325,6 +377,16 @@ impl Core {
 
     /// Starts a space on another device (the UI's New remote space).
     pub async fn fleet_start_space(&self, req: FleetStartRequest) -> AppResult<FleetRemoteSpace> {
+        self.fleet_start_space_on(req, None).await
+    }
+
+    /// `fleet_start_space`, with the container size for a start on the
+    /// cloud device (`None`: the plan's default; ignored for a computer).
+    pub async fn fleet_start_space_on(
+        &self,
+        req: FleetStartRequest,
+        machine: Option<FleetMachineSize>,
+    ) -> AppResult<FleetRemoteSpace> {
         let (view, _rx) = self
             .fleet_start_remote(
                 &req.device_id,
@@ -335,6 +397,7 @@ impl Core {
                     agent: req.agent,
                     model: req.model,
                     effort: req.effort,
+                    machine: machine.map(machine_size),
                 },
                 None,
                 0,
@@ -431,8 +494,14 @@ impl Core {
                 live: Default::default(),
             },
         );
+        // Only the cloud device runs on a machine size; a computer's op
+        // stays as it was.
+        let machine = pick
+            .machine
+            .filter(|_| target.info.kind == DeviceKind::Cloud);
         let rx = match self
-            .fleet_request(
+            .fleet_request_sized(
+                machine,
                 &target.device_id,
                 RemoteOp::StartSpace {
                     space: space.clone(),
@@ -445,6 +514,8 @@ impl Core {
                     parent,
                     depth,
                     attachments: vec![],
+                    machine: None,
+                    source: Default::default(),
                 },
                 true,
             )
@@ -612,14 +683,19 @@ impl Core {
     }
 
     /// The cloud's own refusal of a request sent from here: unsigned, so
-    /// only its code is kept.
-    pub(crate) fn fleet_on_refused(&self, req_id: &str, code: &str) {
-        self.fleet_answered(
-            req_id,
-            Answer::Refused {
-                code: safe_code(code),
-            },
-        );
+    /// only its code is kept, and the words of a plan refusal for the UI
+    /// (one line, at most `ERROR_TEXT_MAX`).
+    pub(crate) fn fleet_on_refused(&self, req_id: &str, code: &str, message: &str) {
+        let code = safe_code(code);
+        let words = (code == PLAN_LIMIT_REACHED)
+            .then(|| {
+                truncate(
+                    &message.split_whitespace().collect::<Vec<_>>().join(" "),
+                    ERROR_TEXT_MAX,
+                )
+            })
+            .filter(|w| !w.is_empty());
+        self.fleet_answered(req_id, Answer::Refused { code, words });
     }
 
     fn fleet_answered(&self, req_id: &str, answer: Answer) {

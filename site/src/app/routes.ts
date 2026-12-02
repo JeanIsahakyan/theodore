@@ -27,6 +27,12 @@ export const ROUTES: RouteMeta[] = [
       'Theodore for macOS (Apple Silicon) and Linux (x86_64, arm64; AppImage or .deb). The phone app for iPhone and Android, and the web app.',
   },
   {
+    path: '/pricing',
+    title: 'Pricing — Theodore',
+    description:
+      'Theodore is free for everything local, forever. Pro and Team add cloud hours, parallel cloud spaces, longer history and team features.',
+  },
+  {
     path: '/releases',
     title: 'Changelog — Theodore',
     description:

@@ -1,0 +1,12 @@
+# The build context is the repo root; only what the image needs goes in.
+# BuildKit reads this file for cloud/containers/space/Dockerfile by name.
+*
+!rust-toolchain.toml
+!Cargo.toml
+!Cargo.lock
+!crates/
+!apps/
+!cloud/containers/space/entrypoint.sh
+**/target
+**/node_modules
+**/.DS_Store

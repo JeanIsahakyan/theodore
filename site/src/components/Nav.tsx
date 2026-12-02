@@ -39,6 +39,9 @@ export function Nav() {
           Theodore
         </Link>
         <nav aria-label="Main" className="ms-auto flex items-center gap-0.5">
+          <Link href="/pricing" className={`${TEXT_BTN} hidden sm:inline-flex`}>
+            Pricing
+          </Link>
           <Link
             href="/releases"
             className={`${TEXT_BTN} hidden sm:inline-flex`}

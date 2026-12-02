@@ -22,8 +22,8 @@ use std::sync::Arc;
 use theodore_contract::{
     CodeHover, CodeHoverRequest, CodeInstall, CodeInstallItem, CodeInstallPolicy,
     CodeInstallProgress, CodeIntelLspRequest, CodeIntelStatus, CodeLanguage, CodeLsp, CodeLspScope,
-    CodeLspToggle, CodeServer, CodeServerState, ConfigLayer, Ephemeral, Project, Setting, Space,
-    SpaceMode, SpaceStatus, SymbolSource, models,
+    CodeLspToggle, CodeServer, CodeServerState, Ephemeral, Project, Setting, Space, SpaceMode,
+    SpaceStatus, SymbolSource, models,
 };
 use theodore_domain::{PrId, RepoRef};
 use theodore_ports::{
@@ -941,7 +941,7 @@ impl Core {
         let Some(port) = self.code_port() else {
             return;
         };
-        let layers = crate::config::read_layers(&self.0.deps.data_dir, None, None).await;
+        let layers = crate::config::global_only(&self.0.deps.data_dir).await;
         let limits = self.merge_cached(&layers).config.code_intel.limits();
         let changed = {
             let mut last = self
@@ -1296,7 +1296,7 @@ impl CodeRoot {
 /// A toggle's value and the global / local file that sets it, if one does.
 fn toggle(on: bool, merged: &Merged, key: &str) -> CodeLspToggle {
     let from_config = merged.layer_of(key).and_then(|layer| {
-        debug_assert_ne!(layer, ConfigLayer::Repo, "stripped by merge");
+        debug_assert!(!crate::config::trust::is_shared(layer), "stripped by merge");
         merged
             .files
             .iter()

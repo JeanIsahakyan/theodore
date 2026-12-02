@@ -147,6 +147,9 @@ export interface SaveOption {
 }
 
 const LABEL: Record<ConfigLayer, string> = {
+  // Never a save target here: the org config is edited in Settings →
+  // Organization.
+  org: 'Org config',
   repo: 'Repo (team)',
   local: 'Local (mine)',
   global: 'Global',

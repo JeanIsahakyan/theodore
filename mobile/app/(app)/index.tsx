@@ -40,6 +40,7 @@ import * as Haptics from 'expo-haptics';
 import { useEffect, useRef, useState } from 'react';
 import {
   Keyboard,
+  Linking,
   Pressable,
   Text,
   View,
@@ -54,10 +55,14 @@ import {
 } from '../../src/components/chat';
 import { MainHeader } from '../../src/components/main-header';
 import { ModelChip } from '../../src/components/pickers/composer-chips';
-import { useHome } from '../../src/components/pickers/use-picker';
+import {
+  useHome,
+  useTeamPolicy,
+} from '../../src/components/pickers/use-picker';
 import { WhereChips } from '../../src/components/pickers/where-chips';
 import { SymbolImage } from '../../src/components/symbol-image';
 import { useServices } from '../../src/services';
+import { limitUpgrade, upgradeLink } from '../../src/plans/plan';
 import { useGlassHeaderInset } from '../../src/shell/glassHeader';
 import { spaceHref } from '../../src/shell/navigate';
 import { HOME_COMPOSER } from '../../src/state/attachments';
@@ -83,7 +88,13 @@ import {
 import { useAccountSwitch } from '../../src/state/accounts';
 import { useFleetState } from '../../src/state/fleet';
 import { log, track } from '../../src/telemetry/log';
-import { startPicks } from '../../src/ui/agents';
+import { NO_PICK, startPicks } from '../../src/ui/agents';
+import {
+  checkPolicy,
+  policyAgents,
+  policyPicks,
+  runFacts,
+} from '../../src/ui/teamPolicy';
 import { SharingCard } from '../../src/ui/SharingCard';
 import { allUploaded } from '../../src/ui/attachments';
 import { ConnectionBanner } from '../../src/ui/ConnectionBanner';
@@ -93,6 +104,7 @@ import {
   loadingText,
   unreachableHint,
 } from '../../src/ui/load';
+import { isCloud, resolveMachine } from '../../src/ui/cloud';
 import { RUN_WARNING, errorText, refusalCode } from '../../src/ui/logic';
 import { Button, Glass } from '../../src/ui/native';
 import { ConfirmsBanner } from '../../src/ui/ConfirmsBanner';
@@ -113,6 +125,7 @@ export default function NewSpaceScreen() {
   const p = usePalette();
   const top = useGlassHeaderInset();
   const { device, project, mode, pick, startable } = useHome();
+  const { policy, org } = useTeamPolicy();
   const fresh = useCompose((s) => s.fresh);
   const load = useHomeLoadState(startable.length > 0);
   // The goal is kept on this device (docs/mobile.md "Drafts"), never synced.
@@ -160,7 +173,24 @@ export default function NewSpaceScreen() {
   const start = () => {
     if (!device || !project || !ready) return;
     const text = goal.trim();
-    const picks = startPicks(device.agents, pick);
+    // The org's policy: what the pickers show runs, and a start it would
+    // refuse says why here instead of going (the computer checks it too).
+    const picks = policyPicks(
+      policy,
+      device.agents,
+      pick,
+      NO_PICK,
+      startPicks(policyAgents(device.agents, policy), pick),
+    );
+    const blocked = checkPolicy(
+      policy,
+      org,
+      runFacts(device.agents, picks, NO_PICK, mode),
+    );
+    if (blocked) {
+      setError(blocked.message);
+      return;
+    }
     const { refs, files } = attach.take();
     setError(null);
     clearDraft(HOME_DRAFT);
@@ -196,6 +226,10 @@ export default function NewSpaceScreen() {
         mode,
         ...picks,
         attachments: refs,
+        // Theodore Cloud's size: the one picked while the plan allows it.
+        machine: isCloud(device.kind)
+          ? resolveMachine(device.cloud, useCompose.getState().machine)
+          : null,
       })
       .then((space) => {
         if (!web)
@@ -319,12 +353,23 @@ export default function NewSpaceScreen() {
           disabled={settled && (!device || !project)}
           canSubmit={ready}
           above={
-            <AttachmentStrip
-              list={attach.list}
-              notice={attach.notice}
-              onRetry={attach.retry}
-              onRemove={attach.remove}
-            />
+            <>
+              <AttachmentStrip
+                list={attach.list}
+                notice={attach.notice}
+                onRetry={attach.retry}
+                onRemove={attach.remove}
+              />
+              {limitUpgrade(error, process.env.EXPO_OS ?? 'web') ? (
+                // Never on iOS (App Store 3.1.1): the text alone there.
+                <Button
+                  label="Upgrade"
+                  variant="primary"
+                  onPress={() => void Linking.openURL(upgradeLink('pro'))}
+                  testID="limit-upgrade"
+                />
+              ) : null}
+            </>
           }
           leading={chips}
           error={error}

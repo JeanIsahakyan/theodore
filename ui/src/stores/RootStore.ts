@@ -19,11 +19,15 @@ import {
 import { DraftStore } from './DraftStore';
 import { EphemeralStore } from './EphemeralStore';
 import { FleetStore } from './FleetStore';
+import { TeamStore } from './TeamStore';
 import { UiStore } from './UiStore';
+import { AutomationStore } from './AutomationStore';
 import { WorkspaceStore } from './WorkspaceStore';
 import { ALL } from '../core/workspaces';
 import { watchSpaceTurns } from '../ui/space/mode';
 import { watchPresence } from '../ui/fleet/presence';
+import { planLimitFrom } from '../core/planLimit';
+import { openExternal } from '../core/openExternal';
 
 export class RootStore {
   readonly sync = new SyncClient();
@@ -31,6 +35,10 @@ export class RootStore {
   readonly ephemeral = new EphemeralStore();
   /** Spaces across your devices (docs/fleet.md). */
   readonly fleet = new FleetStore();
+  /** The team org of the active account (docs/team.md). */
+  readonly team = new TeamStore();
+  /** Automation: integrations, repos, schedules, runs (docs/automation.md). */
+  readonly automation = new AutomationStore();
   readonly ui = new UiStore();
   /** What each space's composer holds, kept and synced (docs/fleet.md
    *  "Drafts"). */
@@ -61,11 +69,21 @@ export class RootStore {
   private disposeGateOpen: (() => void) | undefined;
   private disposePresence: (() => void) | undefined;
   private disposeDrafts: (() => void) | undefined;
+  private disposeTeamFocus: (() => void) | undefined;
 
   async start(): Promise<void> {
-    setCommandFailureHandler((f) =>
-      this.ephemeral.handle({ type: 'toast', level: 'error', text: f.message }),
-    );
+    setCommandFailureHandler((f) => {
+      // Over a plan limit: say it with the way out, not as a raw error.
+      const limit = planLimitFrom(f.code, f.message);
+      if (limit) {
+        this.ephemeral.toast(limit.text, 'error', {
+          label: 'Upgrade',
+          onAction: () => openExternal(limit.url),
+        });
+        return;
+      }
+      this.ephemeral.handle({ type: 'toast', level: 'error', text: f.message });
+    });
     // A command turned away for want of a sign-in: the session ended and
     // its event got lost, so ask again; the gate then shows.
     setAccountRequiredHandler(() => void loadAccount(this));
@@ -77,6 +95,7 @@ export class RootStore {
           return;
         }
         if (this.fleet.handle(e)) return;
+        if (this.team.handle(e)) return;
         if (e.type === 'report_draft') this.reportDrafted(e.draft);
         else this.ephemeral.handle(e);
       },
@@ -113,10 +132,16 @@ export class RootStore {
           void loadViewer(this);
           // The fleet needs the account; its status says if it exists.
           void this.fleet.load();
+          // The team view is cached in the core: no network here.
+          void this.team.load();
         }
       },
       { fireImmediately: true },
     );
+    // The team asks the cloud again whenever the window comes forward.
+    if (typeof window !== 'undefined') {
+      this.disposeTeamFocus = this.team.watchFocus(window);
+    }
     // The active project is gone (removed here or on another device) once
     // the pool is loaded: fall back to All.
     this.disposeGoneWorkspace = reaction(
@@ -173,6 +198,7 @@ export class RootStore {
     this.disposePresence?.();
     this.disposeDrafts?.();
     this.drafts.dispose();
+    this.disposeTeamFocus?.();
   }
 }
 

@@ -34,10 +34,11 @@ import {
   SheetBack,
   SheetDivider,
   SheetHeading,
+  SheetNote,
   SheetRow,
   SheetTitle,
 } from './sheet-parts.android';
-import { useModelSheet, useSpaceMode } from './use-picker';
+import { useModelSheet, useModesNote, useSpaceMode } from './use-picker';
 
 type Step = 'main' | 'all' | 'effort' | 'mode';
 
@@ -74,10 +75,11 @@ export function ModelPickerSheet({
   onClose: () => void;
 }) {
   const p = usePalette();
-  const { agents, top, sections, effort, canReset, empty } =
+  const { agents, top, sections, effort, canReset, empty, setBy } =
     useModelSheet(space);
   // A space's next message's mode; Home's is in the computer sheet.
   const spaceMode = useSpaceMode(space);
+  const modesNote = useModesNote(spaceMode?.hostModes ?? []);
   const [step, setStep] = useState<Step>('main');
   const [query, setQuery] = useState('');
 
@@ -160,6 +162,7 @@ export function ModelPickerSheet({
             }}
           />
         ))}
+        {setBy ? <SheetNote>{setBy}</SheetNote> : null}
       </Column>
     );
   }
@@ -181,6 +184,7 @@ export function ModelPickerSheet({
             }}
           />
         ))}
+        {modesNote ? <SheetNote>{modesNote}</SheetNote> : null}
       </Column>
     );
   }
@@ -205,6 +209,7 @@ export function ModelPickerSheet({
           onPress={() => pickModel(r)}
         />
       ))}
+      {setBy ? <SheetNote>{setBy}</SheetNote> : null}
       {top.more || effort.choices.length > 0 || modeLabel ? (
         <SheetDivider />
       ) : null}

@@ -3,6 +3,7 @@ import { getTransport } from './transport';
 import { ACCOUNT_REQUIRED } from './accountGate';
 import type {
   AccountOrganization,
+  AccountPlan,
   AccountSignInRequest,
   AccountSignInStart,
   AccountSignInState,
@@ -17,6 +18,14 @@ import type {
   AgentStatus,
   AppInfo,
   AskRequest,
+  AutomationDisconnectRequest,
+  AutomationProvider,
+  AutomationRepo,
+  AutomationRepoRequest,
+  AutomationRun,
+  AutomationSchedule,
+  AutomationScheduleRequest,
+  AutomationStatus,
   Attachment,
   BlobResponse,
   Bootstrap,
@@ -42,6 +51,9 @@ import type {
   FleetRemoteSpace,
   FleetSettingsRequest,
   FleetStartRequest,
+  FleetMachineSize,
+  CloudSecretPutRequest,
+  CloudSecretsStatus,
   FleetStatus,
   FleetTrustRequest,
   GetBlobRequest,
@@ -142,6 +154,21 @@ import type {
   UnmirrorSpaceRequest,
   UpdateInfo,
   WriteTerminalRequest,
+  AuditPage,
+  AuditQuery,
+  TeamAssignRequest,
+  TeamAuditExportRequest,
+  TeamConfigCheck,
+  TeamCreateRequest,
+  TeamInvite,
+  TeamInviteRequest,
+  TeamMember,
+  TeamMembers,
+  TeamPolicy,
+  TeamRepoPrs,
+  TeamSetRoleRequest,
+  TeamSkillRequest,
+  TeamView,
 } from '../gen/contract';
 
 /** A fresh operation id: 16 lowercase hex chars. Sent with every command
@@ -528,8 +555,12 @@ export const api = {
    *  (a delegation it signs), or stops. */
   fleetDelegate: (deviceId: string, on: boolean) =>
     call<FleetStatus>('fleet_delegate', { deviceId, on }),
-  fleetStartSpace: (req: FleetStartRequest) =>
-    call<FleetRemoteSpace>('fleet_start_space', { req }),
+  /** `machine`: the container size, for a start on Theodore Cloud
+   *  (`null`: the plan's default; a computer ignores it). */
+  fleetStartSpace: (
+    req: FleetStartRequest,
+    machine: FleetMachineSize | null = null,
+  ) => call<FleetRemoteSpace>('fleet_start_space', { req, machine }),
   fleetAnswer: (req: FleetAnswerRequest) => call<null>('fleet_answer', { req }),
   /** Requests from Claude via the cloud waiting for your yes here: quiet,
    *  with no fleet there are none. */
@@ -541,6 +572,30 @@ export const api = {
    *  computer you trust. */
   fleetSetAuto: (req: FleetAutoRequest) =>
     call<FleetStatus>('fleet_set_auto', { req }),
+  // Automation (docs/automation.md "Desktop"): every failure is said in
+  // place on its page (the cloud's code and a sentence), never toasted.
+  automationStatus: () =>
+    call<AutomationStatus>('automation_status', undefined, true),
+  automationConnect: (provider: AutomationProvider) =>
+    call<string>('automation_connect', { provider }, true),
+  automationDisconnect: (req: AutomationDisconnectRequest) =>
+    call<AutomationStatus>('automation_disconnect', { req }, true),
+  automationRepos: () =>
+    call<AutomationRepo[]>('automation_repos', undefined, true),
+  automationSetRepo: (req: AutomationRepoRequest) =>
+    call<AutomationRepo>('automation_set_repo', { req }, true),
+  automationSchedules: () =>
+    call<AutomationSchedule[]>('automation_schedules', undefined, true),
+  automationSaveSchedule: (req: AutomationScheduleRequest) =>
+    call<AutomationSchedule>('automation_save_schedule', { req }, true),
+  automationDeleteSchedule: (id: string) =>
+    call<null>('automation_delete_schedule', { id }, true),
+  automationRuns: (limit: number) =>
+    call<AutomationRun[]>('automation_runs', { limit }, true),
+  automationStopRun: (id: string) =>
+    call<null>('automation_stop_run', { id }, true),
+  automationSetLocal: (on: boolean) =>
+    call<AutomationStatus>('automation_set_local', { on }, true),
   fleetSpaces: () => call<FleetRemoteSpace[]>('fleet_spaces', undefined, true),
   /** Where you are, for routing questions: never toasted. */
   fleetPresence: (req: FleetPresenceRequest): Promise<null> =>
@@ -597,6 +652,67 @@ export const api = {
   /** Deletes the active account in the cloud, then signs it out here;
    *  the next account becomes active, none: the gate closes. */
   accountDelete: () => call<AccountStatus>('account_delete'),
+  /** The active account's organization's plan and usage; `null`: none to
+   *  show (no cloud, or one without plans yet). Quiet: Settings just hides
+   *  the plan. */
+  accountPlan: () => call<AccountPlan | null>('account_plan', undefined, true),
+  /** A billing portal URL to open in the browser (org admins). Quiet: the
+   *  plan card says what failed. */
+  accountBillingPortal: () =>
+    call<string>('account_billing_portal', undefined, true),
+  /** Settings → Cloud (docs/cloud-spaces.md "Agent tokens: the vault"):
+   *  the page shows its own failures, so these are quiet. The core holds
+   *  the account's token; a value goes in once and is never read back. */
+  cloudSecrets: () =>
+    call<CloudSecretsStatus>('cloud_secrets', undefined, true),
+  cloudSecretPut: (req: CloudSecretPutRequest) =>
+    call<CloudSecretsStatus>('cloud_secret_put', { req }, true),
+  cloudSecretRemove: (agent: string) =>
+    call<CloudSecretsStatus>('cloud_secret_remove', { agent }, true),
+  cloudGithubLink: () =>
+    call<CloudSecretsStatus>('cloud_github_link', undefined, true),
+  cloudGithubUnlink: () =>
+    call<CloudSecretsStatus>('cloud_github_unlink', undefined, true),
+  /** Team plan (docs/team.md). `teamView` is the cached view, no network;
+   *  `teamRefresh` asks the cloud again. Quiet: the Organization page and
+   *  the store show their own failures (`team.plan_required` is a page,
+   *  not a toast). */
+  teamView: () => call<TeamView>('team_view', undefined, true),
+  teamRefresh: () => call<TeamView>('team_refresh', undefined, true),
+  teamCreate: (req: TeamCreateRequest) =>
+    call<TeamView>('team_create', { req }, true),
+  teamLeave: () => call<TeamView>('team_leave'),
+  teamMembers: () => call<TeamMembers>('team_members', undefined, true),
+  teamInvite: (req: TeamInviteRequest) =>
+    call<TeamInvite>('team_invite', { req }, true),
+  teamRevokeInvite: (id: string) => call<null>('team_revoke_invite', { id }),
+  teamSetRole: (req: TeamSetRoleRequest) =>
+    call<TeamMember>('team_set_role', { req }),
+  teamRemoveMember: (userId: string) =>
+    call<null>('team_remove_member', { userId }),
+  teamSetRepos: (repos: string[]) =>
+    call<TeamView>('team_set_repos', { repos }),
+  teamAssign: (req: TeamAssignRequest) =>
+    call<TeamView>('team_assign', { req }),
+  teamPutSkill: (req: TeamSkillRequest) =>
+    call<TeamView>('team_put_skill', { req }),
+  teamDeleteSkill: (name: string) =>
+    call<TeamView>('team_delete_skill', { name }),
+  /** The app's own parser over the org config. Quiet: it runs as you type. */
+  teamCheckConfig: (yaml: string) =>
+    call<TeamConfigCheck>('team_check_config', { yaml }, true),
+  teamSetConfig: (yaml: string | null) =>
+    call<TeamView>('team_set_config', { yaml }),
+  teamSetPolicy: (policy: TeamPolicy) =>
+    call<TeamView>('team_set_policy', { policy }),
+  teamAudit: (query: AuditQuery) =>
+    call<AuditPage>('team_audit', { query }, true),
+  /** The shell asks where to save and writes the file: its path, `null`
+   *  when the dialog was cancelled. */
+  teamAuditExport: (req: TeamAuditExportRequest) =>
+    call<string | null>('team_audit_export', { req }),
+  /** Quiet: the inbox's Team section says what failed in place. */
+  teamInbox: () => call<TeamRepoPrs[]>('team_inbox', undefined, true),
   /** Brings the window forward after the browser hands the sign-in back.
    *  Cosmetic: a failure is ignored, never toasted. */
   focusWindow: (): Promise<null> =>

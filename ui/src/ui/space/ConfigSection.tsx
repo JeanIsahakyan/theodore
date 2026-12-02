@@ -24,6 +24,7 @@ import { STORAGE_NS } from '../../stores/UiStore';
 import { LAYER_LABEL, fileStatus, groupEntries, settingUp } from './commands';
 
 const LAYER_COLOR: Record<ConfigLayer, 'default' | 'accent' | 'warning'> = {
+  org: 'default',
   global: 'default',
   repo: 'warning',
   local: 'accent',

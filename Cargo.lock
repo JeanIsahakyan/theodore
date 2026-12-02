@@ -6182,6 +6182,37 @@ dependencies = [
 ]
 
 [[package]]
+name = "theodore-host"
+version = "0.1.47"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "dirs 6.0.0",
+ "flate2",
+ "reqwest",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tar",
+ "tempfile",
+ "theodore-app",
+ "theodore-contract",
+ "theodore-domain",
+ "theodore-fleet",
+ "theodore-fleet-protocol",
+ "theodore-ports",
+ "theodore-runtime",
+ "theodore-secrets",
+ "theodore-store",
+ "theodore-telemetry",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "wiremock",
+]
+
+[[package]]
 name = "theodore-host-bitbucket"
 version = "0.1.47"
 dependencies = [
@@ -6337,6 +6368,7 @@ dependencies = [
  "theodore-sandbox",
  "theodore-secrets",
  "theodore-store",
+ "theodore-team-http",
  "theodore-telemetry",
  "tokio",
  "tracing",
@@ -6382,6 +6414,21 @@ dependencies = [
  "serde_json",
  "tempfile",
  "theodore-ports",
+]
+
+[[package]]
+name = "theodore-team-http"
+version = "0.1.47"
+dependencies = [
+ "async-trait",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "theodore-domain",
+ "theodore-ports",
+ "tokio",
+ "url",
+ "wiremock",
 ]
 
 [[package]]

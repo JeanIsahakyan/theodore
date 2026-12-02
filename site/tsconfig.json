@@ -14,8 +14,9 @@
     "resolveJsonModule": true,
     "types": ["vite/client"],
     "paths": {
-      "@desktop/*": ["./../ui/src/*"]
+      "@desktop/*": ["./../ui/src/*"],
+      "@plans": ["./../cloud/src/plans/contract.ts"]
     }
   },
-  "include": ["src", "vite.config.ts", "eslint.config.js", "../ui/src/ui/logoColors.ts"]
+  "include": ["src", "vite.config.ts", "eslint.config.js", "../ui/src/ui/logoColors.ts", "../cloud/src/plans/contract.ts"]
 }

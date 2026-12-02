@@ -23,6 +23,13 @@ export default defineConfig({
   ],
   test: {
     include: ['test/**/*.test.ts'],
-    server: { deps: { inline: ['@cloudflare/workers-oauth-provider'] } },
+    server: {
+      deps: {
+        inline: [
+          '@cloudflare/workers-oauth-provider',
+          '@cloudflare/containers',
+        ],
+      },
+    },
   },
 });

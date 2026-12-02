@@ -8,8 +8,11 @@
  * Accounts       2           › ─▶ the Accounts sheet (switch, add, sign out)
  * Organization   Acme        › ─▶ settings/organization (switch)
  * Devices        2 online    › ─▶ devices
+ * Cloud          Pro           › ─▶ settings/cloud (agent tokens, usage)
  * This device    Jean's iPhone › ─▶ settings/device (fingerprint, copy)
  * ──────────
+ * Plan  Pro · 12 h of 40 cloud hours · Upgrade / Manage billing (not on iOS:
+ *       read-only there; hidden when the cloud has no plans)
  * Appearance     System ⌃⌄     native menu ─▶ applied app-wide, kept
  * Notifications  (  ●)         haptic tick
  * ──────────
@@ -31,6 +34,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { Href } from 'expo-router';
 import {
   AccountCard,
+  PlanSection,
   PrivacyRows,
   SectionDivider,
   SectionNote,
@@ -47,6 +51,7 @@ import { useServices } from '../../../src/services';
 import { useAuthState } from '../../../src/shell/AppProviders';
 import { useFleetState } from '../../../src/state/fleet';
 import { THEME_CHOICES } from '../../../src/ui/appearance';
+import { cloudDetail } from '../../../src/ui/cloud';
 import { log } from '../../../src/telemetry/log';
 import { deleteAccountFlow } from '../../../src/ui/deleteAccount';
 import { errorText } from '../../../src/ui/logic';
@@ -163,6 +168,13 @@ export default function SettingsScreen() {
         testID="settings-devices"
       />
       <SettingsRow
+        icon="cloud"
+        label="Cloud"
+        detail={cloudDetail(devices) || undefined}
+        href={'/settings/cloud' as Href}
+        testID="settings-cloud"
+      />
+      <SettingsRow
         icon={kindSymbol(me?.kind ?? 'mobile')}
         label="This device"
         detail={me?.name || undefined}
@@ -171,6 +183,8 @@ export default function SettingsScreen() {
       />
 
       <SectionDivider />
+
+      <PlanSection />
 
       <SettingsMenuRow
         icon="appearance"

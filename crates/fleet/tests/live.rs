@@ -36,6 +36,7 @@ fn info(name: &str) -> DeviceInfo {
         max_mode: FleetMode::Edit,
         agents: vec![],
         mcp_auto: vec![],
+        cloud: None,
     }
 }
 
@@ -146,6 +147,8 @@ async fn two_devices_through_the_real_hub() {
             parent: None,
             depth: 0,
             attachments: vec![],
+            machine: None,
+            source: Default::default(),
         },
     };
     let space = req.op.space().to_string();

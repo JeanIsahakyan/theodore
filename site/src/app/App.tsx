@@ -4,6 +4,7 @@ import { Nav } from '../components/Nav';
 import { Download } from '../pages/Download';
 import { Home } from '../pages/Home';
 import { NotFound } from '../pages/NotFound';
+import { Pricing } from '../pages/Pricing';
 import { Privacy } from '../pages/Privacy';
 import { Releases } from '../pages/Releases';
 import { Space } from '../pages/Space';
@@ -23,6 +24,8 @@ function Page() {
       return <Home />;
     case '/download':
       return <Download />;
+    case '/pricing':
+      return <Pricing />;
     case '/releases':
       return <Releases />;
     case '/privacy':

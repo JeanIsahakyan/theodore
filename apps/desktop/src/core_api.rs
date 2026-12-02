@@ -702,6 +702,118 @@ pub trait CoreApi: Send + Sync {
     ) -> Result<Vec<theodore_contract::AccountOrganization>, CommandError> {
         Err(not_ready())
     }
+    /// Teams: the team as known now (cached; no network call).
+    async fn team_view(&self) -> Result<theodore_contract::TeamView, CommandError> {
+        Err(not_ready())
+    }
+    /// Asks the cloud for the team's state now (window focus).
+    async fn team_refresh(&self) -> Result<theodore_contract::TeamView, CommandError> {
+        Err(not_ready())
+    }
+    /// Creates a team org and switches to it.
+    async fn team_create(
+        &self,
+        _req: theodore_contract::TeamCreateRequest,
+    ) -> Result<theodore_contract::TeamView, CommandError> {
+        Err(not_ready())
+    }
+    /// Leaves the team org, back to the personal one.
+    async fn team_leave(&self) -> Result<theodore_contract::TeamView, CommandError> {
+        Err(not_ready())
+    }
+    /// Members, invites and seats.
+    async fn team_members(&self) -> Result<theodore_contract::TeamMembers, CommandError> {
+        Err(not_ready())
+    }
+    /// Invites someone by email (admins).
+    async fn team_invite(
+        &self,
+        _req: theodore_contract::TeamInviteRequest,
+    ) -> Result<theodore_contract::TeamInvite, CommandError> {
+        Err(not_ready())
+    }
+    /// Revokes an invite (admins).
+    async fn team_revoke_invite(&self, _id: String) -> Result<(), CommandError> {
+        Err(not_ready())
+    }
+    /// Changes a member's role (admins).
+    async fn team_set_role(
+        &self,
+        _req: theodore_contract::TeamSetRoleRequest,
+    ) -> Result<theodore_contract::TeamMember, CommandError> {
+        Err(not_ready())
+    }
+    /// Removes a member (admins); one's own id leaves.
+    async fn team_remove_member(&self, _user_id: String) -> Result<(), CommandError> {
+        Err(not_ready())
+    }
+    /// The team inbox's repos (admins).
+    async fn team_set_repos(
+        &self,
+        _repos: Vec<String>,
+    ) -> Result<theodore_contract::TeamView, CommandError> {
+        Err(not_ready())
+    }
+    /// Assigns a PR's reviewer: a member or an agent review.
+    async fn team_assign(
+        &self,
+        _req: theodore_contract::TeamAssignRequest,
+    ) -> Result<theodore_contract::TeamView, CommandError> {
+        Err(not_ready())
+    }
+    /// Adds or edits an org skill (admins).
+    async fn team_put_skill(
+        &self,
+        _req: theodore_contract::TeamSkillRequest,
+    ) -> Result<theodore_contract::TeamView, CommandError> {
+        Err(not_ready())
+    }
+    /// Deletes an org skill (admins).
+    async fn team_delete_skill(
+        &self,
+        _name: String,
+    ) -> Result<theodore_contract::TeamView, CommandError> {
+        Err(not_ready())
+    }
+    /// The org config checked with the app's own parser.
+    async fn team_check_config(
+        &self,
+        _yaml: String,
+    ) -> Result<theodore_contract::TeamConfigCheck, CommandError> {
+        Err(not_ready())
+    }
+    /// Saves the org config; `None` clears it (admins).
+    async fn team_set_config(
+        &self,
+        _yaml: Option<String>,
+    ) -> Result<theodore_contract::TeamView, CommandError> {
+        Err(not_ready())
+    }
+    /// Saves the org's policy (admins).
+    async fn team_set_policy(
+        &self,
+        _policy: theodore_contract::TeamPolicy,
+    ) -> Result<theodore_contract::TeamView, CommandError> {
+        Err(not_ready())
+    }
+    /// A page of the org's audit (members: their own rows).
+    async fn team_audit(
+        &self,
+        _query: theodore_contract::AuditQuery,
+    ) -> Result<theodore_contract::AuditPage, CommandError> {
+        Err(not_ready())
+    }
+    /// The team repos' open PRs, read with this member's host token.
+    async fn team_inbox(&self) -> Result<Vec<theodore_contract::TeamRepoPrs>, CommandError> {
+        Err(not_ready())
+    }
+    /// Every audit row matching `query` as a CSV or JSON file's bytes.
+    async fn team_audit_export(
+        &self,
+        _req: theodore_contract::TeamAuditExportRequest,
+    ) -> Result<Vec<u8>, CommandError> {
+        Err(not_ready())
+    }
     /// Every account signed in here, their organizations listed again
     /// (docs/cloud.md "Several accounts").
     async fn account_accounts(&self) -> Result<AccountStatus, CommandError> {
@@ -720,6 +832,44 @@ pub trait CoreApi: Send + Sync {
     }
     /// Deletes the active account in the cloud, then signs it out here.
     async fn account_delete(&self) -> Result<AccountStatus, CommandError> {
+        Err(not_ready())
+    }
+    /// The active account's organization's plan and usage; `None` hides it.
+    async fn account_plan(&self) -> Result<Option<theodore_contract::AccountPlan>, CommandError> {
+        Err(not_ready())
+    }
+    /// A billing portal URL for the active account's organization.
+    async fn account_billing_portal(&self) -> Result<String, CommandError> {
+        Err(not_ready())
+    }
+    /// Settings → Cloud: the agents with a token in the cloud's vault.
+    async fn cloud_secrets(&self) -> Result<theodore_contract::CloudSecretsStatus, CommandError> {
+        Err(not_ready())
+    }
+    /// Stores (or replaces) one agent's token in the cloud.
+    async fn cloud_secret_put(
+        &self,
+        _req: theodore_contract::CloudSecretPutRequest,
+    ) -> Result<theodore_contract::CloudSecretsStatus, CommandError> {
+        Err(not_ready())
+    }
+    /// Forgets one agent's token in the cloud.
+    async fn cloud_secret_remove(
+        &self,
+        _agent: String,
+    ) -> Result<theodore_contract::CloudSecretsStatus, CommandError> {
+        Err(not_ready())
+    }
+    /// Links this computer's GitHub account for cloud spaces.
+    async fn cloud_github_link(
+        &self,
+    ) -> Result<theodore_contract::CloudSecretsStatus, CommandError> {
+        Err(not_ready())
+    }
+    /// Forgets the linked GitHub account.
+    async fn cloud_github_unlink(
+        &self,
+    ) -> Result<theodore_contract::CloudSecretsStatus, CommandError> {
         Err(not_ready())
     }
     /// A `theodore://callback?…` sign-in redirect the OS opened the app
@@ -775,6 +925,7 @@ pub trait CoreApi: Send + Sync {
     async fn fleet_start_space(
         &self,
         _req: theodore_contract::FleetStartRequest,
+        _machine: Option<theodore_contract::FleetMachineSize>,
     ) -> Result<theodore_contract::FleetRemoteSpace, CommandError> {
         Err(not_ready())
     }
@@ -836,6 +987,61 @@ pub trait CoreApi: Send + Sync {
         &self,
         _req: theodore_contract::FleetAutoRequest,
     ) -> Result<theodore_contract::FleetStatus, CommandError> {
+        Err(not_ready())
+    }
+    async fn automation_status(&self) -> Result<theodore_contract::AutomationStatus, CommandError> {
+        Err(not_ready())
+    }
+    async fn automation_connect(
+        &self,
+        _provider: theodore_contract::AutomationProvider,
+    ) -> Result<String, CommandError> {
+        Err(not_ready())
+    }
+    async fn automation_disconnect(
+        &self,
+        _req: theodore_contract::AutomationDisconnectRequest,
+    ) -> Result<theodore_contract::AutomationStatus, CommandError> {
+        Err(not_ready())
+    }
+    async fn automation_repos(
+        &self,
+    ) -> Result<Vec<theodore_contract::AutomationRepo>, CommandError> {
+        Err(not_ready())
+    }
+    async fn automation_set_repo(
+        &self,
+        _req: theodore_contract::AutomationRepoRequest,
+    ) -> Result<theodore_contract::AutomationRepo, CommandError> {
+        Err(not_ready())
+    }
+    async fn automation_schedules(
+        &self,
+    ) -> Result<Vec<theodore_contract::AutomationSchedule>, CommandError> {
+        Err(not_ready())
+    }
+    async fn automation_save_schedule(
+        &self,
+        _req: theodore_contract::AutomationScheduleRequest,
+    ) -> Result<theodore_contract::AutomationSchedule, CommandError> {
+        Err(not_ready())
+    }
+    async fn automation_delete_schedule(&self, _id: String) -> Result<(), CommandError> {
+        Err(not_ready())
+    }
+    async fn automation_runs(
+        &self,
+        _limit: u32,
+    ) -> Result<Vec<theodore_contract::AutomationRun>, CommandError> {
+        Err(not_ready())
+    }
+    async fn automation_stop_run(&self, _id: String) -> Result<(), CommandError> {
+        Err(not_ready())
+    }
+    async fn automation_set_local(
+        &self,
+        _on: bool,
+    ) -> Result<theodore_contract::AutomationStatus, CommandError> {
         Err(not_ready())
     }
 }

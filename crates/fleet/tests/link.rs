@@ -166,6 +166,7 @@ impl Conn {
             signature,
             info,
             spaces,
+            ..
         } = self.recv().await
         else {
             panic!("hello first");
@@ -219,6 +220,7 @@ fn info(name: &str) -> DeviceInfo {
         max_mode: FleetMode::Edit,
         agents: vec![],
         mcp_auto: vec![],
+        cloud: None,
     }
 }
 
@@ -583,6 +585,45 @@ async fn fatal_error_stops_redialing() {
     assert_eq!(fatal(&mut link).await, codes::KEY_MISMATCH);
     ended(&mut link).await;
     assert!(!cloud.redials(Duration::from_millis(300)).await);
+}
+
+/// Refused at the door over a plan limit (the devices limit): fatal, with
+/// the cloud's words for the upgrade prompt.
+#[tokio::test]
+async fn a_plan_limit_before_the_welcome_stops_redialing() {
+    let cloud = Cloud::new().await;
+    let (mut link, _key) = start(&cloud, timing());
+    let mut conn = cloud.accept().await;
+    conn.send(&ServerMessage::Challenge { nonce: b64(&NONCE) })
+        .await;
+    conn.recv().await;
+    conn.send(&ServerMessage::Error {
+        code: "plan.limit_reached".into(),
+        message: "devices: Free includes 3 devices. https://theodore.cloud/pricing".into(),
+        space: None,
+    })
+    .await;
+    assert_eq!(fatal(&mut link).await, "plan.limit_reached");
+    ended(&mut link).await;
+    assert!(!cloud.redials(Duration::from_millis(300)).await);
+}
+
+#[tokio::test]
+async fn close_4003_over_a_plan_limit_is_fatal_as_that() {
+    let cloud = Cloud::new().await;
+    let (mut link, _key) = start(&cloud, timing());
+    let mut conn = cloud.accept().await;
+    conn.handshake("dev_1", 1, BTreeMap::new()).await;
+    connected(&mut link).await;
+    conn.ws
+        .close(Some(CloseFrame {
+            code: CloseCode::from(4003),
+            reason: "plan.limit_reached".into(),
+        }))
+        .await
+        .unwrap();
+    assert_eq!(fatal(&mut link).await, "plan.limit_reached");
+    ended(&mut link).await;
 }
 
 #[tokio::test]

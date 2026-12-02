@@ -92,7 +92,10 @@ import {
 import { FileLinkProvider } from '../../../src/components/chat/file-link';
 import { ChatMarkdown } from '../../../src/components/markdown';
 import { ModelChip } from '../../../src/components/pickers/composer-chips';
-import { useSpaceMode } from '../../../src/components/pickers/use-picker';
+import {
+  useSpaceMode,
+  useTeamPolicy,
+} from '../../../src/components/pickers/use-picker';
 import { MainHeader } from '../../../src/components/main-header';
 import { SpaceHeader } from '../../../src/components/space-header';
 import type { ChatMessage, TurnStep } from '../../../src/fleet/contract';
@@ -129,6 +132,12 @@ import {
 } from '../../../src/state/pending';
 import { log, track } from '../../../src/telemetry/log';
 import { NO_PICK, sendPicks, spaceOwn } from '../../../src/ui/agents';
+import {
+  checkPolicy,
+  policyAgents,
+  policyPicks,
+  runFacts,
+} from '../../../src/ui/teamPolicy';
 import { canArchive } from '../../../src/ui/archive';
 import { canSendWith } from '../../../src/ui/attachments';
 import {
@@ -173,6 +182,8 @@ import {
 import { MergedChip } from '../../../src/ui/MergedChip';
 import { Glass, confirm } from '../../../src/ui/native';
 import { QuestionCard } from '../../../src/ui/QuestionCard';
+import { PrChip, SourceBadge } from '../../../src/ui/SourceBadge';
+import { prChipUrl, sourceBadge } from '../../../src/ui/source';
 import { SubSpaces } from '../../../src/ui/SubSpaces';
 import {
   LiveReply,
@@ -467,6 +478,7 @@ function LiveSpaceScreen({ id }: { id: string }) {
   // The next message's mode (the model sheet's Mode step, Revise): sticky
   // per space, the space's own once a turn ran in another one.
   const picked = useSpaceMode(id)?.picked ?? 'edit';
+  const { policy: teamPolicy, org: teamOrg } = useTeamPolicy();
   // An agent, model or effort from the host's list (the model sheet,
   // src/state/compose.ts): from the next message on, kept for this space
   // until changed; nothing picked keeps the space's own.
@@ -577,7 +589,21 @@ function LiveSpaceScreen({ id }: { id: string }) {
   // None from a host too old to list them: no chip, nothing sent.
   const hostAgents = host?.agents ?? [];
   const ownAgent = spaceOwn(mirror?.space);
-  const picks = sendPicks(hostAgents, agentPick, ownAgent);
+  // The org's policy (src/ui/teamPolicy.ts): what the pickers show runs;
+  // a send it would refuse says why instead of going.
+  const picks = policyPicks(
+    teamPolicy,
+    hostAgents,
+    agentPick,
+    ownAgent,
+    sendPicks(policyAgents(hostAgents, teamPolicy), agentPick, ownAgent),
+  );
+  const blockedFor = (mode: FleetMode | null) =>
+    checkPolicy(
+      teamPolicy,
+      teamOrg,
+      runFacts(hostAgents, picks, ownAgent, mode ?? space.mode),
+    );
 
   /** The request behind a bubble: its answer settles or fails the bubble. */
   const dispatch = (
@@ -650,6 +676,11 @@ function LiveSpaceScreen({ id }: { id: string }) {
   const send = () => {
     const t = text.trim();
     if (!t || !canSubmit) return;
+    const blocked = blockedFor(sendMode(picked, space.mode));
+    if (blocked) {
+      setError(blocked.message);
+      return;
+    }
     const { refs, files } = attach.take();
     draft.clear();
     setRevising(false);
@@ -710,6 +741,11 @@ function LiveSpaceScreen({ id }: { id: string }) {
     build,
     busy: approving(shown),
     onApprove: () => {
+      const blocked = blockedFor(build);
+      if (blocked) {
+        setError(blocked.message);
+        return;
+      }
       setError(null);
       setContinuing(false);
       const key = addSend({
@@ -836,8 +872,43 @@ function LiveSpaceScreen({ id }: { id: string }) {
     />
   ) : null;
 
+  // Started by automation (src/ui/source.ts): where from, and its PR.
+  const badge = sourceBadge(mirror?.space?.source);
+  const sourceUrl = badge?.url ?? null;
+  const prChip = prChipUrl(mirror?.space);
+  const openUrl = (url: string) =>
+    WebBrowser.openBrowserAsync(url).catch((e: unknown) =>
+      setError(errorText(e)),
+    );
+  const sourceChips =
+    badge || prChip ? (
+      <View style={styles.sourceRow}>
+        {badge ? (
+          <SourceBadge
+            badge={badge}
+            onPress={sourceUrl ? () => void openUrl(sourceUrl) : undefined}
+            testID="space-source"
+          />
+        ) : null}
+        {prChip ? (
+          <PrChip onPress={() => void openUrl(prChip)} testID="space-pr" />
+        ) : null}
+      </View>
+    ) : null;
+
   const details = (
-    <Details space={space} subs={mirror?.subSpaces} chip={chip} />
+    <Details
+      space={space}
+      subs={mirror?.subSpaces}
+      chip={
+        sourceChips || chip ? (
+          <>
+            {sourceChips}
+            {chip}
+          </>
+        ) : undefined
+      }
+    />
   );
 
   const chips = (
@@ -943,6 +1014,12 @@ function LiveSpaceScreen({ id }: { id: string }) {
 }
 
 const styles = StyleSheet.create({
+  sourceRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    gap: 8,
+  },
   row: { paddingBottom: 18 },
   tail: { gap: 18, paddingBottom: 4 },
   userRow: { alignItems: 'flex-end' },

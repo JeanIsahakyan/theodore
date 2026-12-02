@@ -14,5 +14,6 @@ pub mod review_rules;
 pub mod snooze;
 pub mod stack;
 pub mod tasks;
+pub mod team;
 
 pub use model::*;

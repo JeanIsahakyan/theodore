@@ -86,6 +86,51 @@ pub struct FleetDevice {
     /// Changed with `fleet_set_auto { host_device }`.
     #[serde(default)]
     pub mcp_auto: Vec<FleetMcpAuto>,
+    /// Only on the `cloud` device (Theodore Cloud, docs/cloud-spaces.md):
+    /// its machine sizes and the plan's hours, for the pickers' cost hint.
+    /// Shown, never trusted for a decision: the cloud enforces its quota.
+    #[serde(default)]
+    pub cloud: Option<FleetCloudOffer>,
+}
+
+/// The container size a cloud space runs on (docs/cloud-spaces.md
+/// "Machines and plans").
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum FleetMachineSize {
+    Small,
+    Standard,
+    Large,
+}
+
+/// One machine size as the cloud device offers it to this user now.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+pub struct FleetCloudMachine {
+    pub size: FleetMachineSize,
+    /// Thousandths of a vCPU (500 = half a vCPU).
+    pub cpu_millis: u32,
+    pub memory_mib: u32,
+    pub disk_gib: u32,
+    /// The user's plan allows this size; `false`: shown, disabled.
+    pub allowed: bool,
+}
+
+/// What the cloud device says about running spaces there for this user.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+pub struct FleetCloudOffer {
+    pub machines: Vec<FleetCloudMachine>,
+    /// `free`, `pro`, `team` (display only).
+    pub plan: String,
+    /// Container minutes used this billing period.
+    pub minutes_used: u32,
+    /// Minutes the plan includes this period; 0 when unknown.
+    pub minutes_included: u32,
+    /// Cloud spaces that may run at once, and how many run now.
+    pub parallel_limit: u32,
+    pub running: u32,
+    /// Agents whose token is stored in the cloud (`claude`, `codex`,
+    /// `gemini`).
+    pub agents_connected: Vec<String>,
 }
 
 /// Whether this computer lets Claude via cloud (an `mcp` device) edit or

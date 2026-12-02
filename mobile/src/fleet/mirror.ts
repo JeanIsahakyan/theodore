@@ -29,6 +29,7 @@ import type {
   TurnStep,
 } from './contract';
 import type { MirroredSubSpace } from '../gen/fleet';
+import { httpsUrl, sourceOf } from '../ui/source';
 import { truncate } from './rules';
 import type { SpaceStatus } from './types';
 
@@ -264,6 +265,8 @@ export function cleanSpace(v: unknown, space: string): Space | null {
     turns: num(v.turns),
     run: optStr(v.run, NAME_MAX),
     pr: optStr(v.pr, NAME_MAX),
+    source: sourceOf(v.source),
+    pr_url: httpsUrl(v.pr_url),
     shipped: isObj(v.shipped)
       ? {
           how: str(v.shipped.how, 40),

@@ -70,6 +70,8 @@ import { useAccounts } from './accounts/use-accounts';
 import { useSheet } from './pickers/sheet-host';
 import { UNREACHABLE_TITLE } from '../ui/load';
 import { spaceTitle } from '../ui/logic';
+import { SourceBadge } from '../ui/SourceBadge';
+import { sourceBadge } from '../ui/source';
 import { Button } from '../ui/native';
 import { SkeletonRows } from '../ui/Skeleton';
 import {
@@ -190,11 +192,18 @@ function SpaceItem({
   const devices = useFleetState((s) => s.devices);
   const subs = useFleetState((s) => s.mirrors[space.space]?.subSpaces);
   const summary = useMemo(() => subSpaceSummary(subs), [subs]);
+  const source = useFleetState((s) => s.mirrors[space.space]?.space?.source);
+  const badge = useMemo(() => sourceBadge(source), [source]);
   const items = useMemo(() => spaceMenuItems(space, devices), [space, devices]);
   const [hovered, setHovered] = useState(false);
   const dot = spaceDot(space);
   const title = spaceTitle(space) || 'Untitled space';
-  const label = [title, dot ? DOT_LABEL[dot] : null, summary]
+  const label = [
+    title,
+    badge?.a11y ?? null,
+    dot ? DOT_LABEL[dot] : null,
+    summary,
+  ]
     .filter(Boolean)
     .join(', ');
   return (
@@ -239,6 +248,7 @@ function SpaceItem({
               </Text>
             ) : null}
           </View>
+          {badge ? <SourceBadge badge={badge} testID="space-source" /> : null}
           {dot ? (
             <View className={`h-2 w-2 rounded-full ${DOT_CLASS[dot]}`} />
           ) : null}

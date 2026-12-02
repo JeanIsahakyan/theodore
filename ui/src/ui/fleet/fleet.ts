@@ -124,6 +124,7 @@ export function kindLabel(d: Pick<FleetDevice, 'kind' | 'os'>): string {
   if (d.kind === 'mobile') return 'Phone';
   if (d.kind === 'web') return 'Web app';
   if (d.kind === 'mcp') return 'Claude via cloud (MCP)';
+  if (d.kind === 'cloud') return 'Theodore Cloud';
   const os = OS_LABEL[d.os] ?? 'Computer';
   return d.kind === 'daemon' ? `${os} server` : os;
 }
@@ -140,8 +141,8 @@ export function startableDevices(
       !d.this_device &&
       !isClient(d) &&
       d.trusted &&
-      d.online &&
-      d.accepts_remote &&
+      // Theodore Cloud is never offline: it wakes a container per space.
+      (d.kind === 'cloud' || (d.online && d.accepts_remote)) &&
       d.projects.length > 0,
   );
 }
