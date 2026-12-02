@@ -539,6 +539,7 @@ impl Core {
                 effort,
                 parent,
                 depth,
+                source,
                 ..
             } => {
                 if *mode > s.max_mode {
@@ -577,6 +578,11 @@ impl Core {
                 }
                 if goal.trim().is_empty() {
                     return Err(refuse(codes::INVALID, "a remote space needs a goal"));
+                }
+                // Started by automation (protocol 14): its source within
+                // bounds and about this very project.
+                if let Some(src) = source.source.as_deref() {
+                    self.fleet_check_source(project_id, src).await?;
                 }
                 // Checked and reserved under one lock: starts that passed
                 // the gate count until they end, so concurrent ones can't
@@ -745,6 +751,48 @@ impl Core {
             | RemoteOp::ReadFile { .. }
             | RemoteOp::QueuedMessage { .. } => Ok(()),
         }
+    }
+
+    /// A start's automation source (docs/automation.md): every field within
+    /// its bounds, and its repo this host project's (a local folder has no
+    /// branch to push nor PR to open).
+    async fn fleet_check_source(
+        &self,
+        project_id: &str,
+        src: &theodore_fleet_protocol::SpaceSource,
+    ) -> Result<(), Refusal> {
+        src.validate().map_err(|field| {
+            refuse(
+                codes::INVALID,
+                format!("the start's source has a bad {field}"),
+            )
+        })?;
+        let project = self
+            .project_row(project_id)
+            .await
+            .map_err(app_refusal)?
+            .ok_or_else(|| {
+                refuse(
+                    codes::UNKNOWN_PROJECT,
+                    format!("no project {project_id} on this device"),
+                )
+            })?;
+        if project.path.is_some() || project.repo.host == theodore_domain::HostKind::Local {
+            return Err(refuse(
+                codes::INVALID,
+                "automation works on a host project, not a local folder",
+            ));
+        }
+        if !project.repo.slug().eq_ignore_ascii_case(&src.repo) {
+            return Err(refuse(
+                codes::INVALID,
+                format!(
+                    "the source's repo {} isn't project {project_id}'s",
+                    src.repo
+                ),
+            ));
+        }
+        Ok(())
     }
 
     /// The cloud's word on a claim: only `claimed` runs anything.
@@ -1032,10 +1080,27 @@ impl Core {
             parent,
             depth,
             attachments,
+            source,
         } = req.op.clone()
         else {
             return Err(refuse(codes::INTERNAL, "not a start"));
         };
+        // Started by automation: on its existing branch when it names one
+        // (fetched, the worktree on its tip, shipping pushes back to it),
+        // else a new one off its base; the source kept on the space
+        // (docs/spaces.md "Started by automation").
+        let source = source
+            .source
+            .as_deref()
+            .map(crate::usecases::space_source::space_source);
+        let issue = source
+            .as_ref()
+            .and_then(|s| crate::usecases::space_source::github_issue_of(s, &s.repo));
+        let start_from = source
+            .as_ref()
+            .and_then(|s| s.branch.clone())
+            .map(theodore_contract::SpaceStart::Branch);
+        let base = source.as_ref().and_then(|s| s.base.clone());
         // Checked at the gate (`check_pick`): one this device lists.
         let agent = agent.as_deref().and_then(agent_of);
         // A concrete model from the start, never "the default": what it
@@ -1063,20 +1128,25 @@ impl Core {
             core.fleet_stash_context(&s.id, files);
         });
         let space = self
-            .create_space_then(
+            .create_space_with(
                 CreateSpaceRequest {
                     project: project_id.clone(),
                     goal,
                     name: None,
                     branch: None,
-                    base: None,
+                    base,
                     agent: Some(pick.agent),
                     model: pick.model,
-                    start_from: None,
+                    start_from,
                     effort: pick.effort,
                     mode: Some(space_mode(mode)),
                 },
                 Some(mark),
+                crate::usecases::spaces::NewSpaceExtras {
+                    source,
+                    issue,
+                    ..Default::default()
+                },
             )
             .await
             .map_err(|e| {

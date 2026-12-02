@@ -4438,6 +4438,7 @@ impl Fixtures {
             data_dir: self.data_dir.path().to_path_buf(),
             code_intel: None,
             fleet: Arc::new(theodore_ports::NoFleet),
+            automation: Arc::new(theodore_ports::NoAutomation),
         }
     }
 }

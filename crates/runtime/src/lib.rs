@@ -347,6 +347,12 @@ pub async fn start(cfg: &RuntimeConfig) -> anyhow::Result<Runtime> {
         } else {
             Arc::new(theodore_ports::NoFleet)
         },
+        // Automation's HTTP API on the same cloud (docs/automation.md).
+        automation: if cfg.fixtures.is_none() && cfg.sandbox.is_none() {
+            Arc::new(theodore_fleet::automation::HttpAutomation::new())
+        } else {
+            Arc::new(theodore_ports::NoAutomation)
+        },
     };
     let (core, receivers) = Core::start(deps);
     if let Some(sb) = &sandbox {

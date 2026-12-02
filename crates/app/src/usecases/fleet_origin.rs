@@ -445,6 +445,7 @@ impl Core {
                     parent,
                     depth,
                     attachments: vec![],
+                    source: Default::default(),
                 },
                 true,
             )

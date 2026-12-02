@@ -1036,6 +1036,25 @@ for the link. Sign-out, an org switch and an account switch reset
 `welcomed`; a switch says "Switching to <target>…" instead of "Connecting
 to your devices…" ("Several accounts" above).
 
+## Automation source
+
+A space started by automation (GitHub, Linear, Slack, a schedule) shows where
+it came from. The host's mirrored `space` row carries
+`source: { kind, url, title } | null` and `pr_url: string | null`; older hosts
+send neither (read as `null`). `cleanSpace` keeps them tolerantly: a `source`
+needs a `kind` string; an unusable URL is blanked, never opened (https only).
+
+```text
+source.kind  github | linear | slack | schedule ─▶ ⌥ GitHub · ◆ Linear · # Slack · ◷ Scheduled
+             anything else                      ─▶ ✦ Automation
+drawer row   badge before the status dot        label "Started from GitHub: owner/repo#12: …"
+space header badge under the details; a tap opens `url` in the in-app browser
+pr_url set   "↗ Pull request" chip beside it
+```
+
+Rules and tests: `src/ui/source.ts`, `test/source.test.ts`; views:
+`src/ui/SourceBadge.tsx`.
+
 ## Desktop changes
 
 - Devices page: phone and web devices listed with their kind; trust works as

@@ -33,7 +33,7 @@ pub use keys::{DeviceKey, KeyError, fingerprint, verify};
 
 /// Protocol version sent in `hello`; the cloud refuses others with
 /// `fleet.version`.
-pub const PROTOCOL_VERSION: u32 = 13;
+pub const PROTOCOL_VERSION: u32 = 14;
 /// The oldest protocol the cloud still accepts (it hides `mobile` / `web`
 /// devices from protocol-3 connections and `mcp` ones from protocol < 5,
 /// whose `DeviceKind` can't read them; `confirm` / `confirm_dismissed` and
@@ -46,7 +46,9 @@ pub const PROTOCOL_VERSION: u32 = 13;
 /// `my_spaces` / `list_my_spaces` (the cloud lists a device the spaces it
 /// may follow) need protocol 12; a hello's [`SpaceCursor::origin_device`]
 /// (a host announcing what it hosts again after the cloud lost it),
-/// `rehome` and the `space` of an `error` need protocol 13).
+/// `rehome` and the `space` of an `error` need protocol 13; a
+/// `start_space` with a `source` (automation, [`SpaceSource`]) needs
+/// protocol 14).
 pub const MIN_PROTOCOL_VERSION: u32 = 3;
 /// Most earlier device ids one `adopt` may name.
 pub const MAX_ADOPT_PREVIOUS: usize = 10;
@@ -433,6 +435,15 @@ pub enum RemoteOp {
         /// written as `[]` when empty (an older peer ignores the field).
         #[serde(default)]
         attachments: Vec<BlobRef>,
+        /// What started it when automation did (protocol 14,
+        /// docs/automation.md): the `source` key, left out when `None`, so a
+        /// start without it is byte-for-byte what protocol 13 sent. The TS
+        /// reads it as `source?: SpaceSource` (a flattened field in a
+        /// variant isn't lowered by the TS export; pinned by a test).
+        #[serde(flatten)]
+        #[specta(type = SpaceSource)]
+        #[specta(optional)]
+        source: StartSource,
     },
     Send {
         space: RemoteSpaceId,
@@ -568,6 +579,200 @@ pub enum RemoteOp {
     },
 }
 
+/// Where an automation-started space comes from (docs/automation.md).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum SourceKind {
+    Github,
+    Linear,
+    Slack,
+    Schedule,
+}
+
+/// What the host does when a turn of an automation-started space ends with
+/// changes (docs/automation.md "On the wire: source").
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum ShipAction {
+    /// Open a draft PR into `base` (later turns push to it).
+    DraftPr,
+    /// Push to the space's branch (`branch` when set); no PR is opened.
+    Push,
+    /// Ship nothing; a person does.
+    None,
+}
+
+/// `start_space.source` (protocol 14): what started the space when
+/// automation did. Field names and order are the cloud's `SpaceSource`
+/// (`cloud/src/automation/types.ts`). Checked by [`SpaceSource::validate`]
+/// before the start is claimed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct SpaceSource {
+    pub kind: SourceKind,
+    /// The issue, PR, Slack thread or schedule page; https only, at most
+    /// [`SOURCE_URL_MAX`] characters.
+    pub url: String,
+    /// "owner/repo#12: Fix login": the badge's tooltip, at most
+    /// [`SOURCE_TITLE_MAX`] characters.
+    pub title: String,
+    /// `owner/name` of the code host repo the space works on.
+    pub repo: String,
+    /// Work on this existing branch (a PR's head) instead of a new one.
+    #[serde(default)]
+    pub branch: Option<String>,
+    /// The base of a new branch and of the PR; `None`: the repo's default.
+    #[serde(default)]
+    pub base: Option<String>,
+    pub ship: ShipAction,
+    /// The automation run, echoed in the mirrored space row; at most
+    /// [`SOURCE_RUN_ID_MAX`] characters.
+    pub run_id: String,
+}
+
+/// `start_space`'s optional `source` key, flattened into the op: absent
+/// when `None` (never `null`), so a start without one is what protocol 13
+/// sent, byte for byte. Its serde is written by hand because the TS export
+/// can't take `skip_serializing_if`; the TS reads `source?: SpaceSource`.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct StartSource {
+    /// Boxed: it would otherwise make every `RemoteOp` as large as a start.
+    pub source: Option<Box<SpaceSource>>,
+}
+
+impl From<Option<SpaceSource>> for StartSource {
+    fn from(source: Option<SpaceSource>) -> Self {
+        StartSource {
+            source: source.map(Box::new),
+        }
+    }
+}
+
+impl Serialize for StartSource {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeMap;
+        let mut map = s.serialize_map(Some(usize::from(self.source.is_some())))?;
+        if let Some(source) = &self.source {
+            map.serialize_entry("source", source)?;
+        }
+        map.end()
+    }
+}
+
+impl<'de> Deserialize<'de> for StartSource {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct V;
+        impl<'de> serde::de::Visitor<'de> for V {
+            type Value = StartSource;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("a map")
+            }
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<StartSource, A::Error> {
+                let mut source = None;
+                while let Some(key) = map.next_key::<std::borrow::Cow<'de, str>>()? {
+                    if key == "source" {
+                        source = map.next_value::<Option<SpaceSource>>()?.map(Box::new);
+                    } else {
+                        map.next_value::<serde::de::IgnoredAny>()?;
+                    }
+                }
+                Ok(StartSource { source })
+            }
+        }
+        d.deserialize_map(V)
+    }
+}
+
+/// Most characters of a [`SpaceSource::url`].
+pub const SOURCE_URL_MAX: usize = 2000;
+/// Most characters of a [`SpaceSource::title`].
+pub const SOURCE_TITLE_MAX: usize = 200;
+/// Most characters of a [`SpaceSource::run_id`].
+pub const SOURCE_RUN_ID_MAX: usize = 64;
+/// Most bytes of a branch or base name.
+pub const SOURCE_REF_MAX: usize = 255;
+
+impl SpaceSource {
+    /// Every field within its bounds; `Err` names the first that isn't.
+    pub fn validate(&self) -> Result<(), &'static str> {
+        let url = self.url.as_str();
+        let host = url.strip_prefix("https://").unwrap_or("");
+        if host.is_empty()
+            || host.starts_with('/')
+            || url.chars().count() > SOURCE_URL_MAX
+            || url.chars().any(|c| c.is_whitespace() || c.is_control())
+        {
+            return Err("url");
+        }
+        let title = self.title.trim();
+        if title.is_empty()
+            || self.title.chars().count() > SOURCE_TITLE_MAX
+            || self.title.chars().any(|c| c.is_control())
+        {
+            return Err("title");
+        }
+        if !valid_repo(&self.repo) {
+            return Err("repo");
+        }
+        if self.branch.as_deref().is_some_and(|b| !valid_ref_name(b)) {
+            return Err("branch");
+        }
+        if self.base.as_deref().is_some_and(|b| !valid_ref_name(b)) {
+            return Err("base");
+        }
+        if self.run_id.is_empty()
+            || self.run_id.chars().count() > SOURCE_RUN_ID_MAX
+            || !self.run_id.chars().all(|c| c.is_ascii_graphic())
+        {
+            return Err("run_id");
+        }
+        Ok(())
+    }
+}
+
+/// `owner/name`: GitHub's owner (letters, digits, `-`, ≤ 39) and repo name
+/// (letters, digits, `.`, `_`, `-`, ≤ 100, not `.` / `..`).
+pub fn valid_repo(repo: &str) -> bool {
+    let Some((owner, name)) = repo.split_once('/') else {
+        return false;
+    };
+    let owner_ok = !owner.is_empty()
+        && owner.len() <= 39
+        && owner.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
+    let name_ok = !name.is_empty()
+        && name.len() <= 100
+        && name != "."
+        && name != ".."
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'));
+    owner_ok && name_ok
+}
+
+/// A branch name `git check-ref-format --branch` takes, at most
+/// [`SOURCE_REF_MAX`] bytes.
+pub fn valid_ref_name(name: &str) -> bool {
+    if name.is_empty() || name.len() > SOURCE_REF_MAX || name == "@" || name.starts_with('-') {
+        return false;
+    }
+    if name.contains("..") || name.contains("@{") || name.contains("//") {
+        return false;
+    }
+    if name.starts_with('/') || name.ends_with('/') || name.ends_with('.') {
+        return false;
+    }
+    if name
+        .chars()
+        .any(|c| c.is_ascii_control() || c == ' ' || "~^:?*[\\".contains(c) || c == '\u{7f}')
+    {
+        return false;
+    }
+    name.split('/')
+        .all(|part| !part.starts_with('.') && !part.ends_with(".lock"))
+}
+
 /// What [`RemoteOp::QueuedMessage`] does with the message.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "snake_case")]
@@ -621,12 +826,22 @@ impl RemoteOp {
     /// request with `fleet.upgrade_required` to an older one).
     pub fn protocol(&self) -> u32 {
         match self {
+            RemoteOp::StartSpace { source, .. } if source.source.is_some() => 14,
             RemoteOp::Confirm { .. } | RemoteOp::SetMcpAuto { .. } => 6,
             RemoteOp::QueuedMessage { .. } => 10,
             RemoteOp::ArchiveSpace { .. } | RemoteOp::UnarchiveSpace { .. } => 9,
             RemoteOp::ReadFile { .. } => 8,
             _ if self.on_any_space() => 7,
             _ => MIN_PROTOCOL_VERSION,
+        }
+    }
+
+    /// A start's automation source (protocol 14); `None` for every other
+    /// op.
+    pub fn source(&self) -> Option<&SpaceSource> {
+        match self {
+            RemoteOp::StartSpace { source, .. } => source.source.as_deref(),
+            _ => None,
         }
     }
 
@@ -1469,7 +1684,8 @@ pub fn types() -> specta::Types {
         .register::<MirroredSubSpace>()
         .register::<MySpace>()
         .register::<BlobRef>()
-        .register::<ReadFileResult>();
+        .register::<ReadFileResult>()
+        .register::<SpaceSource>();
     // JS numbers: seqs, generations and unix-ms timestamps stay far below
     // 2^53 (same call as the contract crate).
     use specta::datatype::Primitive as P;

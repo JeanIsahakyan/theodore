@@ -52,7 +52,7 @@ export const IntegrationsPage = observer(function IntegrationsPage() {
 
   return (
     <section className="flex flex-col gap-2">
-      <Typography.Heading level={6}>Linear</Typography.Heading>
+      <Typography.Heading level={6}>Linear issue links</Typography.Heading>
       <Card variant="secondary" className="gap-0 p-0">
         <div className="flex items-center gap-3 px-4 py-3">
           <div className="flex min-w-0 flex-1 flex-col">

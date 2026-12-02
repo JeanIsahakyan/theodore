@@ -554,7 +554,9 @@ a host's hello cursors name each space's `origin_device`, and the hub
 makes the rows it lacks again (`reannounce`); `rehome{previous, device}`
 from a host moves its rows off an id the hub doesn't know (below 13:
 `fleet.bad_message`); every `error` carries `space` (the space a refused
-`subscribe`, `space_event` or `ask` named, else `null`).
+`subscribe`, `space_event` or `ask` named, else `null`). 14
+(docs/automation.md "On the wire"): `source` on `start_space`; a start
+with one goes only to a target on 14+.
 
 Kind `mcp` is the cloud's own device ("MCP" below): only its in-process
 connection says it, and says nothing else; a socket's hello or `announce`
@@ -1119,6 +1121,29 @@ Per environment (staging, production):
       already expire most); Client ID Metadata Documents
       (`clientIdMetadataDocumentEnabled` + the `global_fetch_strictly_public`
       compatibility flag; off now, DCR covers Claude Code and claude.ai).
+
+## Automation
+
+An agent picks up work from GitHub, Linear, Slack and schedules and runs
+it in a cloud space or on the user's computer (Pro / Team). The design,
+routes, storage and setup: `docs/automation.md`. Code: `src/automation/`.
+
+```
+POST /v1/automation/webhooks/<provider> ─▶ Provider (signature) ─▶ 2xx
+   └─ triggers ─▶ AutomationDirectory DO ("global") ─▶ OrgHub(org): automation device
+cron */5 ─▶ scheduled ─▶ directory tick: due schedules, live runs poked
+```
+
+- **Off** (`404 cloud.not_found` on `/v1/automation/*`, no cron work)
+  unless the `AUTOMATION_KEY_WRAP` secret and the `AUTOMATION` binding
+  exist; each provider is off until its own secrets are set.
+- `AutomationDirectory` (migration `v2`, `new_sqlite_classes`) holds
+  connections (sealed), identities, repos, deliveries, runs, schedules.
+- The automation device lives in the org's `OrgHub` next to the MCP device
+  (`auto_*` tables), kind `mcp` on the wire, named "Theodore Automation".
+- Protocol 14: a `start_space` with `source` only to a target on 14+
+  (else `refused{fleet.upgrade_required}`), when sent and when an offline
+  target comes back.
 
 ## License
 

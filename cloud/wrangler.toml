@@ -15,9 +15,9 @@
 # too, and everything is built from the request's host.
 #
 # Account: Theodore's own Cloudflare account (docs/cloud.md "Accounts"); its
-# id is only in the CLOUDFLARE_ACCOUNT_ID GitHub secret. The single
-# migration below (v1, new_sqlite_classes) is all a fresh account needs:
-# no renames or deletes.
+# id is only in the CLOUDFLARE_ACCOUNT_ID GitHub secret. The migrations
+# below (v1 OrgHub, v2 AutomationDirectory, both new_sqlite_classes) are all
+# a fresh account needs: no renames or deletes.
 #
 # Telemetry (docs/telemetry.md "Cloud"): THEODORE_OTLP_ENDPOINT (var, per
 # environment) and the secret THEODORE_OTLP_HEADERS ("api-key=<license key>"),
@@ -40,6 +40,19 @@ workers_dev = true
 [[durable_objects.bindings]]
 name = "ORG_HUB"
 class_name = "OrgHub"
+
+# Automation (docs/automation.md): one directory DO ("global"). Off until the
+# AUTOMATION_KEY_WRAP secret (≥ 32 chars) is set; each provider is off until
+# its secrets are (GITHUB_*, LINEAR_*, SLACK_*: docs/automation.md "Secrets
+# and setup").
+[[durable_objects.bindings]]
+name = "AUTOMATION"
+class_name = "AutomationDirectory"
+
+# Automation's schedules, deliveries and live runs (the `scheduled` handler).
+# Triggers aren't inherited either: each environment repeats them.
+[triggers]
+crons = ["*/5 * * * *"]
 
 # File transfer between devices (docs/cloud.md "Blobs"): encrypted chunks
 # in R2 under blobs/, dropped after 24 h by a lifecycle rule. The buckets and
@@ -71,6 +84,10 @@ simple = { limit = 10, period = 60 }
 tag = "v1"
 new_sqlite_classes = ["OrgHub"]
 
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["AutomationDirectory"]
+
 [env.staging]
 name = "theodore-cloud-staging"
 workers_dev = true
@@ -78,8 +95,12 @@ routes = [
   { pattern = "api-staging.theodore.cloud", custom_domain = true },
   { pattern = "mcp-staging.theodore.cloud", custom_domain = true },
 ]
-vars = { WORKOS_CLIENT_ID = "client_01M5RM1W36AHHEGBE37QD3PS6K", WORKOS_API_BASE = "https://api.workos.com", WEB_ORIGINS = "https://app-staging.theodore.cloud,https://theodore-web-staging.prd-instance.workers.dev", THEODORE_ENV = "staging", THEODORE_OTLP_ENDPOINT = "https://otlp.nr-data.net" }
-durable_objects.bindings = [{ name = "ORG_HUB", class_name = "OrgHub" }]
+vars = { WORKOS_CLIENT_ID = "client_01M5RM1W36AHHEGBE37QD3PS6K", WORKOS_API_BASE = "https://api.workos.com", WEB_ORIGINS = "https://app-staging.theodore.cloud,https://theodore-web-staging.prd-instance.workers.dev", AUTOMATION_PUBLIC_ORIGIN = "https://api-staging.theodore.cloud", THEODORE_ENV = "staging", THEODORE_OTLP_ENDPOINT = "https://otlp.nr-data.net" }
+durable_objects.bindings = [
+  { name = "ORG_HUB", class_name = "OrgHub" },
+  { name = "AUTOMATION", class_name = "AutomationDirectory" },
+]
+triggers = { crons = ["*/5 * * * *"] }
 kv_namespaces = [{ binding = "OAUTH_KV", id = "d00023fd789b4d328987101f5615eabe" }]
 r2_buckets = [{ binding = "BLOBS", bucket_name = "theodore-blobs-staging" }]
 ratelimits = [
@@ -95,8 +116,12 @@ routes = [
   { pattern = "api.theodore.cloud", custom_domain = true },
   { pattern = "mcp.theodore.cloud", custom_domain = true },
 ]
-vars = { WORKOS_CLIENT_ID = "client_01M5RMBK860S2JJZNWJDDSH0BM", WORKOS_API_BASE = "https://api.workos.com", WEB_ORIGINS = "https://app.theodore.cloud,https://theodore-web.prd-instance.workers.dev", THEODORE_ENV = "production", THEODORE_OTLP_ENDPOINT = "https://otlp.nr-data.net" }
-durable_objects.bindings = [{ name = "ORG_HUB", class_name = "OrgHub" }]
+vars = { WORKOS_CLIENT_ID = "client_01M5RMBK860S2JJZNWJDDSH0BM", WORKOS_API_BASE = "https://api.workos.com", WEB_ORIGINS = "https://app.theodore.cloud,https://theodore-web.prd-instance.workers.dev", AUTOMATION_PUBLIC_ORIGIN = "https://api.theodore.cloud", THEODORE_ENV = "production", THEODORE_OTLP_ENDPOINT = "https://otlp.nr-data.net" }
+durable_objects.bindings = [
+  { name = "ORG_HUB", class_name = "OrgHub" },
+  { name = "AUTOMATION", class_name = "AutomationDirectory" },
+]
+triggers = { crons = ["*/5 * * * *"] }
 kv_namespaces = [{ binding = "OAUTH_KV", id = "a0ab89d8642a472f92b7a70211f8bb1c" }]
 r2_buckets = [{ binding = "BLOBS", bucket_name = "theodore-blobs" }]
 ratelimits = [
@@ -112,8 +137,12 @@ ratelimits = [
 # MCP_KEY_WRAP secret (docs/cloud.md "MCP").
 [env.local]
 name = "theodore-cloud-local"
-vars = { WORKOS_CLIENT_ID = "client_01M5RM1W36AHHEGBE37QD3PS6K", WORKOS_API_BASE = "https://api.workos.com", THEODORE_ENV = "local" }
-durable_objects.bindings = [{ name = "ORG_HUB", class_name = "OrgHub" }]
+vars = { WORKOS_CLIENT_ID = "client_01M5RM1W36AHHEGBE37QD3PS6K", WORKOS_API_BASE = "https://api.workos.com", AUTOMATION_PUBLIC_ORIGIN = "http://localhost:8787", THEODORE_ENV = "local" }
+durable_objects.bindings = [
+  { name = "ORG_HUB", class_name = "OrgHub" },
+  { name = "AUTOMATION", class_name = "AutomationDirectory" },
+]
+triggers = { crons = ["*/5 * * * *"] }
 kv_namespaces = [{ binding = "OAUTH_KV", id = "local-oauth-kv" }]
 r2_buckets = [{ binding = "BLOBS", bucket_name = "theodore-blobs-local" }]
 ratelimits = [

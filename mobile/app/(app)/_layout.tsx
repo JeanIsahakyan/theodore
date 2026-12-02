@@ -133,6 +133,14 @@ export default function AppLayout() {
             options={{ ...home, title: 'Space', animation: 'fade' }}
           />
           <Stack.Screen
+            name="automation/index"
+            options={{ ...home, title: 'Automation', animation: 'fade' }}
+          />
+          <Stack.Screen
+            name="automation/link"
+            options={{ ...home, title: 'Automation', animation: 'fade' }}
+          />
+          <Stack.Screen
             name="sub-space/[space]/[child]"
             options={pushed('Sub-space')}
           />

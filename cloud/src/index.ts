@@ -17,6 +17,7 @@
  * | PUT/GET /v1/fleet/blobs/{blob}/{i}, DELETE /v1/fleet/blobs/{blob} | encrypted file chunks through R2 (src/fleet/blobs.ts) |
  * | POST /mcp, /oauth/*, /.well-known/oauth-* | MCP for Claude, with OAuth (src/mcp/oauth.ts) |
  * | POST /v1/telemetry/logs | the phone / web app's error log, relayed to New Relic (src/telemetry/relay.ts) |
+ * | /v1/automation/* | automation: status, connections, repos, schedules, runs, webhooks (src/automation/route.ts, docs/automation.md) |
  *
  * Rate limits (Cloudflare's rate-limiting bindings; 429 `cloud.rate_limited`):
  * the unauthenticated routes (org selection, the fleet upgrade) per client
@@ -26,8 +27,11 @@
  * CORS: only for the web app's origins (`WEB_ORIGINS`), only on the routes
  * it calls (`/v1/orgs*`, `/v1/auth/select-organization`,
  * `/v1/fleet/request`, `/v1/fleet/blobs/*`, `/v1/account`,
- * `/v1/telemetry/logs`); no credentials, `Authorization` and
- * `Content-Type` (the blob routes: `x-theodore-chunks` and `PUT` too).
+ * `/v1/telemetry/logs`, `/v1/automation/*` but webhooks and the callback);
+ * no credentials, `Authorization` and `Content-Type` (the blob routes:
+ * `x-theodore-chunks` and `PUT` too; automation: `PUT` too).
+ *
+ * Cron (`scheduled`, every 5 min): the automation directory's `tick`.
  *
  * Every request is logged (`http request`: route, status, latency, device
  * kind) through src/telemetry; the records go to Workers Logs and, with
@@ -41,6 +45,16 @@
  * ```
  */
 import { deleteAccount } from './account';
+import { directoryClient, type AutomationEnv } from './automation/directory-do';
+import { hubClient } from './automation/org';
+import { defaultEntitlements } from './automation/ports';
+import { providerEnv, providersFor } from './automation/providers';
+import {
+  AUTOMATION_PREFIX,
+  automationCorsPath,
+  automationRoute,
+  type AutomationDeps,
+} from './automation/route';
 import { bearer, verifierFor, type Caller } from './auth';
 import { field, readJson } from './body';
 import { CloudError, errorResponse, json } from './errors';
@@ -73,7 +87,8 @@ import { noopLogger, type Logger } from './telemetry/log';
 import { parseRelay } from './telemetry/relay';
 import { upstream, WorkosClient, WorkosError, type Workos } from './workos';
 
-export interface Env extends McpBindings, TelemetryEnv, PosthogEnv {
+export interface Env
+  extends McpBindings, TelemetryEnv, PosthogEnv, AutomationEnv {
   WORKOS_API_KEY: string;
   WORKOS_CLIENT_ID: string;
   WORKOS_API_BASE?: string;
@@ -90,9 +105,25 @@ export interface Env extends McpBindings, TelemetryEnv, PosthogEnv {
   WEB_ORIGINS?: string;
   /** Expo access token (secret), if the Expo project requires one. */
   EXPO_ACCESS_TOKEN?: string;
+  /** Automation providers' vars and secrets (docs/automation.md). */
+  GITHUB_APP_ID?: string;
+  GITHUB_APP_SLUG?: string;
+  GITHUB_APP_PRIVATE_KEY?: string;
+  GITHUB_WEBHOOK_SECRET?: string;
+  GITHUB_APP_CLIENT_ID?: string;
+  GITHUB_APP_CLIENT_SECRET?: string;
+  /** The API origin in OAuth redirect URIs (automation providers). */
+  AUTOMATION_PUBLIC_ORIGIN?: string;
+  LINEAR_CLIENT_ID?: string;
+  LINEAR_CLIENT_SECRET?: string;
+  LINEAR_WEBHOOK_SECRET?: string;
+  SLACK_CLIENT_ID?: string;
+  SLACK_CLIENT_SECRET?: string;
+  SLACK_SIGNING_SECRET?: string;
 }
 
 export { OrgHub } from './fleet/org-hub';
+export { AutomationDirectory } from './automation/directory-do';
 
 /** A rate-limit bucket: which binding counts the key. */
 export type Bucket = 'public' | 'user' | 'telemetry';
@@ -121,6 +152,8 @@ export interface Deps {
   relay?: (batch: RelayBatch) => Promise<void>;
   /** Deletes a PostHog person on account deletion; absent: no key configured. */
   forgetPerson?: ForgetPerson;
+  /** Automation; absent (no AUTOMATION_KEY_WRAP or binding): its routes 404. */
+  automation?: AutomationDeps;
 }
 
 /** `WEB_ORIGINS` as a list: trimmed, empty entries and trailing `/` gone. */
@@ -139,7 +172,8 @@ const corsPath = (path: string) =>
   path === '/v1/fleet/request' ||
   path.startsWith(BLOBS_PATH) ||
   path === '/v1/account' ||
-  path === '/v1/telemetry/logs';
+  path === '/v1/telemetry/logs' ||
+  automationCorsPath(path);
 
 /** CORS headers for an allowed origin; none for any other. */
 function corsHeaders(
@@ -162,11 +196,17 @@ const preflight = (path: string) =>
         'access-control-allow-headers': `Authorization, Content-Type, ${CHUNKS_HEADER}`,
         'access-control-max-age': '600',
       }
-    : {
-        'access-control-allow-methods': 'GET, POST, DELETE, OPTIONS',
-        'access-control-allow-headers': 'Authorization, Content-Type',
-        'access-control-max-age': '600',
-      };
+    : automationCorsPath(path)
+      ? {
+          'access-control-allow-methods': 'GET, POST, PUT, DELETE, OPTIONS',
+          'access-control-allow-headers': 'Authorization, Content-Type',
+          'access-control-max-age': '600',
+        }
+      : {
+          'access-control-allow-methods': 'GET, POST, DELETE, OPTIONS',
+          'access-control-allow-headers': 'Authorization, Content-Type',
+          'access-control-max-age': '600',
+        };
 
 async function within(deps: Deps, bucket: Bucket, key: string): Promise<void> {
   if (deps.limit && !(await deps.limit(bucket, key))) {
@@ -215,6 +255,27 @@ export function depsFor(
     defer: ctx ? (work) => ctx.waitUntil(work) : undefined,
     relay: telemetry.remote ? (batch) => telemetry.relay(batch) : undefined,
     forgetPerson: posthogForgetter(env) ?? undefined,
+    automation: automationFor(env),
+  };
+}
+
+/** Automation's deps: on only with its secret and both DO bindings. */
+export function automationFor(env: Env): AutomationDeps | undefined {
+  const secret = env.AUTOMATION_KEY_WRAP;
+  const ns = env.AUTOMATION;
+  const hubs = env.ORG_HUB;
+  if (!secret || !ns || !hubs) return undefined;
+  const raw = env as unknown as Record<string, unknown>;
+  return {
+    secret,
+    directory: directoryClient(ns),
+    hub: hubClient((org) => hubs.get(hubs.idFromName(org))),
+    providers: providersFor(raw),
+    providerEnv: providerEnv(raw),
+    // TODO(plans-billing-quotas): the coordinator's entitlements module.
+    entitlements: defaultEntitlements,
+    fetch: (input, init) => fetch(input, init),
+    now: () => Date.now(),
   };
 }
 
@@ -361,6 +422,18 @@ async function dispatch(
   log: Logger,
 ): Promise<Response> {
   try {
+    if (path.startsWith(AUTOMATION_PREFIX)) {
+      const d = { ...deps(), webOrigins, log };
+      return await automationRoute(request, path, {
+        automation: d.automation,
+        workos: d.workos,
+        verify: d.verify,
+        within: (bucket, key) => within(d, bucket, key),
+        clientIp: clientIp(request),
+        defer: d.defer,
+        log: (event, fields) => log.info(event, fields),
+      });
+    }
     if (path.startsWith(BLOBS_PATH)) {
       // A chunk is far over MAX_BODY_BYTES and never read here: it streams
       // to R2, capped by its own Content-Length check.
@@ -431,5 +504,19 @@ export default {
     } finally {
       ctx.waitUntil(telemetry.flush());
     }
+  },
+  // Every 5 min (wrangler.toml `[triggers]`): due schedules, old
+  // deliveries, live runs' devices poked (docs/automation.md).
+  scheduled: async (_event, env, ctx) => {
+    if (!env.AUTOMATION_KEY_WRAP || !env.AUTOMATION || !env.ORG_HUB) return;
+    const telemetry = telemetryFor(env);
+    ctx.waitUntil(
+      directoryClient(env.AUTOMATION)
+        .tick(Date.now())
+        .catch((e: unknown) =>
+          telemetry.log.exception('automation tick failed', e, {}),
+        )
+        .finally(() => telemetry.flush()),
+    );
   },
 } satisfies ExportedHandler<Env>;

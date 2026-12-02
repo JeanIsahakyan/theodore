@@ -37,6 +37,11 @@ pub enum AppError {
     /// this Mac, so there's no local copy to work from.
     #[error("You're offline and this project hasn't been downloaded to this Mac yet")]
     Offline,
+    /// A Theodore cloud route answered with an error, or couldn't be
+    /// reached (automation, docs/automation.md "HTTP API"): the UI gets the
+    /// cloud's own code.
+    #[error("{0}")]
+    Cloud(theodore_ports::CloudApiError),
 }
 
 impl AppError {
@@ -61,6 +66,12 @@ impl AppError {
             AppError::AccountRequired => "account.required",
             AppError::OfflineNotCached => "app.offline_not_cached",
             AppError::Offline => "app.offline",
+            AppError::Cloud(e) => match e {
+                theodore_ports::CloudApiError::Unavailable => "cloud.unavailable",
+                theodore_ports::CloudApiError::Offline(_) => "cloud.offline",
+                theodore_ports::CloudApiError::Api { .. } => "cloud.refused",
+                theodore_ports::CloudApiError::Malformed(_) => "cloud.malformed",
+            },
         }
     }
 
@@ -93,6 +104,11 @@ impl AppError {
                 | AppError::AccountRequired
                 | AppError::OfflineNotCached
                 | AppError::Offline
+                | AppError::Cloud(
+                    theodore_ports::CloudApiError::Offline(_)
+                        | theodore_ports::CloudApiError::Api { .. }
+                        | theodore_ports::CloudApiError::Unavailable
+                )
                 | AppError::Git(theodore_ports::GitError::Network(_))
                 | AppError::Grouper(GrouperError::Offline(_))
                 | AppError::Git(theodore_ports::GitError::Refused(_))

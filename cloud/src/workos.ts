@@ -26,6 +26,13 @@ export interface Membership {
   organization_name?: string;
 }
 
+/** A user's identity at an upstream provider (`GitHubOAuth`: `idp_id`). */
+export interface Identity {
+  idp_id: string;
+  type: string;
+  provider: string;
+}
+
 /** WorkOS's answer to a successful `authenticate`: a new session. */
 export interface Authentication {
   user: User;
@@ -84,6 +91,8 @@ export interface Workos {
   deleteOrganization(id: string): Promise<void>;
   /** Deletes a user (and their memberships, sessions); 404 is fine. */
   deleteUser(userId: string): Promise<void>;
+  /** The user's upstream identities (automation: the GitHub user id). */
+  identities?(userId: string): Promise<Identity[]>;
 }
 
 /** A WorkOS answer other than 2xx. `status` decides what the caller does. */
@@ -233,6 +242,14 @@ export class WorkosClient implements Workos {
 
   deleteUser(userId: string): Promise<void> {
     return this.remove(`/user_management/users/${encodeURIComponent(userId)}`);
+  }
+
+  async identities(userId: string): Promise<Identity[]> {
+    const list = await this.call<Identity[]>(
+      'GET',
+      `/user_management/users/${encodeURIComponent(userId)}/identities`,
+    );
+    return Array.isArray(list) ? list : [];
   }
 
   createMembership(o: {

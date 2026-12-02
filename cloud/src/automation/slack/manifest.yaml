@@ -1,0 +1,38 @@
+# Slack app manifest for Theodore automation (docs/automation.md).
+# Create the app at https://api.slack.com/apps ─▶ "From an app manifest",
+# paste this, then copy Client ID, Client Secret and Signing Secret into the
+# Worker secrets SLACK_CLIENT_ID, SLACK_CLIENT_SECRET, SLACK_SIGNING_SECRET.
+# Staging: replace api.theodore.cloud with the staging API host.
+display_information:
+  name: Theodore
+  description: Hand a task to a Theodore agent from Slack.
+  background_color: '#1f2937'
+features:
+  bot_user:
+    display_name: Theodore
+    always_online: true
+  slash_commands:
+    - command: /theodore
+      url: https://api.theodore.cloud/v1/automation/webhooks/slack/command
+      description: Start a Theodore agent on a task
+      usage_hint: '[owner/repo] <task>'
+      should_escape: false
+oauth_config:
+  redirect_urls:
+    - https://api.theodore.cloud/v1/automation/callback/slack
+  scopes:
+    bot:
+      - commands
+      - app_mentions:read
+      - chat:write
+      - channels:history
+      - channels:read
+settings:
+  event_subscriptions:
+    request_url: https://api.theodore.cloud/v1/automation/webhooks/slack
+    bot_events:
+      - app_mention
+      - message.channels
+  org_deploy_enabled: false
+  socket_mode_enabled: false
+  token_rotation_enabled: false

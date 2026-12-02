@@ -18,6 +18,7 @@ import {
 import { EphemeralStore } from './EphemeralStore';
 import { FleetStore } from './FleetStore';
 import { UiStore } from './UiStore';
+import { AutomationStore } from './AutomationStore';
 import { WorkspaceStore } from './WorkspaceStore';
 import { ALL } from '../core/workspaces';
 import { watchSpaceTurns } from '../ui/space/mode';
@@ -29,6 +30,8 @@ export class RootStore {
   readonly ephemeral = new EphemeralStore();
   /** Spaces across your devices (docs/fleet.md). */
   readonly fleet = new FleetStore();
+  /** Automation: integrations, repos, schedules, runs (docs/automation.md). */
+  readonly automation = new AutomationStore();
   readonly ui = new UiStore();
   readonly workspaces = new WorkspaceStore(this.models, this.ui);
 

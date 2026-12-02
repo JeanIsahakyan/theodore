@@ -5,6 +5,13 @@
  * keep the field names and shapes the same when they change.
  */
 
+/** What started a space by automation. `kind` may be one this app doesn't know. */
+export interface SpaceSource {
+  kind: string;
+  url: string;
+  title: string;
+}
+
 export type SpaceMode = 'ask' | 'edit' | 'run' | 'plan';
 
 export type SpaceStatusRow = 'idle' | 'running' | 'failed' | 'archived';
@@ -127,6 +134,10 @@ export interface Space {
   run?: string | null;
   /** The host PR, once opened. */
   pr?: string | null;
+  /** Where automation started it (docs/automation.md); none: started by a person. */
+  source?: SpaceSource | null;
+  /** The PR's web URL, when the host knows it (https only once read). */
+  pr_url?: string | null;
   /** The last Open PR / Push / Merge locally / Keep as branch. */
   shipped?: SpaceShipped | null;
   /** Unix ms when its PR merged (or it was merged locally / kept); else none. */

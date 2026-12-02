@@ -28,8 +28,143 @@ fn req(origin: &str) -> RemoteRequest {
             parent: None,
             depth: 0,
             attachments: vec![],
+            source: StartSource::default(),
         },
     }
+}
+
+fn source() -> SpaceSource {
+    SpaceSource {
+        kind: SourceKind::Github,
+        url: "https://github.com/acme/widgets/issues/12".into(),
+        title: "acme/widgets#12: Fix login".into(),
+        repo: "acme/widgets".into(),
+        branch: None,
+        base: Some("main".into()),
+        ship: ShipAction::DraftPr,
+        run_id: "run_1".into(),
+    }
+}
+
+/// The JSON body of `req("dev_a")` as protocol 13 sent it: a start without
+/// a source must stay exactly this, byte for byte (signatures cover it).
+const START_V13: &str = r#"{"req_id":"r1","origin_device":"dev_a","target_device":"dev_b","target_key":"key_b","issued_at_ms":1000,"op":{"op":"start_space","space":"rs_1","project_id":"p1","goal":"fix the tests","mode":"edit","agent":null,"model":null,"effort":null,"parent":null,"depth":0,"attachments":[]}}"#;
+
+#[test]
+fn a_start_without_source_is_byte_identical_to_protocol_13() {
+    assert_eq!(serde_json::to_string(&req("dev_a")).unwrap(), START_V13);
+    let back: RemoteRequest = serde_json::from_str(START_V13).unwrap();
+    assert_eq!(back, req("dev_a"));
+    assert_eq!(back.op.protocol(), MIN_PROTOCOL_VERSION);
+}
+
+#[test]
+fn a_start_with_source_round_trips_and_needs_protocol_14() {
+    assert_eq!(PROTOCOL_VERSION, 14);
+    let mut r = req("dev_a");
+    let RemoteOp::StartSpace { source: s, .. } = &mut r.op else {
+        unreachable!()
+    };
+    s.source = Some(Box::new(source()));
+    let text = serde_json::to_string(&r).unwrap();
+    assert!(text.ends_with(&format!(
+        r#""attachments":[],"source":{}}}}}"#,
+        serde_json::to_string(&source()).unwrap()
+    )));
+    let v = serde_json::to_value(&r).unwrap();
+    // Field names and order as the cloud's `SpaceSource`.
+    assert_eq!(
+        serde_json::to_string(&source()).unwrap(),
+        r#"{"kind":"github","url":"https://github.com/acme/widgets/issues/12","title":"acme/widgets#12: Fix login","repo":"acme/widgets","branch":null,"base":"main","ship":"draft_pr","run_id":"run_1"}"#
+    );
+    let back: RemoteRequest = serde_json::from_value(v).unwrap();
+    assert_eq!(back, r);
+    assert_eq!(r.op.protocol(), 14);
+    assert_eq!(r.op.source(), Some(&source()));
+    assert_eq!(req("dev_a").op.source(), None);
+    // Under the signature like every other field.
+    let key = DeviceKey::generate().unwrap();
+    let env = SignedEnvelope::seal(&r, &key);
+    let mut tampered = env.clone();
+    tampered.body = tampered.body.replace("draft_pr", "push");
+    assert_eq!(
+        tampered.open(&key.public_key()),
+        Err(EnvelopeError::BadSignature)
+    );
+    assert_eq!(env.open(&key.public_key()).unwrap(), r);
+    // Every kind and ship reads; a missing branch / base is None.
+    for (kind, ship) in [
+        ("linear", "push"),
+        ("slack", "none"),
+        ("schedule", "draft_pr"),
+    ] {
+        let s: SpaceSource = serde_json::from_value(serde_json::json!({
+            "kind": kind, "url": "https://x.test/a", "title": "t", "repo": "o/r",
+            "ship": ship, "run_id": "r",
+        }))
+        .unwrap();
+        assert_eq!(s.branch, None);
+        assert_eq!(s.validate(), Ok(()));
+    }
+}
+
+#[test]
+fn the_ts_reads_source_as_an_optional_space_source() {
+    let ts = specta_typescript::Typescript::default()
+        .export(&types(), specta_serde::Format)
+        .unwrap();
+    assert!(
+        ts.contains("source?: SpaceSource } | { op: \"send\""),
+        "start_space's source in the TS changed shape"
+    );
+    assert!(ts.contains("export type SpaceSource = {"));
+    assert!(!ts.contains("StartSource"));
+}
+
+#[test]
+fn source_bounds() {
+    assert_eq!(source().validate(), Ok(()));
+    let bad = |f: &dyn Fn(&mut SpaceSource), field: &str| {
+        let mut s = source();
+        f(&mut s);
+        assert_eq!(s.validate(), Err(field), "{s:?}");
+    };
+    bad(&|s| s.url = "http://github.com/a".into(), "url");
+    bad(&|s| s.url = "https://".into(), "url");
+    bad(&|s| s.url = "https:///path".into(), "url");
+    bad(&|s| s.url = "https://a.test/ b".into(), "url");
+    bad(
+        &|s| s.url = format!("https://a.test/{}", "x".repeat(SOURCE_URL_MAX)),
+        "url",
+    );
+    bad(&|s| s.title = " ".into(), "title");
+    bad(&|s| s.title = "t".repeat(SOURCE_TITLE_MAX + 1), "title");
+    bad(&|s| s.title = "a\nb".into(), "title");
+    for repo in [
+        "acme", "acme/", "/w", "a/b/c", "ac me/w", "acme/..", "acme/w!",
+    ] {
+        bad(&|s| s.repo = repo.into(), "repo");
+    }
+    for name in [
+        "", "-x", "a..b", "a b", "a~1", "a^", "a:b", "a?", "a*", "a[", "a\\b", "/a", "a/", "a//b",
+        "a.", ".a", "a/.b", "a.lock", "a@{1}", "@",
+    ] {
+        bad(&|s| s.branch = Some(name.into()), "branch");
+        bad(&|s| s.base = Some(name.into()), "base");
+    }
+    bad(
+        &|s| s.branch = Some("b".repeat(SOURCE_REF_MAX + 1)),
+        "branch",
+    );
+    bad(&|s| s.run_id = String::new(), "run_id");
+    bad(&|s| s.run_id = "r".repeat(SOURCE_RUN_ID_MAX + 1), "run_id");
+    bad(&|s| s.run_id = "a b".into(), "run_id");
+    let mut ok = source();
+    ok.branch = Some("feature/login-fix_2".into());
+    ok.repo = "Acme-1/my.repo_x".into();
+    ok.title = "t".repeat(SOURCE_TITLE_MAX);
+    ok.run_id = "r".repeat(SOURCE_RUN_ID_MAX);
+    assert_eq!(ok.validate(), Ok(()));
 }
 
 #[test]
@@ -162,7 +297,7 @@ fn adopt_frames_are_protocol_11() {
 
 #[test]
 fn hub_reset_frames_are_protocol_13() {
-    assert_eq!(PROTOCOL_VERSION, 13);
+    assert_eq!(PROTOCOL_VERSION, 14);
     let m = ClientMessage::Rehome {
         previous: "dev_old".into(),
         device: "dev_new".into(),
@@ -618,7 +753,7 @@ fn ops_on_any_space_are_tagged_and_on_no_cloud_space() {
         .protocol(),
         10
     );
-    assert_eq!(PROTOCOL_VERSION, 13);
+    assert_eq!(PROTOCOL_VERSION, 14);
     assert!(
         !RemoteOp::Stop {
             space: "rs_1".into()
@@ -654,7 +789,7 @@ fn archive_ops_are_on_a_hosted_space_and_need_protocol_9() {
         assert_eq!(serde_json::to_value(&op).unwrap(), json);
         assert_eq!(serde_json::from_value::<RemoteOp>(json).unwrap(), op);
     }
-    assert_eq!(PROTOCOL_VERSION, 13);
+    assert_eq!(PROTOCOL_VERSION, 14);
     assert_eq!(
         RemoteOp::Stop {
             space: "rs_1".into()
@@ -1157,6 +1292,7 @@ mod blobs {
             parent: None,
             depth: 0,
             attachments: list,
+            source: StartSource::default(),
         };
         let distinct = |n: usize| -> Vec<BlobRef> {
             (0..n)
@@ -1218,7 +1354,7 @@ mod blobs {
         assert_eq!(ok.validate_blobs(), Ok(()));
         let v = serde_json::to_value(ReadFileResult { blob: good() }).unwrap();
         assert_eq!(v["blob"]["name"], "notes.md");
-        assert_eq!(PROTOCOL_VERSION, 13);
+        assert_eq!(PROTOCOL_VERSION, 14);
         assert_eq!(codes::BLOB_NOT_FOUND, "fleet.blob_not_found");
         assert_eq!(codes::QUOTA, "fleet.quota");
     }

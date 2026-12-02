@@ -46,6 +46,18 @@ const HISTORY_CHARS: usize = 2_000;
 /// Told about a new space once its row exists, before its goal is sent.
 pub(crate) type OnSpaceCreated = Box<dyn FnOnce(&Space) + Send>;
 
+/// What only Theodore sets on a new space, never the New space dialog:
+/// on its row before its first turn starts.
+#[derive(Debug, Default)]
+pub(crate) struct NewSpaceExtras {
+    /// Another space's agent started it (docs/spaces.md "Sub-spaces").
+    pub parent: Option<theodore_contract::SpaceParent>,
+    /// Automation started it (docs/spaces.md "Started by automation").
+    pub source: Option<theodore_contract::SpaceSource>,
+    /// The host issue its PR closes, when nothing in `start_from` says.
+    pub issue: Option<u64>,
+}
+
 impl Core {
     pub async fn create_space(&self, req: CreateSpaceRequest) -> AppResult<Space> {
         self.create_space_then(req, None).await
@@ -58,17 +70,24 @@ impl Core {
         req: CreateSpaceRequest,
         created: Option<OnSpaceCreated>,
     ) -> AppResult<Space> {
-        self.create_space_with(req, created, None).await
+        self.create_space_with(req, created, NewSpaceExtras::default())
+            .await
     }
 
-    /// `create_space_then`; `parent` when another space's agent started it
-    /// (docs/spaces.md "Sub-spaces"), set before its first turn.
+    /// `create_space_then`, with what only Theodore sets (`extras`: the
+    /// space that started it, automation's source), set before its first
+    /// turn.
     pub(crate) async fn create_space_with(
         &self,
         mut req: CreateSpaceRequest,
         created: Option<OnSpaceCreated>,
-        parent: Option<theodore_contract::SpaceParent>,
+        extras: NewSpaceExtras,
     ) -> AppResult<Space> {
+        let NewSpaceExtras {
+            parent,
+            source,
+            issue,
+        } = extras;
         let project = self
             .project_row(&req.project)
             .await?
@@ -259,13 +278,18 @@ impl Core {
             rounds: Vec::new(),
             continue_note: None,
             fork_sha,
-            issue: start.issue,
+            issue: start.issue.or(issue),
             pinned: false,
             build_mode: None,
             question: None,
             mirror: None,
             worktree_head: None,
             remote: None,
+            pr_url: adopted_pr
+                .as_ref()
+                .and_then(|(_, d)| d.as_ref())
+                .map(|d| d.summary.url.clone()),
+            source,
         };
         self.apply(vec![NewAction {
             model: models::SPACE.into(),
@@ -289,6 +313,7 @@ impl Core {
             }
             Some((pr_ref, None)) => {
                 self.refresh_pr(&pr_ref.id(), &pr_ref).await;
+                self.link_pr_url(&id, &pr_ref.id()).await;
             }
             None => {}
         }

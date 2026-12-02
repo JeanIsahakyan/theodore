@@ -17,6 +17,14 @@ import type {
   AgentStatus,
   AppInfo,
   AskRequest,
+  AutomationDisconnectRequest,
+  AutomationProvider,
+  AutomationRepo,
+  AutomationRepoRequest,
+  AutomationRun,
+  AutomationSchedule,
+  AutomationScheduleRequest,
+  AutomationStatus,
   Attachment,
   BlobResponse,
   Bootstrap,
@@ -540,6 +548,30 @@ export const api = {
    *  computer you trust. */
   fleetSetAuto: (req: FleetAutoRequest) =>
     call<FleetStatus>('fleet_set_auto', { req }),
+  // Automation (docs/automation.md "Desktop"): every failure is said in
+  // place on its page (the cloud's code and a sentence), never toasted.
+  automationStatus: () =>
+    call<AutomationStatus>('automation_status', undefined, true),
+  automationConnect: (provider: AutomationProvider) =>
+    call<string>('automation_connect', { provider }, true),
+  automationDisconnect: (req: AutomationDisconnectRequest) =>
+    call<AutomationStatus>('automation_disconnect', { req }, true),
+  automationRepos: () =>
+    call<AutomationRepo[]>('automation_repos', undefined, true),
+  automationSetRepo: (req: AutomationRepoRequest) =>
+    call<AutomationRepo>('automation_set_repo', { req }, true),
+  automationSchedules: () =>
+    call<AutomationSchedule[]>('automation_schedules', undefined, true),
+  automationSaveSchedule: (req: AutomationScheduleRequest) =>
+    call<AutomationSchedule>('automation_save_schedule', { req }, true),
+  automationDeleteSchedule: (id: string) =>
+    call<null>('automation_delete_schedule', { id }, true),
+  automationRuns: (limit: number) =>
+    call<AutomationRun[]>('automation_runs', { limit }, true),
+  automationStopRun: (id: string) =>
+    call<null>('automation_stop_run', { id }, true),
+  automationSetLocal: (on: boolean) =>
+    call<AutomationStatus>('automation_set_local', { on }, true),
   fleetSpaces: () => call<FleetRemoteSpace[]>('fleet_spaces', undefined, true),
   /** Where you are, for routing questions: never toasted. */
   fleetPresence: (req: FleetPresenceRequest): Promise<null> =>

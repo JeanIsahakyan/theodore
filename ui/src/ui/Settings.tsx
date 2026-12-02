@@ -11,6 +11,7 @@ import {
   Flask,
   Gear,
   Keyboard,
+  ListCheck,
   Lock,
   LogoGithub,
   Person,
@@ -67,6 +68,8 @@ import { DevicesPage } from './fleet/DevicesPage';
 import { buildLabel, buildReport, builtAtIso } from './buildStamp';
 import { DeviceLoginPanel } from './DeviceLoginPanel';
 import { IntegrationsPage } from './linear/IntegrationsPage';
+import { AutomationIntegrations } from './automation/AutomationIntegrations';
+import { AutomationRunsPage } from './automation/AutomationRunsPage';
 import { MyReports } from './MyReports';
 import { PrivacyCard } from './Privacy';
 import { SandboxBadge } from './sandbox/SandboxBadge';
@@ -97,6 +100,7 @@ const PAGES: { id: Page; title: string; icon: ReactNode }[] = [
   { id: 'agents', title: 'Agents', icon: <Cpu /> },
   { id: 'devices', title: 'Devices', icon: <Display /> },
   { id: 'integrations', title: 'Integrations', icon: <PlugConnection /> },
+  { id: 'automation', title: 'Automation runs', icon: <ListCheck /> },
   { id: 'about', title: 'About & updates', icon: <CircleInfo /> },
   { id: 'sandbox', title: 'Sandbox', icon: <Cubes3 /> },
   { id: 'spaces', title: 'Spaces', icon: <Sparkles /> },
@@ -110,7 +114,10 @@ const SUB: Record<Page, string> = {
   agents: 'Agent CLIs on this computer, and which one handles each task.',
   devices:
     'Your computers running Theodore: start, steer and answer spaces across them.',
-  integrations: 'Other tools Theodore can link PRs to.',
+  integrations:
+    'Connect GitHub, Linear and Slack so an agent picks up work, and other tools Theodore links PRs to.',
+  automation:
+    'What automation started from GitHub, Linear, Slack and schedules, newest first.',
   updates: 'Version, release channel and updates.',
   about: 'Version, release channel and updates.',
   sandbox: 'The simulated host this window runs against: faults and timeline.',
@@ -147,14 +154,17 @@ export const SettingsNav = observer(function SettingsNav({
     [],
   );
   const labs = isLabsVisible(store);
-  // Integrations holds only Linear: it goes with the Linear lab.
   const linear = isLinearOn(store);
-  // Devices exist only where a cloud and an account are configured.
+  // Devices and automation exist only where a cloud and an account are
+  // configured (the fleet's status says so).
   const fleet = store.fleet.available;
+  const automation = fleet || store.automation.available;
+  // Integrations: automation's connections, and Linear with its lab.
   const pages = visibleSettingsPages(PAGES, store.ephemeral.sandbox).filter(
     (p) =>
       (p.id !== 'spaces' || labs) &&
-      (p.id !== 'integrations' || linear) &&
+      (p.id !== 'integrations' || linear || automation) &&
+      (p.id !== 'automation' || automation) &&
       (p.id !== 'devices' || fleet),
   );
   return (
@@ -1130,9 +1140,14 @@ export const SettingsPage = observer(function SettingsPage({
         ) : page === 'devices' ? (
           <DevicesPage />
         ) : page === 'integrations' ? (
-          isLinearOn(store) ? (
-            <IntegrationsPage />
-          ) : null
+          <>
+            {(store.fleet.available || store.automation.available) && (
+              <AutomationIntegrations />
+            )}
+            {isLinearOn(store) && <IntegrationsPage />}
+          </>
+        ) : page === 'automation' ? (
+          <AutomationRunsPage />
         ) : page === 'sandbox' ? (
           <SandboxPage />
         ) : page === 'spaces' ? (
