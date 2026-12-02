@@ -74,25 +74,56 @@ function base64(file: File): Promise<string> {
 
 let seq = 0;
 
-export function useAttachments(): Attachments {
-  const [items, setItems] = useState<Pending[]>([]);
+/** Where a box's files wait while it isn't shown (`DraftStore`: per
+ *  space, in memory). */
+export type AttachmentKeeper = {
+  keptFiles: <T>(space: string) => T[];
+  keepFiles: <T>(space: string, items: T[]) => void;
+};
+
+/** The files in a box. With `keep` and `space`, they outlive the box:
+ *  leaving a space and coming back finds them there. */
+export function useAttachments(
+  keep?: AttachmentKeeper,
+  space?: string,
+): Attachments {
+  const kept = keep && space != null ? { keep, space } : null;
+  const [items, setItems] = useState<Pending[]>(() =>
+    kept ? kept.keep.keptFiles<Pending>(kept.space) : [],
+  );
   const live = useRef(items);
+  const mounted = useRef(true);
   useEffect(() => {
     live.current = items;
+    kept?.keep.keepFiles(kept.space, items);
+    // `kept` is fixed for the box's life (its page is keyed by space).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [items]);
-  // Object URLs go when the box does.
-  useEffect(
-    () => () => {
+  // Object URLs go when the box does, unless its files are kept.
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      if (kept) return;
       for (const p of live.current)
         if (p.preview) URL.revokeObjectURL(p.preview);
-    },
-    [],
-  );
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
-  const patch = (key: string, next: Partial<Pending>) =>
-    setItems((list) =>
-      list.map((p) => (p.key === key ? { ...p, ...next } : p)),
-    );
+  const patch = (key: string, next: Partial<Pending>) => {
+    const apply = (list: Pending[]) =>
+      list.map((p) => (p.key === key ? { ...p, ...next } : p));
+    // Saved after the box went: the kept copy learns it.
+    if (!mounted.current && kept) {
+      kept.keep.keepFiles(
+        kept.space,
+        apply(kept.keep.keptFiles<Pending>(kept.space)),
+      );
+      return;
+    }
+    setItems(apply);
+  };
 
   const add = (files: FileList | File[]) => {
     for (const file of Array.from(files)) {

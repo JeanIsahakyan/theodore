@@ -166,7 +166,7 @@ gone_users ◀─ user, refused for 24 h (GONE_USER_MS): any socket, one-shot
   token can't bring rows back. The alarm drops the row after.
 connections (sockets, the MCP device's) ─▶ error + close 4001 fleet.unauthorized (no redial)
 rows ─▶ devices, spaces (+ events, mirrors, subs), asks, confirms, pending,
-        push_tokens, delegations, conns, forgotten where user_id = user
+        push_tokens, delegations, conns, forgotten, drafts where user_id = user
         replies, subs, push_tokens, delegations   keyed by one of its devices
         mcp_devices, mcp_pins, mcp_inbox, mcp_requests, mcp_spaces
         (+ their mcp_lines, mcp_sub_spaces)       where user_id = user
@@ -527,7 +527,7 @@ device ─GET /v1/fleet/ws, Upgrade: websocket, Bearer JWT─▶ Worker
   ─▶ acceptWebSocket(tag u:<user>) ─▶ challenge ─▶ hello ─▶ welcome ...
 ```
 
-Protocols 3 to 7 (`fleet.version`, close 4003, for anything else). The
+Protocols 3 to 14 (`fleet.version`, close 4003, for anything else). The
 hello's protocol is kept per connection:
 
 | | Protocol 3 | Protocol 4 | Protocol 5 | Protocol 6 | Protocol 7 |
@@ -554,7 +554,9 @@ a host's hello cursors name each space's `origin_device`, and the hub
 makes the rows it lacks again (`reannounce`); `rehome{previous, device}`
 from a host moves its rows off an id the hub doesn't know (below 13:
 `fleet.bad_message`); every `error` carries `space` (the space a refused
-`subscribe`, `space_event` or `ask` named, else `null`).
+`subscribe`, `space_event` or `ask` named, else `null`). 14: composer
+drafts, `draft_put` / `drafts_sync` and `drafts` ("Drafts" below); below
+14 the frames are `fleet.bad_message` and `drafts` is never sent.
 
 Kind `mcp` is the cloud's own device ("MCP" below): only its in-process
 connection says it, and says nothing else; a socket's hello or `announce`
@@ -580,7 +582,8 @@ browser: the OS it runs on). A protocol-3 device gets `linux` for any but
   rest is SQLite, so a woken hub rebuilds nothing.
 - **One alarm** for every deadline (hello due, token expiry + 60 s, 10 s
   grace, 2 min pending, 20 s escalation, a delegation's or a confirm's
-  expiry, a deleted user's day), set only when it moves earlier and never
+  expiry, a deleted user's day; old drafts ride on it, at most hourly,
+  never a deadline of their own), set only when it moves earlier and never
   sooner than 2 s from now. Each step of the alarm runs on its own and
   clears its row (deleted or marked) before the work it brings, so one
   failure is logged and skipped, not left due. Were a row still due after
@@ -604,6 +607,7 @@ never verifies as another):
 | ask: `ask` tag ‖ `RemoteAsk` | host | same as an event |
 | delegation: `delegate` tag ‖ `Delegation` | origin | verifies against the sender's pinned key; `device_id` = `origin_device` = sender (below) |
 | confirm: `confirm` tag ‖ `RemoteConfirm` | host | verifies against the sender's pinned key; `device_id` = `host_device` = sender, a computer (below) |
+| draft: `draft` tag ‖ `DraftBody` | writer | verifies against the sender's pinned key; `device_id` = body `device_id` = sender; stores and forwards unchanged, never opens `sealed` (below) |
 
 A failed event, ask or reply check is `error{fleet.bad_signature}`, nothing
 stored or forwarded (a refused reply leaves its request pending).
@@ -842,6 +846,35 @@ Tests (`test/fleet-blobs.test.ts`): the routes against an in-memory R2
 (`FakeR2`) and a `BlobQuota` over node:sqlite behind the DO's own handler;
 the quota path through the real `OrgHub` shell.
 
+### Drafts
+
+Protocol 14 (`docs/fleet.md` "Drafts"): what is typed in a space's
+composer, one sealed record per (user, space) the cloud can't read.
+
+```
+draft_put{envelope}
+  ─▶ 60 burst, then 2/s per connection?   no ─▶ error{fleet.rate_limited}
+  ─▶ envelope JSON ≤ 48 KiB?              no ─▶ error{fleet.too_large}
+  ─▶ body: key [A-Za-z0-9_.:/-]{1,160}, updated_ms > 0, sealed shape
+     (≤ 20 distinct keys, base64 lengths)  no ─▶ error{fleet.invalid}
+     (a ciphertext over 24 KiB + 16: fleet.too_large)
+  ─▶ envelope and body device_id = sender? no ─▶ error{fleet.invalid}
+  ─▶ updated_ms ≤ now + 5 min?            no ─▶ error{fleet.invalid}
+  ─▶ signed (`draft`) by the sender's key? no ─▶ error{fleet.bad_signature}
+  ─▶ newer than the row by (updated_ms, device_id)?
+       yes ─▶ upsert ─▶ drafts{[envelope]} to the user's other sockets on ≥ 14
+       no  ─▶ drafts{[the row]} to the sender only
+drafts_sync{since_ms} ─▶ the user's rows with updated_ms > since_ms, within
+  30 days, newest first, ≤ 500 ─▶ drafts frames of ≤ 4; none: drafts{[]}
+```
+
+| | |
+| --- | --- |
+| Table | `drafts (user_id, space, updated_ms, device_id, envelope)`, key `(user_id, space)`, no other index |
+| Writes | an accepted put is one upsert; a refused or older one writes nothing; a sync reads only |
+| Dropped | 30 days after `updated_ms` and past 500 per user (oldest first): swept by the alarm at most once an hour, never on a put; an `rs_` key when its space turns `stopped` (archived) or its row goes (pruned, evicted, host removed); every row of a deleted account |
+| Never | a `drafts` frame to another user's socket or one below 14; the ciphertext opened (the cloud has no key) |
+
 ### One-shot requests over HTTP
 
 `POST /v1/fleet/request` is a socket `request` without a socket (a
@@ -882,6 +915,7 @@ Storage (DO SQLite):
 | `gone_users` | a deleted account's user id, refused until `until_ms` (24 h) ("Account deletion") |
 | `space_titles` | space ─ user, title, project: what a push calls the space (the host's hello cursor, its `space` mirror, its `started` project); dropped with the space and with a schema reset |
 | `forgotten` | space ─ user, until (180 days): a space dropped on purpose (pruned, evicted at the cap, its start refused, its host removed), so a host's hello doesn't make it again (docs/fleet.md "Hub reset"); dropped with a schema reset |
+| `drafts` | (user, space key) ─ a composer draft as its writer signed it (sealed; the cloud can't read it): `updated_ms`, writer, envelope ("Drafts"); not part of a schema reset |
 | `blob_quota` | (user, UTC day) ─ bytes and chunks uploaded through `/v1/fleet/blobs` ("Blobs"); not part of a schema reset |
 | `meta` | `schema` = 7; on any other value every table but `devices`, `conns`, `push_tokens`, `delegations` and `gone_users` is dropped (older rows carry older signatures); a new table (`confirms`) needs no bump. `mcp_schema` = 2 for the MCP device's own tables ("MCP" below) |
 
@@ -903,6 +937,9 @@ Limits:
 | stored event bytes per space (body length; ring and mirrors together) | 16 MiB, and 500 ring events (mirrors not counted) | the ring's oldest go; if the mirrors alone leave no room: `error{fleet.busy}`, not stored |
 | stored event bytes per user (body length; a `started` body twice: ring and kept copy) | 128 MiB | the oldest events of finished (stopped/failed) spaces go, oldest space first, then their mirrors; none left: `error{fleet.busy}`, the event not stored (the host keeps it in its journal and resumes from `last_seq`) |
 | a `mirror`'s `id` | 256 chars | `fleet.invalid` |
+| a draft record (envelope JSON) | 48 KiB | `error{fleet.too_large}`, not stored |
+| drafts per connection (`draft_put`, `drafts_sync`) | 2/s, burst 60 | `error{fleet.rate_limited}` |
+| drafts per user | 500, 30 days | the oldest dropped by the alarm (hourly) |
 | hello after connect | 10 s | `fleet.bad_message`, close 1008 |
 | pushes per device | 30 / min | dropped (a question isn't marked pushed, so its escalation may try again) |
 | push token | `ExponentPushToken[…]` / `ExpoPushToken[…]`, 200 chars | `fleet.bad_message` |

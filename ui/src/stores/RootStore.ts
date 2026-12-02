@@ -12,9 +12,11 @@ import { reaction } from 'mobx';
 import { loadAccount, loadAppInfo, loadViewer } from '../actions';
 import { windowTitle } from '../ui/sandbox/sandbox';
 import {
+  api,
   setAccountRequiredHandler,
   setCommandFailureHandler,
 } from '../core/api';
+import { DraftStore } from './DraftStore';
 import { EphemeralStore } from './EphemeralStore';
 import { IslandStore, type NotifyInput } from './IslandStore';
 import { FleetStore } from './FleetStore';
@@ -33,6 +35,13 @@ export class RootStore {
   /** Spaces across your devices (docs/fleet.md). */
   readonly fleet = new FleetStore();
   readonly ui = new UiStore();
+  /** What each space's composer holds, kept and synced (docs/fleet.md
+   *  "Drafts"). */
+  readonly drafts = new DraftStore({
+    now: () => Date.now(),
+    deviceId: () => this.fleet.status?.device_id ?? '',
+    put: (req) => api.fleetDraftPut(req),
+  });
   readonly workspaces = new WorkspaceStore(this.models, this.ui);
 
   /** Revision at `<pr>@<head>`; immutable once fetched. */
@@ -71,6 +80,7 @@ export class RootStore {
   private disposeSpaceTurns: (() => void) | undefined;
   private disposeGateOpen: (() => void) | undefined;
   private disposePresence: (() => void) | undefined;
+  private disposeDrafts: (() => void) | undefined;
 
   async start(): Promise<void> {
     setCommandFailureHandler((f) =>
@@ -82,6 +92,10 @@ export class RootStore {
     this.unlistenEphemeral = await getTransport().listen<Ephemeral>(
       'ephemeral',
       (e) => {
+        if (e.type === 'fleet_draft') {
+          this.drafts.receive(e.draft);
+          return;
+        }
         if (this.fleet.handle(e)) return;
         if (e.type === 'report_draft') this.reportDrafted(e.draft);
         else this.ephemeral.handle(e);
@@ -109,6 +123,7 @@ export class RootStore {
     this.disposeSpaceTurns = watchSpaceTurns(this);
     // Where you are, for the fleet: a no-op until it is enabled.
     this.disposePresence = watchPresence(this);
+    this.disposeDrafts = watchDrafts(this);
     // Host calls wait for the account gate: at once without a required
     // sign-in, else on signing in.
     this.disposeGateOpen = reaction(
@@ -177,5 +192,34 @@ export class RootStore {
     this.disposeSpaceTurns?.();
     this.disposeGateOpen?.();
     this.disposePresence?.();
+    this.disposeDrafts?.();
+    this.drafts.dispose();
   }
+}
+
+/** Drafts not on the hub yet go again whenever the fleet connects; an
+ *  archived space's draft goes; old ones are dropped. */
+export function watchDrafts(
+  store: Pick<RootStore, 'drafts' | 'fleet' | 'models'>,
+): () => void {
+  store.drafts.prune();
+  const connected = reaction(
+    () => store.fleet.status?.connected === true,
+    (on) => {
+      if (on) store.drafts.retryUnsynced();
+    },
+    { fireImmediately: true },
+  );
+  const archived = reaction(
+    () =>
+      [...store.drafts.records.keys()].filter(
+        (id) => store.models.spaces.get(id)?.status === 'archived',
+      ),
+    (ids) => ids.forEach((id) => store.drafts.forget(id)),
+    { fireImmediately: true },
+  );
+  return () => {
+    connected();
+    archived();
+  };
 }

@@ -2,7 +2,9 @@
 export { AttachButton } from './attach-button';
 export { AttachmentStrip, SentFiles } from './attachment-strip';
 export { ComposerDock } from './composer-dock';
+export { DraftHint } from './draft-hint';
 export { useAttach, type Attach } from './use-attach';
+export { useDraft, type Draft } from './use-draft';
 export {
   Conversation,
   ConversationEmptyState,

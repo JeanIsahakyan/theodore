@@ -38,6 +38,7 @@ import type {
   FleetConfirm,
   FleetConfirmAnswer,
   FleetPresenceRequest,
+  FleetDraftPut,
   FleetRemoteSpace,
   FleetSettingsRequest,
   FleetStartRequest,
@@ -544,6 +545,10 @@ export const api = {
   /** Where you are, for routing questions: never toasted. */
   fleetPresence: (req: FleetPresenceRequest): Promise<null> =>
     quietCall('fleet_presence', { req }),
+  /** A space's composer draft for your other devices (docs/fleet.md
+   *  "Drafts"); `false`: not sent, tried again once connected. Quiet. */
+  fleetDraftPut: (req: FleetDraftPut): Promise<boolean> =>
+    call<boolean>('fleet_draft_put', { req }, true).catch(() => false),
   globalConfig: () => call<GlobalConfigInfo>('global_config'),
   /** Creates the global config from a template when missing, then opens
    *  it in the default editor. */

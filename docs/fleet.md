@@ -813,7 +813,7 @@ pins down what this doc leaves open:
   first, then their mirrors, else `error{fleet.busy}` and the host keeps
   the event in its journal). Only ring loss is a `space_gap`; seq holes
   from compaction or relayed `turn_step`s are not.
-- Protocols 3 to 13 are accepted. A protocol-3 connection never sees
+- Protocols 3 to 14 are accepted. A protocol-3 connection never sees
   `mobile` / `web` devices in `devices` nor gets `delegations`, one below 5
   never sees the `mcp` device ("MCP over the cloud"); a request to a
   `mobile` / `web` / `mcp` device is `refused{fleet.invalid}`; an op on
@@ -821,7 +821,9 @@ pins down what this doc leaves open:
   host below 11 never hears `device_adopted` ("A device id changes"); a
   device below 12 never gets `my_spaces` ("The list comes from the cloud");
   a hello below 13 makes no rows and `rehome` below 13 is
-  `fleet.bad_message` ("Hub reset").
+  `fleet.bad_message` ("Hub reset"); a device below 14 never gets
+  `drafts`, and its `draft_put` / `drafts_sync` is `fleet.bad_message`
+  ("Drafts").
 - A space's followers are its origin and the origin's live delegates
   (`docs/mobile.md`): they may subscribe, and its questions reach them as
   they reach the origin (escalation too). A delegation is signed by the
@@ -1245,6 +1247,65 @@ events and replies a pinned computer signed, refusals as codes
   in the hub's SQLite until a tool reads them; read, each is verified
   against the pin of the computer that signed it (a reply against the key
   pinned when its request went out).
+
+## Drafts
+
+Protocol 14. What you type in a space's composer is kept per space, on the
+device at once and, through the hub, on your other devices: start a
+message on the Mac, finish it on the phone. The cloud keeps one record per
+(user, space) that it can't read. Rust: `crates/fleet-protocol/src/draft.rs`;
+the TS sides are checked against `fleet-vectors.json` (`drafts`).
+
+```
+type ─▶ local record {text, updated_ms, device_id, synced: false}
+          saved ≤ 300 ms (desktop: localStorage; phone/web: the app's data storage)
+     ─▶ 1 s after the last keystroke: seal for me + every device pinned here
+          ─▶ draft_put{envelope: DraftBody signed by me (Domain::Draft)} ─▶ hub
+hub: newer than its row (updated_ms, device_id)? ─▶ upsert the one row
+                                                  ─▶ drafts{[envelope]} to my other devices (≥ 14)
+     older or equal ─▶ drafts{[its row]} back to me (I take it if I can read it)
+other device: verify (writer's pin; my own key for mine) ─▶ open with my seed
+     ─▶ newer than mine? composer not focused ─▶ the text is replaced
+                         focused             ─▶ "Newer draft from iPhone · Use"
+send, or Stop and clear ─▶ local record cleared ─▶ draft_put{sealed: null} at once
+welcome ─▶ drafts_sync{since_ms: newest I took from the cloud}
+        ─▶ drafts{…} (≤ 4 records a frame) ─▶ merged as above
+        ─▶ my unsynced records are put (the hub's order keeps a newer one)
+```
+
+| | |
+| --- | --- |
+| Key | the space's `rs_` id when it has one (hosted for the fleet, followed, mirrored); else `<host device id>/<local space id>`; `[A-Za-z0-9_.:/-]`, ≤ 160. The New space composer (Home) is kept on the device only, never synced |
+| Order | last writer wins by `(updated_ms, device_id)`; a local edit stamps `max(now, the newest stamp seen for the key + 1)`, so an edit made after seeing a draft wins over it whatever the clocks say |
+| Content | `DraftContent{text}`, text ≤ 16 KB (a longer draft stays on its device); attachments stay on the device that picked them (kept per space there, in memory) |
+| Recipients | the writer and every device it pins (≤ 20); a draft reaches only the devices its writer trusts: Mac ↔ phone and Mac ↔ web always (they pin each other), phone ↔ web only if they do |
+| Clearing | `sealed: null`: kept as a row so an older copy can't come back |
+| Dropped | after 30 days without a write (devices and hub), when its space is archived (the archiving device clears it; the hub drops an `rs_` key whose space stops or goes), and past 500 per user (oldest first) |
+
+### Crypto (`theodore-draft-v1`)
+
+```
+writer     K, nonce (24), eph_sk random per record
+content    XChaCha20-Poly1305(K, nonce, aad = space ‖ 0 ‖ device_id ‖ 0 ‖ u64be(updated_ms), JSON{text})
+recipient  x25519 keys from the ed25519 pins, as for blobs
+           kek = HKDF-SHA256(X25519(eph_sk, x25519_pk), salt = eph_pk ‖ x25519_pk, info = "theodore-draft-v1")
+           wrapped = XChaCha20-Poly1305(kek, nonce = 0²⁴, aad = "theodore-draft-key", K)
+record     DraftBody{space, device_id, updated_ms, sealed: {eph_pk, nonce, ciphertext, keys: [{device_id, wrapped}]} | null}
+           signed by the writer, Domain::Draft ("theodore-fleet-draft-v3\0"), ≤ 48 KiB as JSON
+```
+
+| Guard | Holds |
+| --- | --- |
+| The cloud stores ciphertext and wrapped keys only: no key to open them | the cloud can't read a draft |
+| Every record is signed by its writer; the hub checks it against the key the device registered with, and a reader against its own pin (its own key for its own records) | the cloud can't forge or alter one, nor move one to another space (the AAD binds space, writer and time) |
+| A record whose writer isn't pinned here, or that names no key for this device, is dropped | an untrusted device never writes into a composer |
+| Rows are per user: a put writes only the connection's user's row, a sync reads only its rows, a `drafts` frame goes only to that user's devices | no user sees another's drafts, even as ciphertext |
+| `updated_ms` more than 5 min ahead of the hub's clock, an envelope over 48 KiB, a malformed body, a signature that doesn't verify: `error{fleet.invalid \| fleet.too_large \| fleet.bad_signature}`, nothing stored; past 60 puts, 2 a second per connection: `fleet.rate_limited` | a bad clock or a big paste can't pin a row |
+
+Writes stay low: one row per (user, space), a put at most once a second per
+space from each device (debounced), none while nothing changed; a clear is
+one put. Older peers: a device below 14 never sends `draft_put` and the hub
+never sends it `drafts`; its composer keeps its own draft only.
 
 ## Not yet
 

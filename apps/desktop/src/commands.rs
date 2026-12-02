@@ -1405,6 +1405,16 @@ pub async fn fleet_presence(
 
 #[tauri::command]
 #[specta::specta]
+pub async fn fleet_draft_put(
+    op: crate::op::Op,
+    req: theodore_contract::FleetDraftPut,
+    core: State<'_, Arc<dyn CoreApi>>,
+) -> Result<bool, CommandError> {
+    op.run(async move { core.fleet_draft_put(req).await }).await
+}
+
+#[tauri::command]
+#[specta::specta]
 pub async fn fleet_confirms(
     op: crate::op::Op,
     core: State<'_, Arc<dyn CoreApi>>,

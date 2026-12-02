@@ -77,6 +77,7 @@ import {
   AttachButton,
   AttachmentStrip,
   ComposerDock,
+  DraftHint,
   Conversation,
   ConversationScrollButton,
   LongPressMenu,
@@ -85,6 +86,7 @@ import {
   SentFiles,
   Shimmer,
   useAttach,
+  useDraft,
   type ConversationHandle,
 } from '../../../src/components/chat';
 import { FileLinkProvider } from '../../../src/components/chat/file-link';
@@ -95,6 +97,7 @@ import { MainHeader } from '../../../src/components/main-header';
 import { SpaceHeader } from '../../../src/components/space-header';
 import type { ChatMessage, TurnStep } from '../../../src/fleet/contract';
 import { mayHaveReached } from '../../../src/fleet/errors';
+import { spaceDraftKey } from '../../../src/fleet/drafts';
 import { mirrored } from '../../../src/fleet/mirror';
 import type {
   AgentPicks,
@@ -454,7 +457,10 @@ function LiveSpaceScreen({ id }: { id: string }) {
   // Your messages the host hasn't shown yet (src/state/pending.ts).
   const pending = usePending(selectSends(id));
   const [loaded, setLoaded] = useState<SpaceLine[]>(EMPTY_LINES);
-  const [text, setText] = useState('');
+  // Its draft, kept per space and synced (docs/mobile.md "Drafts").
+  const draft = useDraft(spaceDraftKey(id));
+  const text = draft.text;
+  const setText = draft.setText;
   const [reviseAsked, setRevising] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -645,7 +651,7 @@ function LiveSpaceScreen({ id }: { id: string }) {
     const t = text.trim();
     if (!t || !canSubmit) return;
     const { refs, files } = attach.take();
-    setText('');
+    draft.clear();
     setRevising(false);
     setContinuing(false);
     setError(null);
@@ -901,6 +907,13 @@ function LiveSpaceScreen({ id }: { id: string }) {
           <PromptInput
             value={text}
             onChangeText={setText}
+            onFocus={draft.onFocus}
+            onBlur={draft.onBlur}
+            hint={
+              draft.hint ? (
+                <DraftHint from={draft.hint.from} onUse={draft.use} />
+              ) : null
+            }
             onSubmit={send}
             placeholder={placeholderFor(space, revising, hosted)}
             disabled={!running && !sendable}
