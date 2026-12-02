@@ -308,11 +308,16 @@ function cursor(v: unknown): SpaceCursor {
   const o = obj(v, 'space cursor');
   // An origin that isn't a device id is no origin: the row isn't made.
   const origin = o.origin_device;
+  // Display words for pushes: any string, cut; anything else none.
+  const words = (v: unknown) =>
+    typeof v === 'string' && v.trim() !== '' ? v.trim().slice(0, 200) : null;
   return {
     space: str(o, 'space'),
     seq: uint(o, 'seq'),
     origin_device:
       typeof origin === 'string' && DEVICE_ID.test(origin) ? origin : null,
+    title: words(o.title),
+    project: words(o.project),
   };
 }
 

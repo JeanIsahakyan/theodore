@@ -880,6 +880,7 @@ Storage (DO SQLite):
 | `push_tokens` | device ─ its Expo token, this minute's push count |
 | `delegations` | (origin, delegate) ─ the latest signed delegation, issued/expiry, revoked (tombstone) |
 | `gone_users` | a deleted account's user id, refused until `until_ms` (24 h) ("Account deletion") |
+| `space_titles` | space ─ user, title, project: what a push calls the space (the host's hello cursor, its `space` mirror, its `started` project); dropped with the space and with a schema reset |
 | `forgotten` | space ─ user, until (180 days): a space dropped on purpose (pruned, evicted at the cap, its start refused, its host removed), so a host's hello doesn't make it again (docs/fleet.md "Hub reset"); dropped with a schema reset |
 | `blob_quota` | (user, UTC day) ─ bytes and chunks uploaded through `/v1/fleet/blobs` ("Blobs"); not part of a schema reset |
 | `meta` | `schema` = 7; on any other value every table but `devices`, `conns`, `push_tokens`, `delegations` and `gone_users` is dropped (older rows carry older signatures); a new table (`confirms`) needs no bump. `mcp_schema` = 2 for the MCP device's own tables ("MCP" below) |

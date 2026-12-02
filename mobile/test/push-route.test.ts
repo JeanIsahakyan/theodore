@@ -2,7 +2,12 @@ import { describe, expect, it } from 'vitest';
 import type { AccountView, AuthClient, Session } from '../src/auth/types';
 import { savedScope } from '../src/fleet/saved';
 import type { FleetSnapshot } from '../src/fleet/types';
-import { accountScopes, pushTarget, type ScopeSpaces } from '../src/push/route';
+import {
+  accountScopes,
+  notificationTitle,
+  pushTarget,
+  type ScopeSpaces,
+} from '../src/push/route';
 import { registerPushIn, type SweepFleet } from '../src/push/sweep';
 
 const account = (
@@ -197,5 +202,24 @@ describe('registering the push token in an account’s orgs', () => {
       'register org_1 t',
     ]);
     expect(fleets.log).toContain('dispose org_3');
+  });
+});
+
+describe('a notification the app shows itself', () => {
+  const known = [
+    { space: 'rs_1', hostName: 'Mac', name: 'Fix login' },
+    { space: 'rs_2', hostName: 'Mac', name: '' },
+  ];
+  it('prefers the title this phone knows, never shows an id', () => {
+    expect(notificationTitle('Mac · rs_1', 'rs_1', known)).toBe(
+      'Mac · Fix login',
+    );
+    expect(notificationTitle('Mac · Port it', 'rs_2', known)).toBe(
+      'Mac · Port it',
+    );
+    expect(notificationTitle('Mac · rs_2', 'rs_2', known)).toBe(
+      'Theodore Code',
+    );
+    expect(notificationTitle(undefined, 'rs_9', known)).toBe('Theodore Code');
   });
 });

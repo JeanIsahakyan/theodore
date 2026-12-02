@@ -26,6 +26,8 @@
  * push_tokens  device_id ─ its Expo push token, this minute's push count
  * delegations  (origin, delegate) ─ the origin's latest signed delegation;
  *          a revocation stays as a tombstone for the 5 min freshness window
+ * space_titles  space ─ user, the title and project name a push shows
+ *          (the host's hello cursor, `started`, the `space` mirror)
  * forgotten  space ─ a space dropped on purpose (pruned, evicted, its start
  *          refused, its host removed), until `until_ms`
  *          (FORGOTTEN_SPACE_MS): a host's hello doesn't make it again
@@ -60,6 +62,7 @@ const RESET = [
   'confirms',
   'subs',
   'forgotten',
+  'space_titles',
 ];
 
 const SCHEMA = [
@@ -182,6 +185,11 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS gone_users (
     user_id TEXT PRIMARY KEY,
     until_ms INTEGER NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS space_titles (
+    space TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    title TEXT,
+    project TEXT)`,
   `CREATE TABLE IF NOT EXISTS forgotten (
     space TEXT PRIMARY KEY,
     user_id TEXT NOT NULL,
@@ -203,6 +211,7 @@ export const DATA_TABLES = [
   'push_tokens',
   'delegations',
   'forgotten',
+  'space_titles',
 ];
 
 export interface DeviceRow {
@@ -567,6 +576,7 @@ export class Store {
       this.run('DELETE FROM events WHERE space = ?', sp);
       this.run('DELETE FROM mirrors WHERE space = ?', sp);
       this.run('DELETE FROM subs WHERE space = ?', sp);
+      this.run('DELETE FROM space_titles WHERE space = ?', sp);
       this.run('DELETE FROM spaces WHERE space = ?', sp);
     }
   }

@@ -660,6 +660,14 @@ impl Core {
                 // A cloud that lost its storage makes the row again from
                 // it; never an archived one's.
                 origin_device: (!h.data.track.archived()).then(|| h.row.origin_device.clone()),
+                // What a push calls it.
+                title: Some(&h.data.title)
+                    .filter(|t| !t.trim().is_empty())
+                    .or(Some(&h.data.name).filter(|n| !n.trim().is_empty()))
+                    .map(|t| t.chars().take(200).collect()),
+                project: Some(&h.data.project_name)
+                    .filter(|p| !p.trim().is_empty())
+                    .map(|p| p.chars().take(200).collect()),
             })
             .collect();
         out.sort_by(|a, b| a.space.cmp(&b.space));

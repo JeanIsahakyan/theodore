@@ -826,6 +826,13 @@ export class Hub {
     // replay.
     if (msg.protocol >= V13 && hosts(msg.info.kind)) {
       this.reannounce(s.user, deviceId, msg.spaces);
+      // What its pushes call each space it hosts, as the host shows it.
+      for (const c of msg.spaces) {
+        if (!c.title && !c.project) continue;
+        const sp = this.store.space(c.space);
+        if (sp?.host_device !== deviceId || sp.user_id !== s.user) continue;
+        this.setTitle(sp, c.title ?? null, c.project ?? null);
+      }
     }
     const resume: Record<string, number> = {};
     for (const sp of this.store.rows<{ space: string; last_seq: number }>(
@@ -1497,6 +1504,15 @@ export class Hub {
       sp.space,
     );
     this.fanOut(sp.user_id, sp.space, gap, forward, !!mirror);
+    if (started) {
+      this.setTitle(
+        sp,
+        null,
+        typeof ev.project_name === 'string' ? ev.project_name : null,
+      );
+    } else if (mirror?.model === 'space' && mirror.id === sp.space) {
+      this.setTitle(sp, mirrorTitle(mirror.data), null);
+    }
     // A turn that ended (not a status repeated): one push to its followers.
     if (
       ev.kind === 'status' &&
@@ -2584,17 +2600,41 @@ export class Hub {
 
   /**
    * "<host> · <space>" from what the cloud holds: the host's name from its
-   * own hello, the space's from its host-signed `started` event (else its id).
+   * own hello; the space's title (the host's cursor, its `space` mirror),
+   * else its `started` name, else its project, else "Theodore". Never its
+   * id: a space the cloud made again after a reset may know no name yet.
    */
   private pushTitle(sp: SpaceRow): { title: string; space: string } {
     const host = this.store.device(sp.host_device);
     const hostName = host ? infoOf(host).name : 'Theodore';
-    // A malformed started body: the id stands in.
-    const space = this.startedOf(sp)?.name ?? sp.space;
+    const kept = this.store.one<{
+      title: string | null;
+      project: string | null;
+    }>('SELECT title, project FROM space_titles WHERE space = ?', sp.space);
+    const space =
+      kept?.title || this.startedOf(sp)?.name || kept?.project || 'Theodore';
     return {
-      title: clip(`${hostName} · ${space}`, 120),
+      title: clip(space === hostName ? space : `${hostName} · ${space}`, 120),
       space: clip(space, 100),
     };
+  }
+
+  /** Keeps what a push calls `sp`; a null leaves that part as it was. */
+  private setTitle(sp: SpaceRow, title: string | null, project: string | null) {
+    const t = title?.trim() ? clip(title.trim(), 200) : null;
+    const p = project?.trim() ? clip(project.trim(), 200) : null;
+    if (!t && !p) return;
+    this.store.run(
+      `INSERT INTO space_titles (space, user_id, title, project)
+       VALUES (?, ?, ?, ?)
+       ON CONFLICT (space) DO UPDATE SET
+         title = COALESCE(excluded.title, title),
+         project = COALESCE(excluded.project, project)`,
+      sp.space,
+      sp.user_id,
+      t,
+      p,
+    );
   }
 
   /**
@@ -2992,4 +3032,22 @@ function shownOn(a: AskRow): string[] {
 
 function confirmShown(c: ConfirmRow): string[] {
   return JSON.parse(c.shown_on) as string[];
+}
+
+/**
+ * A mirrored `space` row's title as the apps show it (`mirrorTitle` in the
+ * phone app): its proposed title, else its goal's first line, else its
+ * name. Unsigned words from a host-signed row; display only.
+ */
+function mirrorTitle(data: unknown): string | null {
+  if (typeof data !== 'object' || data === null) return null;
+  const d = data as Record<string, unknown>;
+  const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+  const line =
+    str(d.goal)
+      .split('\n')
+      .map((l) => l.trim())
+      .find((l) => l.length > 0) ?? '';
+  const t = (str(d.title) || line || str(d.name)).replace(/[.。!]+$/u, '');
+  return t === '' ? null : t;
 }
