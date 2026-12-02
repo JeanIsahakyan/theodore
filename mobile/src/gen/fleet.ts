@@ -660,6 +660,12 @@ export type SpaceCursor = {
 	 *  host and its user only.
 	 */
 	origin_device?: string | null,
+	/**
+	 *  The space's title and project name as the host shows them, for the
+	 *  cloud's pushes (docs/fleet.md "Hub reset"); unsigned, display only.
+	 */
+	title?: string | null,
+	project?: string | null,
 };
 
 /**  One event of a hosted space, as its host signs it ([`Domain::Event`]). */

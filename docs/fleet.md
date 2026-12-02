@@ -829,7 +829,10 @@ pins down what this doc leaves open:
   `delegations{list}`.
 - Phones get Expo pushes for a follower's question (when not looking at
   it) and for a followed space turning idle, failed or stopped; 30 a
-  minute per device. `POST /v1/fleet/request` routes a one-shot request
+  minute per device. Titled "<host> · <space>": the space's title as the
+  cloud keeps it (`space_titles`: the host's hello cursor, then its
+  `space` mirror's title, else the goal's first line), else its `started`
+  name, else its project, else "Theodore": never an id ("Hub reset"). `POST /v1/fleet/request` routes a one-shot request
   like a socket `request`; the reply comes later over the socket.
 - Cloud-only codes: `fleet.bad_message` (malformed or out-of-order frame),
   `fleet.too_many_devices` (20 per user), `fleet.too_many_connections` (10
@@ -949,6 +952,9 @@ host devices{list}, or a trust given here:
            ─▶ "Move these N spaces to <name>?" (desktop dialog)
               Move ─▶ the same, the pins stay   Not now ─▶ asked again
                                                  after a restart only
+host hello cursors also carry the space's title and project (unsigned,
+  display only): the cloud keeps them for its pushes, for rows this very
+  host hosts, then keeps the title current from the `space` mirror
 host welcome{resume}: a space archived here that the cloud still lists
   (0.1.45 announced archived ones too) ─▶ no replay, a fresh signed
   `status: stopped` (the next seq) once ─▶ the cloud's row is `stopped`

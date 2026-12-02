@@ -345,6 +345,12 @@ pub struct SpaceCursor {
     /// host and its user only.
     #[serde(default)]
     pub origin_device: Option<DeviceId>,
+    /// The space's title and project name as the host shows them, for the
+    /// cloud's pushes (docs/fleet.md "Hub reset"); unsigned, display only.
+    #[serde(default)]
+    pub title: Option<String>,
+    #[serde(default)]
+    pub project: Option<String>,
 }
 
 /// One space the cloud lists to a device in `my_spaces` (protocol 12,

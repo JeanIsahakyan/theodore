@@ -167,7 +167,13 @@ export class Device {
     o: {
       deviceId?: string | null;
       expMs?: number;
-      spaces?: { space: string; seq: number; origin_device?: string | null }[];
+      spaces?: {
+        space: string;
+        seq: number;
+        origin_device?: string | null;
+        title?: string | null;
+        project?: string | null;
+      }[];
     } = {},
   ): Promise<Msg<'welcome'>> {
     const { nonce } = await this.open({ expMs: o.expMs });
@@ -180,6 +186,8 @@ export class Device {
       info: info(this.name, this.infoOver),
       spaces: (o.spaces ?? []).map((c) => ({
         origin_device: null,
+        title: null,
+        project: null,
         ...c,
       })),
     });

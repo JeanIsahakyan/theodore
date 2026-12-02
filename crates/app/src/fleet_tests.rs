@@ -4689,6 +4689,26 @@ async fn after_a_hub_reset_archived_spaces_arent_announced_and_are_told_gone() {
     );
 }
 
+/// The hello names each hosted space's title and project, for the cloud's
+/// pushes after a reset; never its id.
+#[tokio::test]
+async fn the_hello_names_each_hosted_spaces_title_and_project() {
+    let f = fixtures();
+    let (core, _recv, _phone) = hub_reset(&f).await;
+    let local = local_of(&f, "rs_1");
+    let label = {
+        let s = space(&f, &local);
+        s.title
+            .clone()
+            .filter(|t| !t.trim().is_empty())
+            .unwrap_or(s.name.clone())
+    };
+    let c = core.fleet_cursors().remove(0);
+    assert_eq!(c.title.as_deref(), Some(label.as_str()));
+    assert!(!label.is_empty() && !label.starts_with("rs_"));
+    assert!(c.project.as_deref().is_some_and(|p| !p.is_empty()));
+}
+
 /// Another key: nothing moves on its own. Once the user trusts the one
 /// phone there is, "Move these N spaces to <phone>?" waits for their yes.
 #[tokio::test]
