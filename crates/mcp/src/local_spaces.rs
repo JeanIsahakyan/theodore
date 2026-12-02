@@ -250,7 +250,9 @@ impl ReviewToolsServer {
         space_result(self.spaces.local_wait(&space, &p.spaces, timeout).await)
     }
 
-    #[tool(description = "Stop the turn running in a sub-space this space started.")]
+    #[tool(
+        description = "Stop the turn running in a sub-space this space started (or one of theirs): the agent is interrupted, then its process and the shells it started are killed if it doesn't stop."
+    )]
     async fn space_stop(
         &self,
         Extension(parts): Extension<http::request::Parts>,
@@ -300,7 +302,7 @@ impl ReviewToolsServer {
     }
 
     #[tool(
-        description = "Archive a sub-space this space started (or one of theirs), as the user's Archive does: its uncommitted edits are checkpointed, its worktree removed, its branch and PR left as they are, and it frees one of this space's live sub-space slots. Refused while it runs (space_stop it first) and, unless `force` is true, while it has changes neither merged into this space (space_merge) nor shipped; the refusal says what would be set aside. Call it only when the user asks to archive or clean up sub-spaces; never archive without being asked. space_unarchive brings one back."
+        description = "Archive a sub-space this space started (or one of theirs), as the user's Archive does: its uncommitted edits are checkpointed, its worktree removed, its branch and PR left as they are, and it frees one of this space's live sub-space slots. Refused while it runs (space_stop it first; with `force` true, one already stopped is archived once its turn ended) and, unless `force` is true, while it has changes neither merged into this space (space_merge) nor shipped; the refusal says what would be set aside. Call it only when the user asks to archive or clean up sub-spaces; never archive without being asked. space_unarchive brings one back."
     )]
     async fn space_archive(
         &self,

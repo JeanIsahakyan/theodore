@@ -237,6 +237,11 @@ fn tail(s: &str, max: usize) -> &str {
     }
 }
 
+/// How long a forced `space_archive` waits for a stopped turn to end:
+/// the stop's own escalation (interrupt 10 s, then SIGTERM, SIGKILL after
+/// 5 s, the events given 15 s) and the turn's checkpoint.
+const ARCHIVE_STOP_WAIT: std::time::Duration = std::time::Duration::from_secs(45);
+
 /// What a space is doing, as an agent reads it.
 pub(crate) fn status_word(s: &Space) -> &'static str {
     if s.status == SpaceStatus::Archived {
@@ -1229,7 +1234,8 @@ impl Core {
         Ok(item(&row, Some(&me)))
     }
 
-    /// `space_stop`: stops the child's turn.
+    /// `space_stop`: stops the turn of a sub-space under `caller` (any
+    /// depth, as `space_archive`).
     pub async fn sub_space_stop(
         &self,
         caller: &str,
@@ -1237,7 +1243,7 @@ impl Core {
         target: &str,
     ) -> Result<LocalSpaceItem, SpaceToolError> {
         let me = self.sub_space_steer(caller, turn).await?;
-        let child = self.own_child(caller, target).await?;
+        let child = self.own_descendant(caller, target).await?;
         self.space_stop(&child.id).await.map_err(failed)?;
         let row = self.space_row(&child.id).await.map_err(failed)?;
         Ok(item(&row, Some(&me)))
@@ -1510,7 +1516,10 @@ impl Core {
     /// the UI's Archive does (`archive_space`: uncommitted edits
     /// checkpointed, the worktree removed, the branch and the PR kept, the
     /// row archived; a live-children slot freed). Refused while it runs,
-    /// and with work neither merged here nor shipped unless `force`.
+    /// and with work neither merged here nor shipped unless `force`. With
+    /// `force`, a turn already stopped is waited for (at most
+    /// `ARCHIVE_STOP_WAIT`) and the space archived once it ended; one nobody
+    /// stopped is still refused.
     pub async fn sub_space_archive(
         &self,
         caller: &str,
@@ -1519,18 +1528,58 @@ impl Core {
         force: bool,
     ) -> Result<LocalSpaceItem, SpaceToolError> {
         let me = self.sub_space_steer(caller, turn).await?;
-        let child = self.own_descendant(caller, target).await?;
+        let mut child = self.own_descendant(caller, target).await?;
         if child.status == SpaceStatus::Archived {
             return Ok(item(&child, Some(&me)));
         }
-        let setting_up = child
-            .setup
-            .as_ref()
-            .is_some_and(|s| matches!(s.status, SetupStatus::Running | SetupStatus::Waiting));
-        if child.status == SpaceStatus::Running || child.run.is_some() || setting_up {
+        let setting_up = |c: &Space| {
+            c.setup
+                .as_ref()
+                .is_some_and(|s| matches!(s.status, SetupStatus::Running | SetupStatus::Waiting))
+        };
+        let busy = |c: &Space| c.status == SpaceStatus::Running || c.run.is_some();
+        // Stopped already (Stop takes the turn's handle): its agent is being
+        // ended, or is gone and the turn only checkpoints. A live agent
+        // nobody stopped stays the caller's to stop first.
+        let stopped = match &child.run {
+            Some(run) => !self.0.runs.read().await.contains_key(run),
+            None => false,
+        };
+        if force && stopped && busy(&child) && !setting_up(&child) {
+            // Stop escalates on its own (interrupt, SIGTERM, SIGKILL to the
+            // agent and the tool shells under it); the turn then checkpoints
+            // and settles.
+            let deadline = tokio::time::Instant::now() + ARCHIVE_STOP_WAIT;
+            loop {
+                child = self.space_row(&child.id).await.map_err(failed)?;
+                if !busy(&child) || tokio::time::Instant::now() >= deadline {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+            }
+            if busy(&child) {
+                tracing::warn!(
+                    error.code = "sub_spaces.stop_timed_out",
+                    space = %child.id,
+                    "a forced archive waited for a stopped sub-space and it kept running"
+                );
+                return Err(refuse(
+                    "running",
+                    format!(
+                        "{target} was stopped and is still running after {}s; try again, or \
+                         restart Theodore to end it",
+                        ARCHIVE_STOP_WAIT.as_secs()
+                    ),
+                ));
+            }
+        }
+        if busy(&child) || setting_up(&child) {
             return Err(refuse(
                 "running",
-                format!("{target} is still running; space_stop it first, then archive it"),
+                format!(
+                    "{target} is still running; space_stop it first, then archive it (force: true \
+                     waits for a stopped one to end)"
+                ),
             ));
         }
         if !force && let Some(lost) = self.unmerged_work(&child).await {
