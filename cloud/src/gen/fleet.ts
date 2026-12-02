@@ -714,6 +714,7 @@ export const FLEET_CODES = {
 	TOO_MANY_CONNECTIONS: "fleet.too_many_connections",
 	UPGRADE_REQUIRED: "fleet.upgrade_required",
 	UNAVAILABLE: "fleet.unavailable",
+	LIMIT_REACHED: "plan.limit_reached",
 	BAD_URL: "fleet.bad_url",
 	TLS: "fleet.tls",
 } as const;

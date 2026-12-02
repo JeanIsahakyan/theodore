@@ -176,6 +176,7 @@ Read the doc before changing its area; keep it true when the change lands.
 | Code intelligence: symbols, LSP, grammars (design) | `docs/code-intel.md` | `crates/code-intel` (planned) |
 | Cloud (account server, later fleet) | `docs/cloud.md` | `cloud/` |
 | Website (theodore.cloud: pages, build, Pages deploy, domains) | `docs/website.md` | `site/` |
+| Plans, billing, quotas (catalog, enforcement, Stripe, iOS rules) | `docs/plans.md` | `cloud/src/plans/`, `cloud/src/billing/` |
 
 Code layout:
 

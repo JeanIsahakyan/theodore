@@ -22,6 +22,8 @@ import { WorkspaceStore } from './WorkspaceStore';
 import { ALL } from '../core/workspaces';
 import { watchSpaceTurns } from '../ui/space/mode';
 import { watchPresence } from '../ui/fleet/presence';
+import { planLimitFrom } from '../core/planLimit';
+import { openExternal } from '../core/openExternal';
 
 export class RootStore {
   readonly sync = new SyncClient();
@@ -53,9 +55,18 @@ export class RootStore {
   private disposePresence: (() => void) | undefined;
 
   async start(): Promise<void> {
-    setCommandFailureHandler((f) =>
-      this.ephemeral.handle({ type: 'toast', level: 'error', text: f.message }),
-    );
+    setCommandFailureHandler((f) => {
+      // Over a plan limit: say it with the way out, not as a raw error.
+      const limit = planLimitFrom(f.code, f.message);
+      if (limit) {
+        this.ephemeral.toast(limit.text, 'error', {
+          label: 'Upgrade',
+          onAction: () => openExternal(limit.url),
+        });
+        return;
+      }
+      this.ephemeral.handle({ type: 'toast', level: 'error', text: f.message });
+    });
     // A command turned away for want of a sign-in: the session ended and
     // its event got lost, so ask again; the gate then shows.
     setAccountRequiredHandler(() => void loadAccount(this));

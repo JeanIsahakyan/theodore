@@ -6,13 +6,18 @@
  * ```text
  * sender    ─PUT /v1/fleet/blobs/<blob>/<i>, x-theodore-chunks: N, Bearer JWT─▶ Worker
  *   ─▶ verify (401) ─▶ RL_USER ─▶ N in 1..=64, i < N, Content-Length ≤ 4 MiB + 64 (411 / 413)
- *   ─▶ blobs/_owner/<blob>: none ─▶ written {org, chunks}; another org's or another N ─▶ 400
- *   ─▶ OrgHub(org) POST /v1/fleet/blob-quota {bytes} ─▶ per user per UTC day ≤ 1 GiB, 2000 chunks (429)
- *   ─▶ R2 put blobs/<org>/<blob>/<i> ◀─ request.body streamed, metadata {uploader, org, chunks, uploaded_at}
+ *   ─▶ blobs/_owner/<blob>: another org's or another N ─▶ 400
+ *   ─▶ OrgHub(org) POST /v1/fleet/blob-quota {bytes, blob, index, chunks}
+ *        ─▶ the plan's file size (402 plan.limit_reached, see `fileOver`)
+ *        ─▶ per user per UTC day ≤ 1 GiB, 2000 chunks (429) ─▶ 200 {retention_days}
+ *   ─▶ owner mark none ─▶ written {org, chunks, prefix}: the retention prefix,
+ *        chosen once, at the blob's first chunk (`retentionPrefix`)
+ *   ─▶ R2 put <prefix><org>/<blob>/<i> ◀─ request.body streamed, metadata {uploader, org, chunks, uploaded_at}
  *   ─▶ 204                                            (a retry of the same i overwrites)
- * recipient ─GET  …/<blob>/<i>─▶ the same org's object streamed, 200 octet-stream │ 404
- *           ─DELETE …/<blob>─▶ every chunk under blobs/<org>/<blob>/ and the owner mark ─▶ 204
- * R2 lifecycle (blobs/, 24 h) ─▶ whatever a recipient never fetched
+ * recipient ─GET  …/<blob>/<i>─▶ the same org's object (blobs/, else blobs-30d/), 200 │ 404
+ *           ─DELETE …/<blob>─▶ every chunk of it under either prefix and the owner mark ─▶ 204
+ * R2 lifecycle: blobs/ 24 h (Free, and every blob before plans);
+ *               blobs-30d/ 30 days (paid plans, PLANS_ENFORCE on)
  * ```
  *
  * Errors are `{ code, error: { code, message } }`: the code at the top as
@@ -22,6 +27,14 @@ import type { Caller } from '../auth';
 import { CloudError, ERROR_HEADER } from '../errors';
 import { noopLogger, type Logger } from '../telemetry/log';
 import type { FleetCaller } from './hub';
+import { LIMIT_REACHED, PRICING_URL } from '../plans/contract';
+import {
+  limitMessage,
+  planName,
+  sizeText,
+  type OrgPlan,
+  type PlanGate,
+} from './plan-gate';
 import {
   BLOB_CHUNK_BYTES,
   BLOB_DAY_BYTES,
@@ -39,8 +52,38 @@ export const BLOBS_PATH = '/v1/fleet/blobs/';
 export const QUOTA_PATH = '/v1/fleet/blob-quota';
 /** How many chunks the blob has, on every PUT. */
 export const CHUNKS_HEADER = 'x-theodore-chunks';
-/** The R2 key prefix the lifecycle rule applies to. */
+/**
+ * The R2 key prefix of the 24 h lifecycle rule: Free's blobs, every blob
+ * written before plans, and the owner marks.
+ */
 export const BLOBS_PREFIX = 'blobs/';
+/**
+ * The R2 key prefix of the 30-day lifecycle rule (paid plans). The rule is
+ * a one-time owner step (docs/cloud.md "Blobs"): nothing is written here
+ * while PLANS_ENFORCE is off.
+ */
+export const BLOBS_30D_PREFIX = 'blobs-30d/';
+/** Every prefix a chunk may live under, the 24 h one first. */
+const CHUNK_PREFIXES = [BLOBS_PREFIX, BLOBS_30D_PREFIX] as const;
+type ChunkPrefix = (typeof CHUNK_PREFIXES)[number];
+
+/**
+ * The prefix a new blob is written under for a plan's `fileRetentionDays`:
+ * the longest lifecycle rule that doesn't outlive it (1 day below 30).
+ */
+export function retentionPrefix(days: number): ChunkPrefix {
+  return days >= 30 ? BLOBS_30D_PREFIX : BLOBS_PREFIX;
+}
+
+/** An owner mark's prefix; none (a blob before plans) is the 24 h one. */
+function prefixOf(raw: string | undefined): ChunkPrefix {
+  return CHUNK_PREFIXES.find((p) => p === raw) ?? BLOBS_PREFIX;
+}
+
+/** Plaintext per chunk (`blob::CHUNK_BYTES`): every chunk but the last is full. */
+export const BLOB_PLAIN_CHUNK_BYTES = 4 * 1024 * 1024;
+/** What sealing adds to a chunk's plaintext (`blob::TAG_BYTES`). */
+export const BLOB_TAG_BYTES = 16;
 
 /** The part of `R2Bucket` the routes use (a fake in tests). */
 export type BlobBucket = Pick<
@@ -62,10 +105,10 @@ export interface BlobDeps {
 
 const invalid = (why: string) => new CloudError(400, codes.INVALID, why);
 
-const chunkKey = (org: string, blob: string, i: number) =>
-  `${BLOBS_PREFIX}${org}/${blob}/${i}`;
-const blobPrefix = (org: string, blob: string) =>
-  `${BLOBS_PREFIX}${org}/${blob}/`;
+const chunkKey = (prefix: ChunkPrefix, org: string, blob: string, i: number) =>
+  `${prefix}${org}/${blob}/${i}`;
+const blobPrefix = (prefix: ChunkPrefix, org: string, blob: string) =>
+  `${prefix}${org}/${blob}/`;
 /** Who owns a blob id: org ids never start with `_`, so no org collides. */
 const ownerKey = (blob: string) => `${BLOBS_PREFIX}_owner/${blob}`;
 
@@ -115,11 +158,25 @@ function declaredLength(request: Request): number {
   return n;
 }
 
+/** A refusal over the org's plan: 402 with which limit and where to upgrade. */
+export class PlanLimitError extends CloudError {
+  constructor(
+    readonly limit: string,
+    message: string,
+  ) {
+    super(402, LIMIT_REACHED, message);
+  }
+}
+
 function errorBody(e: CloudError): Response {
+  const extra =
+    e instanceof PlanLimitError
+      ? { limit: e.limit, upgrade_url: PRICING_URL }
+      : {};
   return new Response(
     JSON.stringify({
       code: e.code,
-      error: { code: e.code, message: e.message },
+      error: { code: e.code, message: e.message, ...extra },
     }),
     {
       status: e.status,
@@ -206,22 +263,36 @@ async function putChunk(request: Request, c: Call): Promise<Response> {
   const org = c.caller.orgId;
 
   const owner = await c.bucket.head(ownerKey(blob));
+  const meta = owner?.customMetadata ?? {};
   if (owner) {
-    const meta = owner.customMetadata ?? {};
     if (meta['org_id'] !== org || Number(meta['chunks']) !== chunks) {
       throw invalid(
         'the blob belongs to another org or has another chunk count',
       );
     }
   }
+  let retentionDays: number;
   try {
-    await reserveBlobQuota(c.deps.hub, request.url, c.caller, length);
+    ({ retentionDays } = await reserveBlobQuota(
+      c.deps.hub,
+      request.url,
+      c.caller,
+      { bytes: length, blob, index: i, chunks },
+    ));
   } catch (e) {
     if (e instanceof CloudError && e.code === codes.QUOTA) {
       c.log.info('quota hit', { code: e.code, op: 'blob_put', bytes: length });
     }
+    if (e instanceof PlanLimitError) {
+      c.log.info('quota hit', { code: e.code, op: 'blob_put', limit: e.limit });
+    }
     throw e;
   }
+  // Chosen at the first chunk and kept in the mark: every chunk of one blob
+  // lives under one prefix, whatever the plan does meanwhile.
+  const prefix = owner
+    ? prefixOf(meta['prefix'])
+    : retentionPrefix(retentionDays);
 
   const customMetadata = {
     uploader: c.caller.userId,
@@ -230,23 +301,38 @@ async function putChunk(request: Request, c: Call): Promise<Response> {
     uploaded_at: new Date().toISOString(),
   };
   if (!owner) {
-    // Two first chunks of one blob racing here write the same mark.
-    await c.bucket.put(ownerKey(blob), '', { customMetadata });
+    // Two first chunks of one blob racing here write the same mark (the
+    // plan cached in the hub for 60 s picks the same prefix for both).
+    await c.bucket.put(ownerKey(blob), '', {
+      customMetadata: { ...customMetadata, prefix },
+    });
   }
   // The body streams through: a request body's length is its Content-Length,
   // which R2 needs, so the chunk is never held in memory here.
-  await c.bucket.put(chunkKey(org, blob, i), request.body, {
+  await c.bucket.put(chunkKey(prefix, org, blob, i), request.body, {
     httpMetadata: { contentType: 'application/octet-stream' },
     customMetadata,
   });
-  c.log.info('blob put', { index: i, chunks, bytes: length, first: !owner });
+  c.log.info('blob put', {
+    index: i,
+    chunks,
+    bytes: length,
+    first: !owner,
+    prefix,
+  });
   return noContent();
 }
 
 async function getChunk(_request: Request, c: Call): Promise<Response> {
   const blob = blobId(c.blob);
   const i = chunkIndex(c.index);
-  const object = await c.bucket.get(chunkKey(c.caller.orgId, blob, i));
+  // The owner mark (24 h) may be gone while a 30-day blob still is: look
+  // under each prefix, the 24 h one (every blob before plans) first.
+  let object: R2ObjectBody | null = null;
+  for (const prefix of CHUNK_PREFIXES) {
+    object = await c.bucket.get(chunkKey(prefix, c.caller.orgId, blob, i));
+    if (object) break;
+  }
   if (!object) {
     c.log.info('blob missing', { index: i });
     throw new CloudError(404, codes.BLOB_NOT_FOUND, 'no such blob chunk');
@@ -265,9 +351,14 @@ async function getChunk(_request: Request, c: Call): Promise<Response> {
 async function deleteBlob(_request: Request, c: Call): Promise<Response> {
   const blob = blobId(c.blob);
   const org = c.caller.orgId;
-  // ≤ 64 chunks: one page.
-  const listed = await c.bucket.list({ prefix: blobPrefix(org, blob) });
-  const keys = listed.objects.map((o) => o.key);
+  const keys: string[] = [];
+  for (const prefix of CHUNK_PREFIXES) {
+    // ≤ 64 chunks: one page.
+    const listed = await c.bucket.list({
+      prefix: blobPrefix(prefix, org, blob),
+    });
+    keys.push(...listed.objects.map((o) => o.key));
+  }
   const owner = await c.bucket.head(ownerKey(blob));
   if (owner?.customMetadata?.['org_id'] === org) keys.push(ownerKey(blob));
   if (keys.length > 0) await c.bucket.delete(keys);
@@ -289,26 +380,28 @@ export async function purgeBlobs(
   org: string,
   uploader: string | null,
 ): Promise<number> {
-  const prefix = `${BLOBS_PREFIX}${org}/`;
   const keys: string[] = [];
   const blobs = new Set<string>();
-  let cursor: string | undefined;
-  do {
-    const page = await bucket.list({
-      prefix,
-      cursor,
-      include: ['customMetadata'],
-    });
-    for (const o of page.objects) {
-      if (uploader !== null && o.customMetadata?.['uploader'] !== uploader) {
-        continue;
+  for (const root of CHUNK_PREFIXES) {
+    const prefix = `${root}${org}/`;
+    let cursor: string | undefined;
+    do {
+      const page = await bucket.list({
+        prefix,
+        cursor,
+        include: ['customMetadata'],
+      });
+      for (const o of page.objects) {
+        if (uploader !== null && o.customMetadata?.['uploader'] !== uploader) {
+          continue;
+        }
+        keys.push(o.key);
+        const blob = o.key.slice(prefix.length).split('/')[0];
+        if (blob) blobs.add(blob);
       }
-      keys.push(o.key);
-      const blob = o.key.slice(prefix.length).split('/')[0];
-      if (blob) blobs.add(blob);
-    }
-    cursor = page.truncated ? page.cursor : undefined;
-  } while (cursor);
+      cursor = page.truncated ? page.cursor : undefined;
+    } while (cursor);
+  }
   for (const blob of blobs) {
     const owner = await bucket.head(ownerKey(blob));
     if (owner?.customMetadata?.['org_id'] === org) keys.push(ownerKey(blob));
@@ -319,7 +412,7 @@ export async function purgeBlobs(
   return keys.length;
 }
 
-// ─── The daily counter, in the org's hub ────────────────────────────────────
+// ─── The daily counter and the plan's file size, in the org's hub ──────────
 
 /** What one day may take; tests pass smaller ones. */
 export interface BlobQuotaLimits {
@@ -327,7 +420,17 @@ export interface BlobQuotaLimits {
   chunks: number;
 }
 
-/** `blob_quota`: per (user, UTC day) the bytes and chunks uploaded so far. */
+/**
+ * A blob's chunk rows outlive any upload by far (the 24 h lifecycle drops
+ * an unfetched blob; a 30-day one was whole long before this).
+ */
+const BLOB_CHUNK_ROW_MS = 2 * 24 * 3_600_000;
+
+/**
+ * `blob_quota`: per (user, UTC day) the bytes and chunks uploaded so far.
+ * `blob_chunks`: per (blob, chunk) the sealed bytes stored, so a blob's
+ * size is counted chunk by chunk (a retry of a chunk replaces its row).
+ */
 export class BlobQuota {
   constructor(
     private readonly sql: Sql,
@@ -344,6 +447,16 @@ export class BlobQuota {
          bytes INTEGER NOT NULL,
          chunks INTEGER NOT NULL,
          PRIMARY KEY (user_id, day)
+       )`,
+    );
+    sql.exec(
+      `CREATE TABLE IF NOT EXISTS blob_chunks (
+         blob TEXT NOT NULL,
+         idx INTEGER NOT NULL,
+         user_id TEXT NOT NULL,
+         bytes INTEGER NOT NULL,
+         at_ms INTEGER NOT NULL,
+         PRIMARY KEY (blob, idx)
        )`,
     );
   }
@@ -380,47 +493,187 @@ export class BlobQuota {
     return true;
   }
 
+  /** The blob's chunks stored so far but `except`: how many, their bytes. */
+  blobSoFar(blob: string, except: number): { chunks: number; bytes: number } {
+    this.sql.exec(
+      'DELETE FROM blob_chunks WHERE at_ms < ?',
+      this.now() - BLOB_CHUNK_ROW_MS,
+    );
+    const row = this.sql.exec(
+      `SELECT COUNT(*) AS chunks, COALESCE(SUM(bytes), 0) AS bytes
+       FROM blob_chunks WHERE blob = ? AND idx != ?`,
+      blob,
+      except,
+    )[0] as { chunks: number; bytes: number } | undefined;
+    return row ?? { chunks: 0, bytes: 0 };
+  }
+
+  /** Records chunk `index` of `blob` as `bytes` (a retry replaces it). */
+  countChunk(user: string, blob: string, index: number, bytes: number): void {
+    this.sql.exec(
+      `INSERT INTO blob_chunks (blob, idx, user_id, bytes, at_ms)
+       VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT (blob, idx) DO UPDATE
+         SET user_id = excluded.user_id, bytes = excluded.bytes,
+             at_ms = excluded.at_ms`,
+      blob,
+      index,
+      user,
+      bytes,
+      this.now(),
+    );
+  }
+
   purgeUser(user: string): void {
     this.sql.exec('DELETE FROM blob_quota WHERE user_id = ?', user);
+    this.sql.exec('DELETE FROM blob_chunks WHERE user_id = ?', user);
   }
 
   purgeAll(): void {
     this.sql.exec('DELETE FROM blob_quota');
+    this.sql.exec('DELETE FROM blob_chunks');
   }
 }
 
-/** Inside the DO: `POST /v1/fleet/blob-quota {bytes}` ─▶ 200 counted │ 429 over. */
+/** One chunk upload as the Worker reports it to the hub. */
+export interface ChunkUpload {
+  /** The chunk's sealed bytes (its Content-Length). */
+  bytes: number;
+  blob: string;
+  index: number;
+  /** `x-theodore-chunks`. */
+  chunks: number;
+}
+
+/**
+ * Whether a chunk takes its blob over the plan's `fileMaxBytes` (plaintext).
+ * Two rules, both exact for what the devices send (`blob::chunk_count`:
+ * every chunk but the last holds 4 MiB of plaintext; a sealed chunk is its
+ * plaintext + 16 bytes):
+ *
+ * ```text
+ * declared, every chunk:  (N − 1) × 4 MiB + 1 > cap     a file of N chunks is
+ *                                                        at least that big
+ * counted, every chunk:   Σ sealed bytes − 16 × chunks > cap
+ *                         over the blob's chunks stored so far and this one
+ * ```
+ *
+ * So a too-big file is refused at its first PUT, whatever chunk comes first;
+ * a client that declares fewer chunks than its file needs is refused at the
+ * chunk that crosses the cap.
+ */
+export function fileOver(
+  quota: BlobQuota,
+  up: ChunkUpload,
+  capBytes: number,
+): boolean {
+  if ((up.chunks - 1) * BLOB_PLAIN_CHUNK_BYTES + 1 > capBytes) return true;
+  const so = quota.blobSoFar(up.blob, up.index);
+  const plain = so.bytes + up.bytes - BLOB_TAG_BYTES * (so.chunks + 1);
+  return plain > capBytes;
+}
+
+const fileText = (plan: OrgPlan) =>
+  `files up to ${sizeText(plan.limits.fileMaxBytes)} on ${planName(plan.plan)}`;
+
+function readUpload(body: unknown): ChunkUpload | number | null {
+  if (typeof body !== 'object' || body === null) return null;
+  const b = body as Record<string, unknown>;
+  const int = (v: unknown, min: number, max: number) =>
+    typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max;
+  if (!int(b['bytes'], 0, Number.MAX_SAFE_INTEGER)) return null;
+  const bytes = b['bytes'] as number;
+  // Without the blob (an older Worker mid-deploy): counted, no size check.
+  if (b['blob'] === undefined) return bytes;
+  if (
+    typeof b['blob'] !== 'string' ||
+    !BLOB_ID.test(b['blob']) ||
+    !int(b['chunks'], 1, BLOB_MAX_CHUNKS) ||
+    !int(b['index'], 0, (b['chunks'] as number) - 1)
+  ) {
+    return null;
+  }
+  return {
+    bytes,
+    blob: b['blob'],
+    index: b['index'] as number,
+    chunks: b['chunks'] as number,
+  };
+}
+
+/**
+ * Inside the DO: `POST /v1/fleet/blob-quota {bytes, blob, index, chunks}`
+ * ─▶ 402 over the plan's file size │ 429 over today's quota │ 200 counted,
+ * `{ ok, retention_days }`: the days the plan keeps a blob that starts
+ * now (1 unless PLANS_ENFORCE is on).
+ */
 export async function answerBlobQuota(
   quota: BlobQuota,
   caller: FleetCaller,
   request: Request,
+  plans?: PlanGate,
 ): Promise<Response> {
-  let bytes: unknown;
+  let body: unknown;
   try {
-    bytes = ((await request.json()) as { bytes?: unknown }).bytes;
+    body = await request.json();
   } catch {
     // answered below
   }
-  if (typeof bytes !== 'number' || !Number.isInteger(bytes) || bytes < 0) {
+  const up = readUpload(body);
+  if (up === null) {
     return Response.json(
       { error: { code: 'cloud.bad_request', message: 'bad bytes' } },
       { status: 400 },
     );
   }
-  const ok = quota.reserve(caller.userId, bytes);
-  return Response.json(ok ? { ok: true } : { ok: false, code: codes.QUOTA }, {
-    status: ok ? 200 : 429,
-    headers: { 'cache-control': 'no-store' },
-  });
+  const headers = { 'cache-control': 'no-store' };
+  const plan = plans ? await plans.get(caller.orgId) : null;
+  if (
+    plan &&
+    typeof up !== 'number' &&
+    fileOver(quota, up, plan.limits.fileMaxBytes) &&
+    plans!.refuses(caller.orgId, 'file_size', plan)
+  ) {
+    return Response.json(
+      {
+        ok: false,
+        code: LIMIT_REACHED,
+        limit: 'file_size',
+        message: limitMessage('file_size', fileText(plan)),
+        upgrade_url: PRICING_URL,
+      },
+      { status: 402, headers },
+    );
+  }
+  const bytes = typeof up === 'number' ? up : up.bytes;
+  if (!quota.reserve(caller.userId, bytes)) {
+    return Response.json(
+      { ok: false, code: codes.QUOTA },
+      { status: 429, headers },
+    );
+  }
+  if (typeof up !== 'number') {
+    quota.countChunk(caller.userId, up.blob, up.index, up.bytes);
+  }
+  const retentionDays =
+    plan && plans!.enforce ? plan.limits.fileRetentionDays : 1;
+  return Response.json(
+    { ok: true, retention_days: retentionDays },
+    { status: 200, headers },
+  );
 }
 
-/** The Worker's side: counts the upload in the org's hub, or `fleet.quota`. */
+/**
+ * The Worker's side: counts the upload in the org's hub; `fleet.quota`
+ * (429) or `plan.limit_reached` (402) when it may not go. Returns the
+ * days the plan keeps a new blob.
+ */
 export async function reserveBlobQuota(
   hubFor: HubFor | undefined,
   url: string,
   caller: FleetCaller,
-  bytes: number,
-): Promise<void> {
+  upload: ChunkUpload,
+): Promise<{ retentionDays: number }> {
   if (!hubFor) {
     throw new CloudError(500, 'cloud.config', 'the fleet is not configured');
   }
@@ -431,9 +684,16 @@ export async function reserveBlobQuota(
         'content-type': 'application/json',
         [CALLER_HEADER]: JSON.stringify(caller),
       },
-      body: JSON.stringify({ bytes }),
+      body: JSON.stringify(upload),
     }),
   );
+  if (res.status === 402) {
+    const b = (await res.json()) as { limit?: string; message?: string };
+    throw new PlanLimitError(
+      b.limit ?? 'file_size',
+      b.message ?? limitMessage('file_size', 'file too large for the plan'),
+    );
+  }
   if (res.status === 429) {
     throw new CloudError(429, codes.QUOTA, 'blob upload quota spent for today');
   }
@@ -443,4 +703,12 @@ export async function reserveBlobQuota(
   if (!res.ok) {
     throw new CloudError(500, 'cloud.internal', 'the fleet hub failed');
   }
+  let days = 1;
+  try {
+    const b = (await res.json()) as { retention_days?: unknown };
+    if (typeof b.retention_days === 'number') days = b.retention_days;
+  } catch {
+    // an older hub mid-deploy: 1 day, as before plans
+  }
+  return { retentionDays: days };
 }

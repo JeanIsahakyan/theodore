@@ -27,6 +27,7 @@ iPhone / Android / browser                     Theodore cloud            your co
 | Devices | This device's fingerprint (large, copy) to show on the computer; a card per device, computers first (kind, online, OS · mode cap · agents, fingerprint), trust / untrust with the fingerprint confirm; on a computer, its auto mode per Claude via cloud device (Off / Auto Edit / Full auto, for 1 hour, until end of day or until turned off) |
 | Settings | Account card (the active account); Accounts (the same sheet as the drawer's: switch account or organization, add one, sign out), Organization (switch), Devices, This device (fingerprint, copy), Appearance (Light / Dark / System), Notifications, About (version, server); sign out (of the active account) |
 | Settings | Account card; Organization (switch), Devices, This device (fingerprint, copy), Appearance (Light / Dark / System), Notifications, Privacy (Share usage data, Send error reports, What's collected: docs/telemetry.md "Mobile"), About (version, server, Copy / Share diagnostics); sign out |
+| Plan | Settings → Plan: plan name, "12 h of 40 cloud hours used" with a bar, reset date, devices limit, seats (Team); `/upgrade` (web only) starts Checkout ("Plan and billing" below) |
 | Space | Its chat (or history lines), send a message any time: your bubble shows at once, "Sending…" over it, and the field clears ("Optimistic sends" below); while a turn runs the host queues it (the bubble reads "Queued", "· 1 queued" on the strip), Stop beside Send; not sent ─▶ "Not sent · why", Retry / Edit; the composer's one chip is the model's, its sheet also holds the next message's mode (shown in the header: "on mac-A · Running · Edit"); 📎 attaches photos and files, previewed above the field, uploaded on pick ("Files" below); the running turn's steps; above the composer the activity strip ("Activity strip" below): what runs now and a timer, the turn's subagents and the space's sub-spaces, a tap opens the activity sheet; Approve / Revise a plan (Approve shows as your message at once), answer its question (the card collapses to "Answered: …" at once); a space started from Home opens here before the host answers ("Starting on mac-A…"); a file path in a reply (`src/app.tsx`) or a file on your bubble opens the file viewer |
 | Sub-space | A sub-space of a followed space, read from its host by its local id every 3 s while in front: its last messages, running text, question (answered there), a composer that messages it in its own mode, with 📎 ("Sub-spaces" below) |
 | File | A file of a space on a computer, pushed with Back: its name, "mac-A · theodore · 340 KB", Save or share; an image pinch-zooms, a PDF pages, text and code are monospace and highlighted ("Files" below) |
@@ -1392,3 +1393,31 @@ release vX.Y.Z on main ─▶ release.yml `ios` ─▶ build X.Y.Z in App Store 
 the token needs Workers Scripts: Edit and, for the custom domains, Zone:
 Read, DNS: Edit and Workers Routes: Edit on theodore.cloud. No other secret
 is added to GitHub: EAS holds the Apple, Google and push credentials.
+
+## Plan and billing
+
+The org's plan and usage come from `GET /v1/plan` (bearer access token,
+`Entitlements` of `cloud/src/plans/contract.ts`; shape-checked in
+`src/plans/plan.ts`, no catalog number is repeated here). 404 or an
+unreadable body hides the section. The app sells nothing on iOS.
+
+```text
+Settings → Plan            iOS               Android, web
+  plan, usage bar, reset   read-only         same rows
+  Upgrade (Free)           none              opens app.theodore.cloud/upgrade?plan=pro
+  Manage billing (admin)   none              POST /v1/billing/portal ─▶ {url} ─▶ open
+a plan.limit_reached       text only         text + pricing link + Upgrade on Home
+  refusal ("<limit>: <text> <url>")
+```
+
+- iOS (App Store 3.1.1): no price, no button, no link or text pointing to buy
+  elsewhere. `planView(entitlements, os)` returns no actions there; a test
+  asserts it for every plan, and `errorText` drops the link from a limit
+  refusal on iOS.
+- `/upgrade?plan=pro|team[&seats=n]` (web only, in the signed-in group):
+  signed out, the URL is remembered in sessionStorage (`src/plans/intent.ts`)
+  and resumed after sign-in. Pro goes straight to `POST /v1/billing/checkout`;
+  Team asks for seats (≥ 1) first. `{url}` (https only) ─▶
+  `window.location.assign`. `billing.forbidden`, `billing.unavailable` and
+  `billing.already_subscribed` (with a Manage billing button) read as
+  sentences. iOS and Android native redirect the route to Settings.

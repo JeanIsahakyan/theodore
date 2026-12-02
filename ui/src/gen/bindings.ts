@@ -272,6 +272,42 @@ export const commands = {
 	 *  (docs/cloud.md "Account deletion"); local projects and spaces stay.
 	 */
 	accountDelete: () => typedError<AccountStatus, CommandError>(__TAURI_INVOKE("account_delete")),
+	/**
+	 *  The active account's organization's plan and usage (cloud
+	 *  `GET /v1/plan`); `None` hides the plan (no cloud, or a cloud without
+	 *  plans yet).
+	 */
+	accountPlan: () => typedError<{
+	org_id: string,
+	/**  `free`, `pro`, `team`. */
+	plan: string,
+	/**  `none`, `active`, `trialing`, `past_due`, `canceled`. */
+	status: string,
+	seats: number,
+	/**  Devices per user. */
+	devices: number,
+	/**  Cloud minutes included this billing month (Team: pooled over seats). */
+	cloud_minutes_included: number,
+	/**  Cloud minutes used this billing month. */
+	cloud_minutes_used: number,
+	/**  Cloud spaces that may run at once, and running now. */
+	parallel_cloud_spaces: number,
+	running_cloud_spaces: number,
+	/**  Past the included minutes: billed per hour (`true`) or refused. */
+	overage: boolean,
+	/**  The billing month, unix ms; usage resets at its end. */
+	period_start_ms: number,
+	period_end_ms: number,
+	/**  The user may manage billing (an org admin): "Manage billing". */
+	can_manage_billing: boolean,
+	/**  Where "Compare plans" points. */
+	upgrade_url: string,
+} | null, CommandError>(__TAURI_INVOKE("account_plan")),
+	/**
+	 *  A billing portal session (cloud `POST /v1/billing/portal`): the https
+	 *  URL the UI opens in the browser. Org admins only.
+	 */
+	accountBillingPortal: () => typedError<string, CommandError>(__TAURI_INVOKE("account_billing_portal")),
 	fleetStatus: () => typedError<FleetStatus, CommandError>(__TAURI_INVOKE("fleet_status")),
 	fleetSetSettings: (req: FleetSettingsRequest) => typedError<FleetStatus, CommandError>(__TAURI_INVOKE("fleet_set_settings", { req })),
 	fleetTrustDevice: (req: FleetTrustRequest) => typedError<FleetStatus, CommandError>(__TAURI_INVOKE("fleet_trust_device", { req })),
@@ -397,6 +433,38 @@ export type AccountOrganizationRef = {
 	id: string,
 	/**  The user's role slug in it (`admin`, `member`, …). */
 	role: string | null,
+};
+
+/**
+ *  `account_plan`: the active account's organization's plan and usage
+ *  (cloud `GET /v1/plan`, docs/plans.md), for Settings → Account. Plan
+ *  and status are the cloud's strings, so a plan added later still shows.
+ */
+export type AccountPlan = {
+	org_id: string,
+	/**  `free`, `pro`, `team`. */
+	plan: string,
+	/**  `none`, `active`, `trialing`, `past_due`, `canceled`. */
+	status: string,
+	seats: number,
+	/**  Devices per user. */
+	devices: number,
+	/**  Cloud minutes included this billing month (Team: pooled over seats). */
+	cloud_minutes_included: number,
+	/**  Cloud minutes used this billing month. */
+	cloud_minutes_used: number,
+	/**  Cloud spaces that may run at once, and running now. */
+	parallel_cloud_spaces: number,
+	running_cloud_spaces: number,
+	/**  Past the included minutes: billed per hour (`true`) or refused. */
+	overage: boolean,
+	/**  The billing month, unix ms; usage resets at its end. */
+	period_start_ms: number,
+	period_end_ms: number,
+	/**  The user may manage billing (an org admin): "Manage billing". */
+	can_manage_billing: boolean,
+	/**  Where "Compare plans" points. */
+	upgrade_url: string,
 };
 
 export type AccountSignInMethod =

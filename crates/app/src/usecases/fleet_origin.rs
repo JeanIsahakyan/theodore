@@ -30,6 +30,7 @@ use theodore_fleet_protocol::{
     RemoteSpaceStatus, ReplyBody, ReplyOutcome, SignedEnvelope, SpaceEventBody, StartedSpace,
     TurnOutcome,
 };
+use theodore_ports::PLAN_LIMIT_REACHED;
 use tokio::sync::oneshot;
 
 use crate::core::Core;
@@ -65,7 +66,11 @@ pub(crate) fn answer_error(answer: &Answer) -> Option<String> {
         Answer::Err { code, message } => {
             Some(format!("the other device refused: {code}: {message}"))
         }
-        Answer::Refused { code } => Some(format!("refused by the cloud: {code}")),
+        Answer::Refused {
+            code,
+            words: Some(words),
+        } => Some(format!("{words} ({code})")),
+        Answer::Refused { code, .. } => Some(format!("refused by the cloud: {code}")),
     }
 }
 
@@ -76,7 +81,7 @@ pub(crate) fn agent_error(answer: &Answer) -> Option<String> {
     match answer {
         Answer::Ok(_) => None,
         Answer::Err { code, .. } => Some(format!("the other device refused: {code}")),
-        Answer::Refused { code } => Some(format!("refused by the cloud: {code}")),
+        Answer::Refused { code, .. } => Some(format!("refused by the cloud: {code}")),
     }
 }
 
@@ -612,14 +617,19 @@ impl Core {
     }
 
     /// The cloud's own refusal of a request sent from here: unsigned, so
-    /// only its code is kept.
-    pub(crate) fn fleet_on_refused(&self, req_id: &str, code: &str) {
-        self.fleet_answered(
-            req_id,
-            Answer::Refused {
-                code: safe_code(code),
-            },
-        );
+    /// only its code is kept, and the words of a plan refusal for the UI
+    /// (one line, at most `ERROR_TEXT_MAX`).
+    pub(crate) fn fleet_on_refused(&self, req_id: &str, code: &str, message: &str) {
+        let code = safe_code(code);
+        let words = (code == PLAN_LIMIT_REACHED)
+            .then(|| {
+                truncate(
+                    &message.split_whitespace().collect::<Vec<_>>().join(" "),
+                    ERROR_TEXT_MAX,
+                )
+            })
+            .filter(|w| !w.is_empty());
+        self.fleet_answered(req_id, Answer::Refused { code, words });
     }
 
     fn fleet_answered(&self, req_id: &str, answer: Answer) {

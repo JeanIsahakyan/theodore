@@ -96,7 +96,16 @@ import {
   RATE_PER_SECOND,
   REAUTH_LEEWAY_MS,
   REQUEST_WINDOW_MS,
+  SUB_SPACE_MODEL,
 } from './limits';
+import { LIMIT_REACHED } from '../plans/contract';
+import {
+  deviceCap,
+  limitMessage,
+  PlanGate,
+  planName,
+  type OrgPlan,
+} from './plan-gate';
 import {
   askPresentation,
   clip,
@@ -215,11 +224,17 @@ export interface HubEnv {
   defer?(work: Promise<unknown>): void;
   /** Structured logs (docs/telemetry.md "Cloud"); absent: none. */
   log?: Logger;
+  /**
+   * The org's plan limits (docs/cloud.md "Plan limits"); absent: none
+   * known, today's limits apply and nothing is refused over a plan.
+   */
+  plans?: PlanGate;
 }
 
 /** Refusals that mean a per-user limit was reached (logged as `quota hit`). */
 const QUOTA_CODES: ReadonlySet<string> = new Set([
   codes.TOO_MANY_DEVICES,
+  LIMIT_REACHED,
   codes.TOO_MANY_CONNECTIONS,
   codes.TOO_MANY_SPACES,
   codes.BUSY,
@@ -245,6 +260,12 @@ const FINISHED = ['idle', 'failed', 'stopped'];
 /** A cloud space id as an origin makes them (`rs_<uuid>`). */
 const SPACE_ID = /^rs_[0-9A-Za-z-]{1,64}$/;
 
+/**
+ * Spaces one history prune clears; the rest wait for the next alarm or
+ * hello (one wake never holds the object long).
+ */
+const HISTORY_PRUNE_BATCH = 50;
+
 /** Protocol 3 knew neither phones nor delegations. */
 const V4 = 4;
 
@@ -258,6 +279,9 @@ type Of<T extends ClientMessage['type']> = Extract<ClientMessage, { type: T }>;
 export class Hub {
   readonly store: Store;
   private readonly log: Logger;
+  readonly plans: PlanGate;
+  /** The org this hub serves, as the last connection named it. */
+  private org: string | null = null;
   private chain: Promise<void> = Promise.resolve();
   /** Set by an alarm that left a row due: no alarm sooner than this. */
   private alarmRetryAt: number | null = null;
@@ -269,6 +293,8 @@ export class Hub {
   constructor(private env: HubEnv) {
     this.store = new Store(env.sql);
     this.log = env.log ?? noopLogger;
+    this.plans =
+      env.plans ?? new PlanGate({ enforce: false, now: () => env.now() });
   }
 
   // ── entry points ───────────────────────────────────────────────────────
@@ -630,7 +656,10 @@ export class Hub {
    * and retried after ALARM_RETRY_MS instead.
    */
   alarm(): Promise<void> {
-    return this.run(() => {
+    return this.run(async () => {
+      // Before `now`: the plan's history days, for `pruneHistory`.
+      const org = this.orgNow();
+      const plan = org ? await this.plans.get(org) : null;
       const now = this.env.now();
       for (const row of this.store.rows<{ conn_id: string; user_id: string }>(
         'SELECT conn_id, user_id FROM conns WHERE deadline_ms <= ?',
@@ -676,6 +705,7 @@ export class Hub {
         this.attempt('drop lapsed confirm', () => this.dropConfirm(c));
       }
       this.attempt('prune stale spaces', () => this.pruneStale(now));
+      this.attempt('prune history', () => this.pruneHistory(now, plan));
       this.attempt('prune delegations', () => this.pruneDelegations(now));
       this.attempt('forget deleted users', () =>
         this.store.run('DELETE FROM gone_users WHERE until_ms <= ?', now),
@@ -741,6 +771,10 @@ export class Hub {
       return this.fail(conn, codes.BAD_SIGNATURE, 'challenge not signed');
     }
     if (!conn.open) return;
+    this.org = s.org;
+    // Cached for 60 s; the new-device check and the history prune use it.
+    const plan = await this.plans.get(s.org);
+    if (!conn.open) return;
     const now = this.env.now();
     let dev = msg.device_id ? this.store.device(msg.device_id) : undefined;
     if (dev && (dev.user_id !== s.user || dev.public_key !== msg.public_key)) {
@@ -779,6 +813,8 @@ export class Hub {
           `at most ${MAX_DEVICES_PER_USER} devices per user`,
         );
       }
+      const over = this.overDevicePlan(s, msg.info.kind, plan);
+      if (over) return this.fail(conn, LIMIT_REACHED, over);
       deviceId = `dev_${crypto.randomUUID()}`;
       generation = 1;
       this.store.run(
@@ -797,6 +833,7 @@ export class Hub {
     // After its own last_seen moved: a host back from a long absence keeps
     // its spaces.
     this.pruneStale(now);
+    this.attempt('prune history', () => this.pruneHistory(now, plan));
 
     // One connection per device: the newer wins.
     for (const old of this.ready(s.user)) {
@@ -2677,6 +2714,87 @@ export class Hub {
       this.store.run('DELETE FROM asks WHERE space = ?', sp);
     }
     this.store.dropSpaces(spaces);
+  }
+
+  /**
+   * A new device over the plan's devices (the user's, the cloud's `mcp`
+   * device never counted; registered ones are never kicked): the refusal's
+   * message when the plan enforces, else null (logged as `plan would
+   * refuse` when it would).
+   */
+  private overDevicePlan(
+    s: ConnState,
+    kind: DeviceInfo['kind'],
+    plan: OrgPlan | null,
+  ): string | null {
+    if (!plan || kind === 'mcp') return null;
+    const cap = deviceCap(plan.limits);
+    const count = this.store
+      .rows<DeviceRow>('SELECT * FROM devices WHERE user_id = ?', s.user)
+      .filter((d) => infoOf(d).kind !== 'mcp').length;
+    if (count < cap || !this.plans.refuses(s.org, 'devices', plan)) {
+      return null;
+    }
+    return limitMessage(
+      'devices',
+      `at most ${cap} devices on ${planName(plan.plan)}`,
+    );
+  }
+
+  /**
+   * The phone's history of spaces finished (idle, stopped, failed) and
+   * quiet for longer than the plan's `historyDays`: their events and
+   * message mirrors go (`lost_to` covers them: the phone shows a gap); the
+   * space row, its `started` and its `space` / `sub_space` mirrors stay,
+   * so it still lists, and a later turn picks up as usual. Never a due
+   * term of the alarm (runs when the alarm or a hello does): a space
+   * pruned stays a match with nothing left, so it can't keep anything due.
+   * HOST_OFFLINE_PRUNE_MS (`pruneStale`) still forgets whole spaces.
+   */
+  private pruneHistory(now: number, plan: OrgPlan | null) {
+    const org = this.orgNow();
+    if (!plan || !org) return;
+    const cutoff = now - plan.limits.historyDays * 24 * 3_600_000;
+    const spaces = this.store.rows<{ space: string; last_seq: number }>(
+      `SELECT s.space, s.last_seq FROM spaces s
+         WHERE s.status IN ('idle', 'stopped', 'failed') AND s.last_ms < ?
+           AND (EXISTS (SELECT 1 FROM events e WHERE e.space = s.space)
+             OR EXISTS (SELECT 1 FROM mirrors m WHERE m.space = s.space
+                          AND m.model NOT IN ('space', ?)))
+         LIMIT ?`,
+      cutoff,
+      SUB_SPACE_MODEL,
+      HISTORY_PRUNE_BATCH,
+    );
+    if (spaces.length === 0) return;
+    if (!this.plans.refuses(org, 'history', plan)) return;
+    for (const sp of spaces) {
+      this.store.run('DELETE FROM events WHERE space = ?', sp.space);
+      this.store.run(
+        `DELETE FROM mirrors WHERE space = ? AND model NOT IN ('space', ?)`,
+        sp.space,
+        SUB_SPACE_MODEL,
+      );
+      this.store.lost(sp.space, sp.last_seq);
+    }
+    this.log.info('history pruned', {
+      spaces: spaces.length,
+      plan: plan.plan,
+      history_days: plan.limits.historyDays,
+    });
+  }
+
+  /**
+   * The org this hub serves: as the last hello named it, else any open
+   * connection's (attachments outlive hibernation); null: nobody since.
+   */
+  private orgNow(): string | null {
+    if (this.org) return this.org;
+    for (const c of this.env.conns()) {
+      const org = stateOf(c)?.org;
+      if (org) return (this.org = org);
+    }
+    return null;
   }
 
   /** Spaces whose host is gone or has been offline for 30 days. */

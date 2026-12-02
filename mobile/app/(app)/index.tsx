@@ -40,6 +40,7 @@ import * as Haptics from 'expo-haptics';
 import { useEffect, useRef, useState } from 'react';
 import {
   Keyboard,
+  Linking,
   Pressable,
   Text,
   View,
@@ -58,6 +59,7 @@ import { useHome } from '../../src/components/pickers/use-picker';
 import { WhereChips } from '../../src/components/pickers/where-chips';
 import { SymbolImage } from '../../src/components/symbol-image';
 import { useServices } from '../../src/services';
+import { limitUpgrade, upgradeLink } from '../../src/plans/plan';
 import { useGlassHeaderInset } from '../../src/shell/glassHeader';
 import { spaceHref } from '../../src/shell/navigate';
 import { HOME_COMPOSER } from '../../src/state/attachments';
@@ -309,12 +311,23 @@ export default function NewSpaceScreen() {
           disabled={settled && (!device || !project)}
           canSubmit={ready}
           above={
-            <AttachmentStrip
-              list={attach.list}
-              notice={attach.notice}
-              onRetry={attach.retry}
-              onRemove={attach.remove}
-            />
+            <>
+              <AttachmentStrip
+                list={attach.list}
+                notice={attach.notice}
+                onRetry={attach.retry}
+                onRemove={attach.remove}
+              />
+              {limitUpgrade(error, process.env.EXPO_OS ?? 'web') ? (
+                // Never on iOS (App Store 3.1.1): the text alone there.
+                <Button
+                  label="Upgrade"
+                  variant="primary"
+                  onPress={() => void Linking.openURL(upgradeLink('pro'))}
+                  testID="limit-upgrade"
+                />
+              ) : null}
+            </>
           }
           leading={chips}
           error={error}

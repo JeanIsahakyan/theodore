@@ -1359,6 +1359,12 @@ impl CoreApi for AppCore {
     async fn account_delete(&self) -> Result<AccountStatus, CommandError> {
         self.core.account_delete().await.map_err(err)
     }
+    async fn account_plan(&self) -> Result<Option<theodore_contract::AccountPlan>, CommandError> {
+        self.core.account_plan().await.map_err(err)
+    }
+    async fn account_billing_portal(&self) -> Result<String, CommandError> {
+        self.core.account_billing_portal().await.map_err(err)
+    }
     async fn account_sign_in_callback(&self, url: String) -> bool {
         !matches!(
             self.core.account_sign_in_callback(&url).await,

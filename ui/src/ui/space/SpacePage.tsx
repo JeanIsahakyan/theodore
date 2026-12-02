@@ -124,6 +124,7 @@ import {
 import { TerminalDrawer, TerminalToggle } from './Terminal';
 import { reportChat, reportCommand } from '../reportChat';
 import { useDrawerHeight } from './drawerHeight';
+import { ErrorOrUpgrade } from '../PlanCard';
 import {
   stageLabel,
   autoArchiveDays,
@@ -496,7 +497,11 @@ const NoSpace = observer(function NoSpace({ id }: { id: string }) {
         'This space no longer exists.'
       ) : started.error || started.status === 'failed' ? (
         <span role="alert" className="text-danger">
-          {started.error ?? `It didn't start on ${started.host_name}.`}
+          {started.error ? (
+            <ErrorOrUpgrade text={started.error} />
+          ) : (
+            `It didn't start on ${started.host_name}.`
+          )}
         </span>
       ) : (
         <span className="flex items-center gap-2">

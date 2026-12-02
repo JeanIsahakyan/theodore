@@ -8,7 +8,8 @@ prerendered to static HTML and served by Cloudflare Pages.
 site/
   index.html            the template: theme script, favicon, <!--app-head-->, <!--app-html-->
   src/app/              App, the tiny router, routes + meta, head tags, theme (as the desktop's)
-  src/pages/            Home, Download, Releases, Privacy, Terms, Space (/s/<id>), NotFound
+  src/pages/            Home, Download, Pricing, Releases, Privacy, Terms, Space (/s/<id>), NotFound
+  src/pricing/          the /pricing table and formatters, built from the plan catalog (tested)
   src/demo/             the hero story: an agent asks, the phone answers, a PR opens
   src/mocks/            product UI built from the app's pieces (chat, review, spaces, phone)
   src/releases/         the changelog's entries: which releases count, a markdown renderer
@@ -25,6 +26,7 @@ site/
 | --- | --- | --- |
 | Home | `/` | the night band: hero + live demo, trust strip; Spaces, Review, Your phone (each with a live mock), the rest as a list, open source, CTA |
 | Download | `/download` | the visitor's platform first; every asset of the latest release; iOS / Android / web status |
+| Pricing | `/pricing` | Free / Pro / Team columns and the comparison table, built from the one catalog `cloud/src/plans/contract.ts` (`@plans` alias; never retype a number); FAQ; `?checkout=success\|cancel` shows a banner; Free → Download, Pro / Team → `app.theodore.cloud/upgrade?plan=pro\|team` |
 | Changelog | `/releases` | every app release (`v*` tags, no drafts or pre-releases), newest first, notes rendered from markdown; the newest ten open, older ones folded |
 | Privacy | `/privacy` | the privacy policy for the desktop, the phone app and the cloud (the App Store listing links it) |
 | Terms | `/terms` | terms for the open-source apps and the hosted cloud |
@@ -41,7 +43,8 @@ pnpm -C site build                # site/dist: client build, SSR build, prerende
 
 `test` is vitest over the pure modules (`src/space/open.test.ts`: which
 buttons each platform gets, the staging channel, what counts as a space
-id); pages are not rendered in tests.
+id; `src/pricing/`: the formatters) and renders `/pricing` once to check it
+shows every plan of the catalog; other pages are not rendered in tests.
 
 `build` renders every route with `react-dom/server` into its own
 `index.html`, writes `404.html` (Pages serves it for unknown paths),

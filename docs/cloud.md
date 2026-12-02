@@ -27,7 +27,12 @@ Why it exists:
 | `PUT /v1/fleet/blobs/{blob}/{i}` | bearer access JWT with `org_id` | one encrypted chunk of a file going to another device ("Blobs" below): body ≤ 4 MiB + 64, `x-theodore-chunks: N` ─▶ `204` |
 | `GET /v1/fleet/blobs/{blob}/{i}` | bearer access JWT with `org_id` | that chunk, `application/octet-stream`, the same org only ─▶ `200` or `404 fleet.blob_not_found` |
 | `DELETE /v1/fleet/blobs/{blob}` | bearer access JWT with `org_id` | every chunk of the blob, the same org only ─▶ `204` (already gone: `204`) |
+| `GET /v1/plan` | bearer access JWT with `org_id` | the org's plan, limits and usage this period (`Entitlements`, "Plans" below): `{ orgId, plan, status, seats, limits, period, usage, canManageBilling, upgradeUrl }`; `403 plan.no_org` without an org |
+| `GET /v1/plans/catalog` | none | the plan catalog: `{ plans: PlanSpec[] }`, `cache-control: public, max-age=3600` |
 | `POST /v1/telemetry/logs` | bearer access JWT, optional | the phone / web app's error log, relayed to New Relic (`docs/telemetry.md` "Cloud"): `{ records, resource }` ─▶ `202 { accepted }`, always, forwarded only when the Worker has an OTLP target |
+| `POST /v1/billing/checkout` | bearer access JWT with `org_id`, role `admin` | `{ plan: 'pro' \| 'team', seats? }` ─▶ `{ url }`, a Stripe Checkout page ("Billing" below); `403 billing.forbidden`, `400 billing.plan_not_allowed`, `409 billing.already_subscribed` |
+| `POST /v1/billing/portal` | bearer access JWT with `org_id`, role `admin` | `{ url }`, Stripe's customer portal; `404 billing.no_customer` before any checkout |
+| `POST /v1/billing/webhook` | `Stripe-Signature` (no bearer) | Stripe's events ─▶ the org's subscription row; `400 billing.bad_signature` |
 
 Body: JSON object, 64 KiB max (a blob chunk: raw bytes, its own cap).
 Errors: `{ "error": { "code", "message" } }`, the code also in the
@@ -48,7 +53,8 @@ below).
 | production | `https://app.theodore.cloud`, `https://theodore-web.prd-instance.workers.dev` |
 
 ```
-OPTIONS /v1/orgs*, /v1/auth/select-organization, /v1/fleet/request, /v1/account, /v1/telemetry/logs
+OPTIONS /v1/orgs*, /v1/auth/select-organization, /v1/fleet/request, /v1/account, /v1/telemetry/logs,
+        /v1/plan, /v1/plans/catalog
   Origin in WEB_ORIGINS ─▶ 204 + Allow-Origin <origin>, Allow-Methods GET, POST, DELETE, OPTIONS,
                                Allow-Headers Authorization, Content-Type, Max-Age 600
   any other Origin      ─▶ 204, no CORS headers (the browser stops)
@@ -80,8 +86,8 @@ environment; over: `429 cloud.rate_limited`):
 
 | Bucket | Key | Limit | Routes |
 | --- | --- | --- | --- |
-| `RL_PUBLIC` | client IP (`cf-connecting-ip`) | 30 / min | `POST /v1/auth/select-organization`, `GET /v1/fleet/ws`, `/oauth/*` |
-| `RL_USER` | user (`sub`, after the token checks out) | 120 / min | `GET /v1/orgs`, `POST /v1/orgs/personal`, `POST /v1/fleet/request`, `/v1/fleet/blobs/*`, `DELETE /v1/account`, `POST /mcp`, `POST /v1/telemetry/logs` with a token |
+| `RL_PUBLIC` | client IP (`cf-connecting-ip`) | 30 / min | `POST /v1/auth/select-organization`, `GET /v1/fleet/ws`, `GET /v1/plans/catalog`, `/oauth/*` |
+| `RL_USER` | user (`sub`, after the token checks out) | 120 / min | `GET /v1/orgs`, `POST /v1/orgs/personal`, `POST /v1/fleet/request`, `/v1/fleet/blobs/*`, `DELETE /v1/account`, `GET /v1/plan`, `POST /mcp`, `POST /v1/telemetry/logs` with a token |
 | `RL_TELEMETRY` | client IP | 10 / min | `POST /v1/telemetry/logs` without a token |
 
 Every hit is one `rate limited` log line (`bucket`), never the key. Blob
@@ -222,12 +228,15 @@ has none). No URL: sign-in works as before, no organizations.
 | ensure the personal org (after sign-in, at start, while the session has no org) | cloud `POST /v1/orgs/personal` |
 | list orgs (`account_organizations`, `account_accounts` for every account) | cloud `GET /v1/orgs` |
 | delete the account (`account_delete`, Settings → Account → Delete account) | cloud `DELETE /v1/account` with the active account's token; ok ─▶ that account forgotten here as a sign-out forgets it (keychain entry, refresher, telemetry identity), no provider sign-out (its sessions are gone); the next account takes over, or the sign-in says "Your account was deleted". A failure changes nothing here. Projects, spaces and worktrees stay |
+| plan and usage (`account_plan`, Settings → Account → Plan) | cloud `GET /v1/plan` with the active account's token; the cloud's `404 cloud.not_found` (an older cloud) ─▶ no plan, the block hidden |
+| manage billing (`account_billing_portal`, org admins on a paid plan) | cloud `POST /v1/billing/portal` ─▶ `{ url }`, opened in the browser; only an `https` URL is taken |
 | finish a sign-in that needs an org picked | cloud `POST /v1/auth/select-organization`, then the app validates the session itself: signature always checked (JWKS unreachable ─▶ `account.network`, never skipped), and the session's `organization_id` and the token's `org_id` must both be the org picked (else `account.invalid_token`, nothing stored) |
 
 | Cloud answer | App error |
 | --- | --- |
 | no connection, 5xx, 429, a 4xx without `{ error: { code } }` | `account.network` |
 | `400 cloud.rejected` | `account.rejected` |
+| `402`/`403 plan.limit_reached` (`limit`, `upgrade_url`) | `plan.limit_reached`, its message `"<limit>: <text> <upgrade_url>"`; the UI shows "<text> — Upgrade" |
 | any other 4xx | `account.protocol` (`code: message`) |
 
 **The never-sign-out rule.** No cloud error and no org-scoped refresh ever
@@ -323,6 +332,16 @@ Stable `area.kind` codes, same form as the app's `error.code`
 | `fleet.too_large` | 413 | a blob chunk over 4 MiB + 64 |
 | `fleet.blob_not_found` | 404 | no such chunk for this org |
 | `fleet.quota` | 429 | the user's blob uploads today passed 1 GiB or 2000 chunks |
+| `plan.no_org` | 403 | `GET /v1/plan` with a token that has no `org_id` |
+| `plan.limit_reached` | 402 (403 for `devices`) | over a plan limit (relay limits only with `PLANS_ENFORCE = "on"`; cloud-space `canStart` always); body adds `limit` and `upgrade_url` ("Plans" below, `docs/plans.md`) |
+| `billing.unavailable` | 503 | a billing route while the Stripe env fields aren't all set ("Billing") |
+| `billing.forbidden` | 403 | checkout or portal by a caller who isn't the org's admin, or a token without `org_id` |
+| `billing.plan_not_allowed` | 400 | Pro for a team org, or Team for a personal org |
+| `billing.already_subscribed` | 409 | checkout for the plan the org already has (the portal changes it) |
+| `billing.no_customer` | 404 | portal for an org that never checked out |
+| `billing.bad_signature` | 400 | webhook without a valid `Stripe-Signature` within 5 minutes |
+| `billing.stripe` | 502 | Stripe unreachable or refused; its message, never a key |
+| `billing.webhook_failed` | 500 | a webhook event couldn't be applied (not marked seen: Stripe retries) |
 
 ## Environments and secrets
 
@@ -340,8 +359,10 @@ Stable `area.kind` codes, same form as the app's `error.code`
 | PostHog person deletion (optional, `docs/telemetry.md` "Account deletion") | Worker secret `POSTHOG_PERSONAL_API_KEY`, vars `POSTHOG_PROJECT_ID`, `POSTHOG_API_HOST` | same |
 | Environment name (`THEODORE_ENV` var; `deployment.environment.name`) | `staging` | `production` |
 | New Relic OTLP endpoint (`THEODORE_OTLP_ENDPOINT` var) | `https://otlp.nr-data.net` in `wrangler.toml` | same |
+| Plan enforcement (`PLANS_ENFORCE` var, "Plans" below) | `off` | `off` |
 | New Relic license key (`THEODORE_OTLP_HEADERS`, `api-key=<key>`) | Worker secret, from GitHub ("Accounts" below) | same |
 | Blob bucket (`BLOBS` binding, R2) | `theodore-blobs-staging` | `theodore-blobs` |
+| Stripe ("Billing" below), **not set yet** | Worker secrets `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`; vars `STRIPE_PRICE_PRO`, `STRIPE_PRICE_TEAM`, `STRIPE_PRICE_OVERAGE`, `STRIPE_METER_EVENT` (test mode) | the same names, live mode |
 | Deployed by | push to `staging` | push to `main` |
 
 ### Accounts
@@ -506,9 +527,76 @@ Needed before the first deploy works; done.
    pnpm exec wrangler r2 bucket lifecycle list theodore-blobs          # check
    ```
 
+   **Before `PLANS_ENFORCE` is turned on** (one time, by the owner; not
+   done yet): the paid plans' 30-day rule on prefix `blobs-30d/` ("Plan
+   limits" below). Without it, paid blobs would never expire:
+
+   ```
+   pnpm exec wrangler r2 bucket lifecycle add theodore-blobs-staging expire-blobs-30d blobs-30d/ --expire-days 30 -y
+   pnpm exec wrangler r2 bucket lifecycle add theodore-blobs expire-blobs-30d blobs-30d/ --expire-days 30 -y
+   ```
+
    The `CLOUDFLARE_API_TOKEN` in CI needs no R2 permission: the deploy only
    binds a bucket that exists. Local `wrangler dev` simulates
    `theodore-blobs-local`; nothing to create.
+
+## Billing
+
+Stripe sells Pro and Team on the web (`cloud/src/billing`, no SDK: a small
+`fetch` client behind `StripeApi`, `FakeStripe` in tests). The billing
+subject is the org (`org_id`); plans and numbers live in
+`cloud/src/plans/contract.ts`. The iOS app never buys (App Store 3.1.1).
+
+```text
+web /pricing ─▶ POST /v1/billing/checkout {plan, seats?}   (org admin)
+                  customer (metadata.org_id) ─▶ Checkout session ─▶ { url }
+Stripe ─▶ POST /v1/billing/webhook  (Stripe-Signature, 5 min tolerance)
+            event id seen? ─▶ 200, nothing
+            org = metadata.org_id ─▶ Plans DO: subscription row (newer event wins)
+web ─▶ POST /v1/billing/portal ─▶ { url }  (seats, card, cancel, invoices)
+cron / Plans alarm ─▶ reportOverage(org) ─▶ meter event (minutes, identifier org:upTo)
+```
+
+| Event | Does |
+| --- | --- |
+| `checkout.session.completed` | fetches the subscription, records it |
+| `customer.subscription.created`, `.updated` | records plan (price id), seats (quantity), status, period |
+| `customer.subscription.deleted` | Free, `canceled` (an old subscription never undoes a newer one) |
+| `invoice.paid`, `invoice.payment_failed` | fetches the subscription, records its status |
+
+- Pro: personal orgs only. Team: team orgs only, one seat per member;
+  `syncSeats(org, n)` sets the quantity (prorated), not wired to membership
+  changes yet.
+- Overage is metered in minutes (meter aggregation "sum"); the overage price
+  is per hour, so it divides by 60.
+- An event is applied first, then marked seen; a failed apply answers
+  5xx unmarked and Stripe redelivers it. Re-applying is harmless (the
+  newer event wins, an equal one changes nothing).
+- Without every Stripe env field each billing route answers
+  `503 billing.unavailable`.
+
+### Billing: one-time setup (owner)
+
+Not done yet. Test mode first (staging), then live mode (production):
+
+1. Stripe → Products: **Pro** (monthly, per org) and **Team** (monthly,
+   per seat, quantity = seats). Their price ids ─▶ `STRIPE_PRICE_PRO`,
+   `STRIPE_PRICE_TEAM`. Amounts from `PLANS` in `cloud/src/plans/contract.ts`.
+2. Billing → Meters: a meter, aggregation **sum**, event payload keys
+   `stripe_customer_id` and `value`; its event name ─▶ `STRIPE_METER_EVENT`.
+3. A metered price on that meter, per hour (`transform_quantity` divide by
+   60, round up) ─▶ `STRIPE_PRICE_OVERAGE`.
+4. Webhook endpoint `https://api.theodore.cloud/v1/billing/webhook`
+   (staging: `https://api-staging.theodore.cloud/v1/billing/webhook`),
+   events: `checkout.session.completed`, `customer.subscription.created`,
+   `customer.subscription.updated`, `customer.subscription.deleted`,
+   `invoice.paid`, `invoice.payment_failed`. Its signing secret ─▶
+   `STRIPE_WEBHOOK_SECRET`.
+5. Customer portal: allow plan quantity changes (seats), cancel, payment
+   method, invoices; return URL `https://theodore.cloud/pricing`.
+6. The secret key and the webhook secret as GitHub secrets, put on the
+   Workers by the deploy like the others; the price ids and the meter name
+   as `wrangler.toml` vars per environment.
 
 ## Fleet
 
@@ -788,17 +876,21 @@ sender    ─PUT /v1/fleet/blobs/<blob>/<i>  x-theodore-chunks: N  Bearer JWT─
   ─▶ verify (401 fleet.unauthorized, 403 fleet.no_org) ─▶ RL_USER (429 cloud.rate_limited)
   ─▶ N in 1..=64, i < N, blob id 32 hex?                 no ─▶ 400 fleet.invalid
   ─▶ Content-Length?  none ─▶ 411 fleet.invalid    over 4 MiB + 64 ─▶ 413 fleet.too_large
-  ─▶ blobs/_owner/<blob>  none ─▶ written {org_id, chunks}
-                          another org's, or another N ─▶ 400 fleet.invalid
-  ─▶ OrgHub(org) POST /v1/fleet/blob-quota {bytes}  over ─▶ 429 fleet.quota
-  ─▶ R2 put blobs/<org>/<blob>/<i> ◀─ request.body streamed (never buffered here)
+  ─▶ blobs/_owner/<blob>  another org's, or another N ─▶ 400 fleet.invalid
+  ─▶ OrgHub(org) POST /v1/fleet/blob-quota {bytes, blob, index, chunks}
+       over the plan's file size ─▶ 402 plan.limit_reached ("Plan limits")
+       over today's quota        ─▶ 429 fleet.quota
+       ─▶ 200 {retention_days}
+  ─▶ owner mark none ─▶ written {org_id, chunks, prefix}: prefix chosen once,
+       blobs/ (24 h) or, retention_days ≥ 30, blobs-30d/
+  ─▶ R2 put <prefix><org>/<blob>/<i> ◀─ request.body streamed (never buffered here)
      custom metadata {uploader, org_id, chunks, uploaded_at}
   ─▶ 204           a retry of the same <i> overwrites ─▶ 204
-recipient ─GET …/<blob>/<i>─▶ R2 get blobs/<org>/<blob>/<i> ─▶ 200 application/octet-stream,
-             Content-Length, streamed │ none for this org ─▶ 404 fleet.blob_not_found
-          ─DELETE …/<blob>─▶ list blobs/<org>/<blob>/ ─▶ delete them and the owner mark ─▶ 204
+recipient ─GET …/<blob>/<i>─▶ R2 get blobs/<org>/<blob>/<i>, else blobs-30d/… ─▶ 200
+             application/octet-stream, Content-Length, streamed │ neither ─▶ 404 fleet.blob_not_found
+          ─DELETE …/<blob>─▶ list both prefixes' <org>/<blob>/ ─▶ delete them and the owner mark ─▶ 204
              (nothing there, or another org's blob ─▶ 204, nothing deleted)
-R2 lifecycle rule, prefix blobs/, 1 day ─▶ whatever was never fetched or deleted
+R2 lifecycle rules: blobs/ 1 day, blobs-30d/ 30 days ─▶ whatever was never fetched or deleted
 ```
 
 | | Value | Over it |
@@ -806,7 +898,8 @@ R2 lifecycle rule, prefix blobs/, 1 day ─▶ whatever was never fetched or del
 | one chunk | 4 MiB + 64 bytes (`Content-Length`, required) | `413 fleet.too_large`; no length `411 fleet.invalid` |
 | chunks per blob (`x-theodore-chunks`) | 1 to 64, the same on every PUT of the blob | `400 fleet.invalid` |
 | per user per UTC day, per org | 1 GiB uploaded, 2000 chunks | `429 fleet.quota`; the chunk isn't stored |
-| a blob in R2 | 24 h (`BLOB_TTL_HOURS`, the lifecycle rule) | gone; the recipient deletes it sooner |
+| one file (plaintext) | the plan's `fileMaxBytes` (Free 25 MiB, Pro/Team 500 MiB), with `PLANS_ENFORCE` on | `402 plan.limit_reached`; the chunk isn't stored nor counted |
+| a blob in R2 | 24 h (`BLOB_TTL_HOURS`, `blobs/`); paid plans with `PLANS_ENFORCE` on: 30 days (`blobs-30d/`) | gone; the recipient deletes it sooner |
 
 - **Who may read.** Any member of the org: the chunk's key carries the
   caller's `org_id`, so another org's GET is a `404`, its DELETE a no-op.
@@ -820,8 +913,11 @@ R2 lifecycle rule, prefix blobs/, 1 day ─▶ whatever was never fetched or del
 - **Owner mark.** `blobs/_owner/<blob>` (org ids never start with `_`)
   pins a blob id to the first org and chunk count that used it, so a
   second org can't add chunks under the same id and a sender can't change
-  `N` midway. `DELETE` removes it with the chunks; the lifecycle rule
-  covers it too.
+  `N` midway, and records the retention prefix the first chunk chose, so
+  every chunk of a blob lives under one prefix whatever the plan does
+  meanwhile (no `prefix`: a blob from before plans, `blobs/`). `DELETE`
+  removes it with the chunks; the 24 h rule covers it too, so a GET of a
+  30-day blob doesn't need it: it looks under `blobs/`, then `blobs-30d/`.
 - **Quota.** Cloudflare's rate-limiting bindings count a minute at most,
   so the day's bytes and chunks live in the org's `OrgHub`: table
   `blob_quota (user_id, day, bytes, chunks)`, one row per user and UTC day,
@@ -838,9 +934,56 @@ R2 lifecycle rule, prefix blobs/, 1 day ─▶ whatever was never fetched or del
   recipient about one: the sender names the blob id, chunk count and key in
   a signed fleet message (`docs/fleet.md`).
 
-Tests (`test/fleet-blobs.test.ts`): the routes against an in-memory R2
+Tests (`test/fleet-blobs.test.ts`, the plan's size and retention in
+`test/fleet-plans.test.ts`): the routes against an in-memory R2
 (`FakeR2`) and a `BlobQuota` over node:sqlite behind the DO's own handler;
 the quota path through the real `OrgHub` shell.
+
+### Plan limits
+
+The relay enforces the org's plan (the catalog: `src/plans/contract.ts`,
+`docs/plans.md`) where it enforced fixed limits before. Code:
+`src/fleet/plan-gate.ts`, used by the hub and the blob quota call.
+
+```
+hello of a NEW device ─┐
+history prune         ─┼─▶ PlanGate.get(org) ── memory, 60 s per org ──▶ planLimits(org)
+blob chunk (in the DO)─┘        │ no source, or it failed (logged): null ─▶ today's limits
+                                ▼
+          over the plan?  PLANS_ENFORCE = "on" ─▶ refuse plan.limit_reached
+                          anything else        ─▶ log `plan would refuse` {limit, plan}
+                                                  (once an hour per org and limit), go on
+```
+
+- **Where the limits come from.** `planLimitsFor(env)` in
+  `src/fleet/org-hub.ts`, marked `▶ PLAN LIMITS`: the one spot the Plans
+  client plugs in. Until it does, every org is unknown: nothing changes.
+- **Devices.** A new device registration past `min(plan.devices, 20)` of
+  the user's devices (the cloud's `mcp` device never counted) is refused:
+  `error{plan.limit_reached, "devices: at most 3 devices on Free
+  https://theodore.cloud/pricing"}`, close 4003. A device already
+  registered (by id, or by its key after losing its id) always connects.
+- **History.** Finished spaces quiet longer than `historyDays` lose their
+  events and `chat_message` mirrors; `lost_to` covers them, so the phone
+  shows gaps. Never a due term of the alarm: a pruned space has nothing
+  left to prune, so it can't keep the alarm due (`fleet alarm stuck`).
+  The 30-day offline-host prune still forgets whole spaces.
+- **File size.** Plaintext over `fileMaxBytes` is `402`, body
+  `{ code, error: { code: 'plan.limit_reached', message, limit:
+  'file_size', upgrade_url } }`. Two exact rules (`fileOver`): the
+  declared chunk count (every chunk but the last holds 4 MiB, so N chunks
+  are more than (N − 1) × 4 MiB) refuses a too-big file at its first PUT;
+  the chunks' sealed bytes counted per blob (`blob_chunks`, − 16 bytes tag
+  each) refuse the chunk that crosses it.
+- **Retention.** With enforce on, a paid plan's new blob goes under
+  `blobs-30d/` (its own 30-day lifecycle rule, a one-time owner step in
+  "Setup"); Free, enforce off and every older blob stay on `blobs/` (24 h).
+  The R2 prefix is the longest rule that doesn't outlive the plan's
+  `fileRetentionDays`.
+- **Fail open.** A Plans lookup that throws is logged (`plan lookup
+  failed`) and counts as unknown for 60 s.
+
+Tests: `test/fleet-plans.test.ts`.
 
 ### One-shot requests over HTTP
 
@@ -882,6 +1025,7 @@ Storage (DO SQLite):
 | `gone_users` | a deleted account's user id, refused until `until_ms` (24 h) ("Account deletion") |
 | `forgotten` | space ─ user, until (180 days): a space dropped on purpose (pruned, evicted at the cap, its start refused, its host removed), so a host's hello doesn't make it again (docs/fleet.md "Hub reset"); dropped with a schema reset |
 | `blob_quota` | (user, UTC day) ─ bytes and chunks uploaded through `/v1/fleet/blobs` ("Blobs"); not part of a schema reset |
+| `blob_chunks` | (blob, chunk) ─ uploader, sealed bytes, when: a blob's size counted chunk by chunk for the plan's file size ("Plan limits"); rows older than 2 days dropped on the next count; not part of a schema reset |
 | `meta` | `schema` = 7; on any other value every table but `devices`, `conns`, `push_tokens`, `delegations` and `gone_users` is dropped (older rows carry older signatures); a new table (`confirms`) needs no bump. `mcp_schema` = 2 for the MCP device's own tables ("MCP" below) |
 
 Limits:
@@ -890,13 +1034,14 @@ Limits:
 | --- | --- | --- |
 | frame | 256 KiB (UTF-8 bytes) | `fleet.too_large`, close 1009 |
 | rate per connection | 50 msgs/s, burst 500 | frame dropped, `fleet.rate_limited` (once a second) |
-| devices per user | 20 | `fleet.too_many_devices`, close 4003 |
+| devices per user | 20; with `PLANS_ENFORCE` on, a new one past the plan's (Free 3, Pro/Team 10; the `mcp` device not counted, registered ones never kicked) | `fleet.too_many_devices`, close 4003; over the plan: `plan.limit_reached`, close 4003 |
 | open sockets per user (said hello or not) | 10 | `fleet.too_many_connections`, close 1008 (redial) |
 | requests in flight per user | 100 | `refused{fleet.busy}` |
 | spaces per user (pending starts count) | 200 | the oldest finished (stopped/failed) one is forgotten; none: `refused{fleet.too_many_spaces}` |
 | open questions | 20 per space, 100 per user | `error{fleet.busy}` (the host's own card stays) |
 | open confirms | 20 per user, 5 min each | `error{fleet.busy}` (the host's own prompt stays) |
 | a space whose host is offline | 30 days | forgotten with its events and questions (checked on any hello and alarm) |
+| a finished (idle/stopped/failed) space's history, with `PLANS_ENFORCE` on | the plan's `historyDays` since its last activity (Free 7, Pro/Team 90) | its events and message mirrors go (the phone sees gaps), the row and its `space` / `sub_space` mirrors stay (checked on any hello and alarm, 50 spaces at a time) |
 | device info | 8 KiB | `fleet.too_large` |
 | one space event | 64 KiB | `fleet.too_large` |
 | stored event bytes per space (body length; ring and mirrors together) | 16 MiB, and 500 ring events (mirrors not counted) | the ring's oldest go; if the mirrors alone leave no room: `error{fleet.busy}`, not stored |
@@ -922,7 +1067,7 @@ the socket with the code as the reason:
 | Close | Codes | Device adapter |
 | --- | --- | --- |
 | 4001 | `fleet.unauthorized`, `fleet.no_org` (incl. expired token): only a token refused for what it is (signature, claims, user, org) | fatal, no redial |
-| 4003 | `fleet.key_mismatch`, `fleet.version`, `fleet.too_many_devices` | fatal, no redial |
+| 4003 | `fleet.key_mismatch`, `fleet.version`, `fleet.too_many_devices`, `plan.limit_reached` | fatal, no redial |
 | 4000 | a newer connection of the same device took over | — |
 | 1008 / 1009 | `fleet.bad_signature`, `fleet.bad_message` before hello, `fleet.too_many_connections`, `fleet.too_large` | redial |
 | 1011 | `fleet.unavailable`: the token couldn't be checked (JWKS unreachable) | redial with backoff |
@@ -1119,6 +1264,31 @@ Per environment (staging, production):
       already expire most); Client ID Metadata Documents
       (`clientIdMetadataDocumentEnabled` + the `global_fetch_strictly_public`
       compatibility flag; off now, DCR covers Claude Code and claude.ai).
+
+## Plans
+
+Plans, billing and quotas: `docs/plans.md` (catalog, limits, Stripe,
+what each client shows). The cloud side is `cloud/src/plans/`; the one
+catalog is `cloud/src/plans/contract.ts`.
+
+```
+Worker ─▶ plansClient(env, org_id) ─▶ Plans DO (binding PLANS, idFromName(org_id), SQLite)
+            subscription · ledger (per run, split at period boundaries) · leases · Stripe event ids
+GET /v1/plan ─▶ entitlements (fresh); other callers cache 60 s per isolate
+cloud spaces ─▶ canStart (machine ─▶ parallel ─▶ minutes; ok reserves a lease)
+             ─▶ usage (interim every ~5 min, final releases the lease; 15 min silent: released)
+```
+
+- A Durable Object of its own, not OrgHub: a hub can lose its storage
+  (`docs/fleet.md` "Hub reset"), the ledger must not. One object per org
+  counts and reserves in one call, so `canStart` is atomic.
+- Period: the Stripe billing period of a paid plan, else the UTC calendar
+  month; a new period starts from zero.
+- `PLANS_ENFORCE` (var, `off` everywhere today): `on` refuses with
+  `plan.limit_reached` (HTTP 402, devices 403); anything else allows and logs
+  `plan would refuse`.
+- No `PLANS` binding (a bare `wrangler dev`): every org is Free, nothing used,
+  nothing refused.
 
 ## License
 

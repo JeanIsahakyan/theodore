@@ -281,8 +281,10 @@ pub(crate) enum Answer {
     /// The target's verified refusal: its code (`safe_code`) and its
     /// words, at most [`ERROR_TEXT_MAX`] characters.
     Err { code: String, message: String },
-    /// The cloud's own unsigned refusal (`refused`): its code only.
-    Refused { code: String },
+    /// The cloud's own unsigned refusal (`refused`): its code only, and
+    /// for `plan.limit_reached` its words (`"<limit>: <text> <url>"`), so
+    /// the UI can offer the upgrade. Never handed to an agent.
+    Refused { code: String, words: Option<String> },
 }
 
 /// Most characters of a verified refusal's words that reach the UI or an
@@ -1525,7 +1527,11 @@ impl Core {
                 rejection,
             } => self.fleet_on_claim(&req_id, claimed, rejection),
             ServerMessage::Reply { envelope } => self.fleet_on_reply(envelope).await,
-            ServerMessage::Refused { req_id, code, .. } => self.fleet_on_refused(&req_id, &code),
+            ServerMessage::Refused {
+                req_id,
+                code,
+                message,
+            } => self.fleet_on_refused(&req_id, &code, &message),
             ServerMessage::SpaceEvent { envelope } => self.fleet_on_event(envelope).await,
             ServerMessage::SpaceGap { space, from, to } => self.fleet_on_gap(&space, from, to),
             ServerMessage::Ask { envelope, via } => self.fleet_on_ask(envelope, via).await,

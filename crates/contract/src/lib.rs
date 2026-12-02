@@ -1311,6 +1311,7 @@ pub fn types() -> specta::Types {
         .register::<AccountOrganizationRef>()
         .register::<AccountOrganizationChoice>()
         .register::<AccountOrganization>()
+        .register::<AccountPlan>()
         .register::<AccountEntry>()
         .register::<AccountSwitchRequest>()
         .register::<FleetStatus>()

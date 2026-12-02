@@ -37,6 +37,7 @@ import { AutoControl } from './AutoControl';
 import { Fingerprint, TrustConfirm } from './TrustConfirm';
 import { isBuildMode } from '../space/mode';
 import { RUN_ELSEWHERE } from '../space/spaces';
+import { ErrorOrUpgrade } from '../PlanCard';
 
 const swallow = () => {
   // toasted by api.ts
@@ -135,7 +136,7 @@ const ThisDevice = observer(function ThisDevice() {
       </div>
       {status.enabled && !status.connected && status.error && (
         <div role="alert" className="fleet-error px-4 pb-3 text-xs text-danger">
-          {status.error}
+          <ErrorOrUpgrade text={status.error} />
         </div>
       )}
       <Separator />

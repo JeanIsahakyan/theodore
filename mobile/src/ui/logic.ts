@@ -4,6 +4,7 @@
  * the desktop so both read the same.
  */
 import type { FleetMode } from '../gen/fleet';
+import { LIMIT_REACHED, limitPrompt } from '../plans/plan';
 import type {
   FleetDeviceView,
   QuestionView,
@@ -273,14 +274,26 @@ export function refusalCode(e: unknown): string | null {
   const own = (e as { code?: unknown } | null)?.code;
   if (typeof own === 'string' && own) return own;
   const raw = e instanceof Error ? e.message : typeof e === 'string' ? e : '';
-  return /\bfleet\.[a-z_]+/.exec(raw)?.[0] ?? null;
+  return /\b(?:fleet|plan)\.[a-z_]+/.exec(raw)?.[0] ?? null;
 }
 
-/** Any thrown value as a sentence; a fleet refusal by what to do about it. */
-export function errorText(e: unknown): string {
+/**
+ * Any thrown value as a sentence; a fleet refusal by what to do about it.
+ * A plan limit (`plan.limit_reached`, docs/mobile.md "Plan and billing")
+ * reads as its own text; off iOS the pricing link stays on it, on iOS
+ * (App Store 3.1.1) it is text only.
+ */
+export function errorText(
+  e: unknown,
+  os: string = process.env.EXPO_OS ?? 'web',
+): string {
   const raw = e instanceof Error ? e.message : typeof e === 'string' ? e : null;
   if (raw === null) return 'Something went wrong. Try again.';
   const code = refusalCode(raw);
+  if (code === LIMIT_REACHED) {
+    const { text, upgradeUrl } = limitPrompt(raw, os);
+    return upgradeUrl ? `${text} ${upgradeUrl}` : text;
+  }
   return (code && FLEET_HINTS[code]) || raw;
 }
 

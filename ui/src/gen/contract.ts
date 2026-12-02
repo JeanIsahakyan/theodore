@@ -52,6 +52,38 @@ export type AccountOrganizationRef = {
 	role: string | null,
 };
 
+/**
+ *  `account_plan`: the active account's organization's plan and usage
+ *  (cloud `GET /v1/plan`, docs/plans.md), for Settings → Account. Plan
+ *  and status are the cloud's strings, so a plan added later still shows.
+ */
+export type AccountPlan = {
+	org_id: string,
+	/**  `free`, `pro`, `team`. */
+	plan: string,
+	/**  `none`, `active`, `trialing`, `past_due`, `canceled`. */
+	status: string,
+	seats: number,
+	/**  Devices per user. */
+	devices: number,
+	/**  Cloud minutes included this billing month (Team: pooled over seats). */
+	cloud_minutes_included: number,
+	/**  Cloud minutes used this billing month. */
+	cloud_minutes_used: number,
+	/**  Cloud spaces that may run at once, and running now. */
+	parallel_cloud_spaces: number,
+	running_cloud_spaces: number,
+	/**  Past the included minutes: billed per hour (`true`) or refused. */
+	overage: boolean,
+	/**  The billing month, unix ms; usage resets at its end. */
+	period_start_ms: number,
+	period_end_ms: number,
+	/**  The user may manage billing (an org admin): "Manage billing". */
+	can_manage_billing: boolean,
+	/**  Where "Compare plans" points. */
+	upgrade_url: string,
+};
+
 export type AccountSignInMethod =
 /**
  *  Hosted sign-in page in the system browser, back to the app through

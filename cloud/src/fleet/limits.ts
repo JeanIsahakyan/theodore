@@ -4,6 +4,8 @@
  * carries types only); the rest are the cloud's own (docs/cloud.md "Fleet").
  */
 
+import { LIMIT_REACHED } from '../plans/contract';
+
 export const PROTOCOL_VERSION = 13;
 /**
  * The oldest protocol still accepted. Protocol-3 connections never see
@@ -206,7 +208,7 @@ export const close = {
   REPLACED: 4000,
   /** Auth: unauthorized, no_org, expired token. */
   AUTH: 4001,
-  /** Forbidden: key_mismatch, version, too_many_devices. */
+  /** Forbidden: key_mismatch, version, too_many_devices, plan.limit_reached. */
   FORBIDDEN: 4003,
   /** The cloud couldn't check the token (JWKS down): not fatal, redial. */
   UNAVAILABLE: 1011,
@@ -220,8 +222,9 @@ export function closeCodeFor(code: string): number {
       return close.AUTH;
     case codes.KEY_MISMATCH:
     case codes.VERSION:
-    // Redialing can't help until a device is removed.
+    // Redialing can't help until a device is removed (or the plan grows).
     case codes.TOO_MANY_DEVICES:
+    case LIMIT_REACHED:
       return close.FORBIDDEN;
     case codes.TOO_LARGE:
       return close.TOO_BIG;

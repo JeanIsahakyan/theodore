@@ -12,7 +12,7 @@ const screens = (dir: string) =>
     .sort();
 
 describe('signed-in routes', () => {
-  it('has Home, a space, a space link, its sub-spaces, its files, Devices, Settings, the sheets and the /start redirect', () => {
+  it('has Home, a space, a space link, its sub-spaces, its files, Devices, Settings, the web /upgrade, the sheets and the /start redirect', () => {
     expect(screens(app)).toEqual([
       'accounts-sheet.tsx',
       'activity-sheet.tsx',
@@ -27,6 +27,7 @@ describe('signed-in routes', () => {
       'space/',
       'start.tsx',
       'sub-space/',
+      'upgrade.tsx',
     ]);
     expect(readdirSync(join(app, 'space'))).toEqual(['[id].tsx']);
     // A space link, https://theodore.cloud/s/<id> (docs/mobile.md "Space

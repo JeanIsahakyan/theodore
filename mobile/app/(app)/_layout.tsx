@@ -1,7 +1,7 @@
 /**
  * The signed-in shell: the drawer (web: the sidebar) around a stack with
  * Home (`/`, a new space) at its root. Groups don't change URLs: `/`,
- * `/space/<id>`, `/devices`, `/settings` (its pages `/settings/organization`,
+ * `/space/<id>`, `/devices`, `/upgrade` (web: Checkout; native: back to settings), `/settings` (its pages `/settings/organization`,
  * `/settings/device`, `/settings/about`, `/settings/collected`); `/start`
  * redirects to `/`.
  *
@@ -138,6 +138,7 @@ export default function AppLayout() {
           />
           <Stack.Screen name="file/[space]" options={pushed('File')} />
           <Stack.Screen name="devices" options={pushed('Devices')} />
+          <Stack.Screen name="upgrade" options={pushed('Upgrade')} />
           <Stack.Screen name="settings/index" options={pushed('Settings')} />
           <Stack.Screen
             name="settings/organization"
