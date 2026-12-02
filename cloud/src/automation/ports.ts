@@ -24,8 +24,10 @@ export const PRICING_URL = 'https://theodore.cloud/pricing';
 
 /**
  * Plans: no plan module yet, so automation is off for everyone.
- * TODO(plans-billing-quotas): replace with the coordinator's
- * `entitlements` module (`EntitlementsPort.automation`: Pro and Team).
+ * TODO(plans-billing-quotas): once src/plans/ lands (DO binding `PLANS`),
+ * the adapter is: `(await plansClient(env, org).entitlements(org, now))
+ * .limits.automation` ─▶ allowed; else `{allowed: false, upgrade_url:
+ * PRICING_URL}` (src/plans/contract.ts; the billing subject is the org).
  */
 export const defaultEntitlements: EntitlementsPort = {
   automation: async () => ({ allowed: false, upgrade_url: PRICING_URL }),
