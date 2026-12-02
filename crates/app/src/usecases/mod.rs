@@ -52,6 +52,7 @@ pub mod space_feedback;
 pub mod space_fix_ci;
 pub(crate) mod space_handoff;
 pub mod space_hooks;
+pub(crate) mod space_hosted_turn;
 pub mod space_limits;
 pub(crate) mod space_live_diff;
 pub(crate) mod space_mentions;
