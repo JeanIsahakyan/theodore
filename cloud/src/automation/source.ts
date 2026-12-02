@@ -1,6 +1,6 @@
 /**
  * The automation device's signed request bodies. A `start_space` carries
- * `source` (protocol 14, docs/automation.md "On the wire"). src/mcp/crypto.ts
+ * `source` (protocol 15, docs/automation.md "On the wire"). src/mcp/crypto.ts
  * `opInOrder` doesn't write `source`, so a start is written here in Rust's
  * field order, `source` after `attachments` and left out when absent
  * (`skip_serializing_if = "Option::is_none"`). test/fleet-source.test.ts
@@ -36,7 +36,8 @@ export function sourceInOrder(s: SpaceSource | WireSource): SpaceSource {
 
 /**
  * The op as serde writes `RemoteOp::StartSpace`: every field in order,
- * absent options `null`, `attachments` `[]`, then `source` only if set.
+ * absent options `null`, `attachments` `[]`, `machine` (protocol 14),
+ * then `source` only if set (protocol 15).
  */
 export function startSpaceInOrder(
   op: StartSpaceWithSource,
@@ -53,6 +54,7 @@ export function startSpaceInOrder(
     parent: op.parent ?? null,
     depth: op.depth,
     attachments: op.attachments ?? [],
+    machine: op.machine ?? null,
   };
   if (op.source) out.source = sourceInOrder(op.source);
   return out;

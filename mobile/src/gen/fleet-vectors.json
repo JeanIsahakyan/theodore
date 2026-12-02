@@ -115,6 +115,14 @@
     "signature": "39Xlj9YS6GEUonenGrX6efEwbJRSL83z/V11fadY3idmGo/2s5UGJdV5xgd+LXxd6yYBc82HbEnC7gjuHApBAQ=="
   },
   "seed_b64": "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=",
+  "start_space": {
+    "body": "{\"req_id\":\"req_vector\",\"origin_device\":\"dev_00000000-0000-4000-8000-000000000001\",\"target_device\":\"dev_00000000-0000-4000-8000-000000000002\",\"target_key\":\"target-key\",\"issued_at_ms\":1700000000000,\"op\":{\"op\":\"start_space\",\"space\":\"rs_vector\",\"project_id\":\"github:acme/widgets\",\"goal\":\"fix the login redirect\",\"mode\":\"edit\",\"agent\":null,\"model\":null,\"effort\":null,\"parent\":null,\"depth\":0,\"attachments\":[],\"machine\":null}}",
+    "signature": "JY7UF0Se3GVtJLK5nxqmuwL2/PKJaqdMc38siF2mIbMebdywDqUkWxWRA7YCQ2HPYAZeZ2NOrghtEo5CuaMrBA=="
+  },
+  "start_space_source": {
+    "body": "{\"req_id\":\"req_vector\",\"origin_device\":\"dev_00000000-0000-4000-8000-000000000001\",\"target_device\":\"dev_00000000-0000-4000-8000-000000000002\",\"target_key\":\"target-key\",\"issued_at_ms\":1700000000000,\"op\":{\"op\":\"start_space\",\"space\":\"rs_vector\",\"project_id\":\"github:acme/widgets\",\"goal\":\"fix the login redirect\",\"mode\":\"edit\",\"agent\":null,\"model\":null,\"effort\":null,\"parent\":null,\"depth\":0,\"attachments\":[],\"machine\":null,\"source\":{\"kind\":\"github\",\"url\":\"https://github.com/acme/widgets/issues/12\",\"title\":\"acme/widgets#12: Fix the login redirect\",\"repo\":\"acme/widgets\",\"branch\":null,\"base\":\"main\",\"ship\":\"draft_pr\",\"run_id\":\"run_vector\"}}}",
+    "signature": "JEcxOAd3kgDFDxK+k4Qr5Vk/bJnheCU8i+Eu+grUCiKJKVeRNXzrfxEdo47uJGGfESvw8MddVos0ZsgGtz67AQ=="
+  },
   "tags": {
     "ask": "theodore-fleet-ask-v3\u0000",
     "confirm": "theodore-fleet-confirm-v3\u0000",

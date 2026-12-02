@@ -822,6 +822,10 @@ export class Directory implements RunSink {
       });
       return { kind: 'refused', code: 'automation.no_target', run: run.id };
     }
+    if (overQuota(r.code)) {
+      await this.apply(run.id, quotaRefusal());
+      return { kind: 'refused', code: 'plan.limit_reached', run: run.id };
+    }
     await this.apply(run.id, { kind: 'failed', code: r.code });
     return { kind: 'failed', run: run.id, code: r.code };
   }
@@ -836,7 +840,11 @@ export class Directory implements RunSink {
     if (r.space) patch.space = r.space;
     if (r.device) patch.device = JSON.stringify(r.device);
     if (Object.keys(patch).length) this.patch(run.id, patch);
-    await this.apply(run.id, r.update);
+    const u = r.update;
+    await this.apply(
+      run.id,
+      u.kind === 'failed' && overQuota(u.code) ? quotaRefusal() : u,
+    );
   }
 
   /** The run's row moved by `u`, then the thread told. */
@@ -1028,6 +1036,19 @@ export class Directory implements RunSink {
   purgeOrg(org: string): void {
     this.store.purgeOrg(org);
   }
+}
+
+/**
+ * The cloud host's quota said no (`refused{fleet.quota_exceeded}` from the
+ * hub's `canStart` at start or wake, docs/cloud-spaces.md): told as the
+ * plan limit, with the upgrade link, not as a failure.
+ */
+function overQuota(code: string): boolean {
+  return code === 'fleet.quota_exceeded' || code === 'plan.limit_reached';
+}
+
+function quotaRefusal(): RunUpdate {
+  return { kind: 'refused', code: 'plan.limit_reached', link: PRICING_URL };
 }
 
 /** How a milestone moves a run; null: it changes nothing (stale). */

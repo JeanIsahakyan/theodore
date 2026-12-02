@@ -422,6 +422,22 @@ describe('automation connections', () => {
   });
 });
 
+describe('cloud quota', () => {
+  it('a cloud host over quota is the plan limit, with the upgrade link', async () => {
+    const { d, provider, hub } = await setup();
+    hub.dispatchResult = { ok: false, code: 'fleet.quota_exceeded' };
+    expect(await d.trigger(trigger())).toMatchObject({
+      kind: 'refused',
+      code: 'plan.limit_reached',
+    });
+    expect(provider.reports.at(-1)!.update).toEqual({
+      kind: 'refused',
+      code: 'plan.limit_reached',
+      link: 'https://theodore.cloud/pricing',
+    });
+  });
+});
+
 describe('account deletion', () => {
   it('purgeUser drops the user; purgeOrg drops everything of the org', async () => {
     const { d } = await setup();

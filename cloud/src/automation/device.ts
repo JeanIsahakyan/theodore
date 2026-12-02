@@ -11,7 +11,7 @@
  * dispatch(run) ─▶ online (hello if closed; ONLINE_MS more)
  *   ─▶ targets in run_on order, each tried once:
  *        cloud:    CloudSpacesPort.ensureHost{trust: us} ─▶ its key pinned
- *        computer: the repo's chosen one, online, protocol ≥ 14, pinned
+ *        computer: the repo's chosen one, online, protocol ≥ 15, pinned
  *                  here (POST /v1/automation/trust) with its key unchanged,
  *                  auto mode edit/full for us in its DeviceInfo
  *   ─▶ signed start_space{project github:<repo>, mode edit, source}
@@ -691,9 +691,6 @@ export class AutomationDevice implements AutomationDeviceApi {
       r = await this.env.cloud.ensureHost({
         org_id: i.org_id,
         user_id: i.user_id,
-        repo: i.repo,
-        // TODO(plans-billing-quotas): the machine from the user's plan.
-        machine: 'standard',
         trust: { device_id: me, public_key: row.public_key },
       });
     } catch {

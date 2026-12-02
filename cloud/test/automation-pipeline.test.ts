@@ -38,7 +38,7 @@ async function setup(o: { protocol?: number; auto?: boolean } = {}) {
   const w = wired();
   const { h, d, device } = w;
   const mac = await h.device(USER, 'mac');
-  mac.protocol = o.protocol ?? 14;
+  mac.protocol = o.protocol ?? 15;
   await mac.connect();
   const card = await device.card(ORG, USER);
   // The computer trusts the automation device and gives it auto mode Edit.
@@ -92,6 +92,7 @@ describe('automation pipeline', () => {
       'parent',
       'depth',
       'attachments',
+      'machine',
       'source',
     ]);
     expect(body.op.project_id).toBe('github:acme/app');
@@ -298,8 +299,8 @@ describe('automation pipeline', () => {
     expect(mac.take('request')).toEqual([]);
   });
 
-  it('skips a computer below protocol 14', async () => {
-    const { d, provider } = await setup({ protocol: 13 });
+  it('skips a computer below protocol 15', async () => {
+    const { d, provider } = await setup({ protocol: 14 });
     await d.trigger(trigger());
     expect(provider.kinds()).toEqual([
       'accepted',

@@ -22,7 +22,7 @@ Cron    Cloudflare Cron Trigger (*/5)  ──────┘        │ verify s
                          OrgHub(org) ─ automation device (in process, wire kind `mcp`)
                            │ cloud_first:    CloudSpacesPort.ensureHost ─▶ cloud device
                            │                 over quota / unavailable ─▶ a computer, if online
-                           │ computer_first: the chosen computer online, protocol ≥ 14,
+                           │ computer_first: the chosen computer online, protocol ≥ 15,
                            │                 trusts us? ─▶ it   else ─▶ cloud
                            ▼
                          signed start_space{…, source} ─▶ host ─▶ space runs (mode Edit)
@@ -57,8 +57,8 @@ space events (host-signed) ─▶ automation device ─▶ RunUpdate ─▶ Prov
 
 | `run_on` | First | Fallback |
 | --- | --- | --- |
-| `cloud_first` (default) | the user's cloud host (`ensureHost`, machine from the plan) | the chosen computer, if online and trusting the automation device |
-| `computer_first` | the chosen computer, online, protocol ≥ 14, trusting us, auto mode Edit | the cloud host |
+| `cloud_first` (default) | the user's cloud host (`ensureHost`; `machine: null` on the start: the plan's default) | the chosen computer, if online and trusting the automation device |
+| `computer_first` | the chosen computer, online, protocol ≥ 15, trusting us, auto mode Edit | the cloud host |
 
 Neither ─▶ `refused automation.no_target`, told in the thread.
 
@@ -70,12 +70,13 @@ it by fingerprint there and gave it auto mode Edit (Settings ─▶
 Integrations ─▶ "Run automation on this computer"). The cloud host is
 provisioned trusting it (`CloudSpacesPort.ensureHost{trust}`).
 
-## On the wire: `source` (protocol 14)
+## On the wire: `source` (protocol 15)
 
-`RemoteOp::StartSpace` gains `source: Option<SpaceSource>` (`#[serde(default,
-skip_serializing_if = "Option::is_none")]`: older envelopes are byte-for-byte
-the same). The hub routes a start with `source` only to a target on 14+
-(else `refused{fleet.upgrade_required}`).
+`RemoteOp::StartSpace` gains `source` after cloud spaces' `machine`
+(protocol 14, PR #313: merge it first): a flattened `StartSource` wrapper,
+so the key is left out when `None` (the TS export reads `source?:
+SpaceSource`). The hub routes a start with `source` only to a target on
+15+ (else `refused{fleet.upgrade_required}`).
 
 ```
 SpaceSource { kind: github | linear | slack | schedule, url, title, repo,
@@ -185,13 +186,18 @@ trigger ─▶ delivery seen? ─▶ dropped        connection? no ─▶ droppe
   summary), stopped ─▶ `stopped`, failed ─▶ `failed{automation.turn_failed}`.
   A start the target refuses (at once or by its signed reply) moves to the
   next target with a new `rs_` id, else `failed{<code>}`.
-- A computer is a target only if online, protocol ≥ 14, pinned here with
+- A computer is a target only if online, protocol ≥ 15, pinned here with
   its listed key unchanged, and its `DeviceInfo.mcp_auto` gives the
   automation device `edit` or `full` (unexpired).
+- Cloud host: `ensureHost({org_id, user_id, trust})`, one device per
+  (user, org), each space its own container; it trusts the automation
+  device for Edit, never Run. The hub's `canStart` runs at each start or
+  wake: `refused{fleet.quota_exceeded}` ─▶ the run is refused
+  `plan.limit_reached` with `https://theodore.cloud/pricing`.
 - Ports until the sibling modules land: entitlements say no (upgrade
-  `https://theodore.cloud/pricing`), `ensureHost` says `cloud.unavailable`
-  (TODOs in `ports.ts`, `org-hub.ts`, `index.ts`); the machine is
-  `standard`.
+  `https://theodore.cloud/pricing`; the adapter is named in `ports.ts`),
+  `ensureHost` says `cloud.unavailable` (cloud spaces' `cloudPorts` in
+  `src/fleet/cloud-device.ts` replaces it).
 
 ## Desktop
 

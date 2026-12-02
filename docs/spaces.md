@@ -300,7 +300,7 @@ it's left out after a Continue, the earlier round's PR having closed it.
 
 A space another device's automation started (GitHub, Linear, Slack, a
 schedule; docs/automation.md) arrives as a fleet `start_space` with a
-`source` (protocol 14, docs/fleet.md "Started by automation"). It is an
+`source` (protocol 15, docs/fleet.md "Started by automation"). It is an
 ordinary space plus `Space.source`, and it ships by itself:
 
 ```

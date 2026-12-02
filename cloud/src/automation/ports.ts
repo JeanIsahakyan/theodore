@@ -42,7 +42,6 @@ export const defaultCloudSpaces: CloudSpacesPort = {
   ensureHost: async () => ({
     ok: false,
     code: 'cloud.unavailable',
-    upgrade_url: null,
   }),
 };
 

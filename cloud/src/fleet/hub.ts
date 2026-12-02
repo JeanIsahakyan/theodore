@@ -1093,7 +1093,7 @@ export class Hub {
     if (targetConn && protocolOf(targetConn.state) < protocolFor(route.op)) {
       return refuse(codes.UPGRADE_REQUIRED, upgradeWords(route.op));
     }
-    // A start from automation (`source`, docs/automation.md): 14+ only.
+    // A start from automation (`source`, docs/automation.md): 15+ only.
     if (
       targetConn &&
       protocolOf(targetConn.state) < sourceProtocol(route.op, envelope.body)
@@ -2937,7 +2937,7 @@ function badToken(e: unknown): boolean {
 }
 
 /** The protocol that reads `start_space.source` (automation). */
-export const SOURCE_PROTOCOL = 14;
+export const SOURCE_PROTOCOL = 15;
 
 const SOURCE_UPGRADE_WORDS =
   'that computer runs an older Theodore: update it to run automation';

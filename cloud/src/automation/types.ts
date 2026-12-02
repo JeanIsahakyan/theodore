@@ -24,7 +24,7 @@ export type ShipAction = 'draft_pr' | 'push' | 'none';
 
 /**
  * Mirrors the Rust `SpaceSource` on `RemoteOp::StartSpace.source`
- * (crates/fleet-protocol, protocol 14). Same field names, same order.
+ * (crates/fleet-protocol, protocol 15). Same field names, same order.
  */
 export interface SpaceSource {
   kind: SourceKind;
@@ -210,21 +210,20 @@ export interface EntitlementsPort {
 export interface CloudSpacesPort {
   /**
    * The user's cloud host as a fleet device, provisioned (not necessarily
-   * awake: the first routed request wakes it). It trusts `trust` (our
-   * automation device) with auto mode Edit. `quota_exceeded`: canStart said no.
+   * awake: the first routed request wakes it), one per (user, org); each
+   * space gets its own container, the repo from `project_id`, the size
+   * from the start's `machine` (null: the plan's default). It trusts
+   * `trust` (our automation device) with auto mode Edit, never Run. The
+   * quota is checked by the hub at each start or wake:
+   * `refused{fleet.quota_exceeded}` ─▶ `plan.limit_reached`.
+   * Implemented by cloud-spaces in `src/fleet/cloud-device.ts` (`cloudPorts`).
    */
   ensureHost(input: {
     org_id: string;
     user_id: string;
-    repo: string;
-    machine: 'small' | 'standard' | 'large';
     trust: { device_id: string; public_key: string };
   }): Promise<
     | { ok: true; device_id: string; public_key: string; name: string }
-    | {
-        ok: false;
-        code: 'plan.limit_reached' | 'cloud.unavailable';
-        upgrade_url: string | null;
-      }
+    | { ok: false; code: 'cloud.unavailable' }
   >;
 }

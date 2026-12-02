@@ -52,7 +52,14 @@ public_key: string;
 /**  Base64 signature over the challenge nonce's raw bytes. */
 signature: string; info: DeviceInfo;
 /**  Spaces this device hosts, with their last journaled seq. */
-spaces: SpaceCursor[] } |
+spaces: SpaceCursor[];
+/**
+ *  A cloud container (protocol 14): this connection is the shard
+ *  of the `DeviceKind::Cloud` device hosting exactly this one
+ *  space; requests and replies for it route here. `None` for
+ *  every other device.
+ */
+shard?: string | null } |
 /**  A fresh access token after the account refreshed. */
 { type: "reauth"; access_token: string } | { type: "presence"; focused: boolean; locked: boolean;
 /**  Ms since the last input in this app. */
@@ -106,6 +113,41 @@ idle_ms: number } |
  *  cloud moves only this host's rows of this user.
  */
 { type: "rehome"; previous: string; device: string };
+
+/**  One machine size as the cloud device offers it to this user now. */
+export type CloudMachine = {
+	size: MachineSize,
+	/**  Thousandths of a vCPU (500 = half a vCPU). */
+	cpu_millis: number,
+	memory_mib: number,
+	disk_gib: number,
+	/**  The user's plan allows this size. */
+	allowed: boolean,
+};
+
+/**
+ *  What the cloud device says about running spaces there for this user
+ *  (`DeviceInfo::cloud`, only on a `DeviceKind::Cloud` device): sizes and
+ *  the plan's hours, for the pickers' cost hint. Unsigned by any computer:
+ *  shown, never trusted for a decision (the cloud enforces its quota).
+ */
+export type CloudOffer = {
+	machines: CloudMachine[],
+	/**  `free`, `pro`, `team` (display only). */
+	plan: string,
+	/**  Container minutes used this billing period (the pool's, on Team). */
+	minutes_used: number,
+	/**  Minutes the plan includes this period; 0 when unknown. */
+	minutes_included: number,
+	/**  Cloud spaces that may run at once; and how many run now. */
+	parallel_limit: number,
+	running: number,
+	/**
+	 *  Agents whose token the user stored in the cloud (`claude`, `codex`,
+	 *  `gemini`): a start naming another is `fleet.agent_unavailable`.
+	 */
+	agents_connected: string[],
+};
 
 /**  What a request waiting for a person would do (`RemoteConfirm::action`). */
 export type ConfirmAction =
@@ -166,6 +208,11 @@ export type DeviceInfo = {
 	 *  kinds and on hosts older than this field.
 	 */
 	mcp_auto?: McpAutoState[],
+	/**
+	 *  Only on a `DeviceKind::Cloud` device (protocol 14): its sizes and
+	 *  the user's plan hours. `None` everywhere else.
+	 */
+	cloud?: CloudOffer | null,
 };
 
 export type DeviceKind =
@@ -183,7 +230,15 @@ export type DeviceKind =
  *  caps what it may do without a person (`FleetMode::Plan`); an Edit or
  *  Run from it waits for a yes on the host.
  */
-"mcp";
+"mcp" |
+/**
+ *  Theodore Cloud (docs/cloud-spaces.md): one per (user, org), its key
+ *  made and kept wrapped in the cloud. A target like a computer, but
+ *  nobody sits there (a daemon's rules for prompts), and each space it
+ *  hosts runs in its own container, which connects as a shard of this
+ *  device (`ClientMessage::Hello::shard`). Protocol 14.
+ */
+"cloud";
 
 export type DeviceOs = "macos" | "linux" | "windows" | "ios" | "android" |
 /**
@@ -249,6 +304,12 @@ export type FleetModelInfo = {
 	efforts?: string[],
 	default_effort?: string | null,
 };
+
+/**
+ *  The container size a cloud space runs on (docs/cloud-spaces.md
+ *  "Machines"). Protocol 14.
+ */
+export type MachineSize = "small" | "standard" | "large";
 
 /**
  *  Whether a host lets Claude via the cloud (`DeviceKind::Mcp`) edit or run
@@ -404,7 +465,12 @@ depth: number;
  */
 attachments?: BlobRef[];
 /**
- *  What started it when automation did (protocol 14,
+ *  The container size, for a start on a `DeviceKind::Cloud` target
+ *  (protocol 14); `None`: the plan's default. A computer ignores it.
+ */
+machine?: MachineSize | null;
+/**
+ *  What started it when automation did (protocol 15,
  *  docs/automation.md): the `source` key, left out when `None`, so a
  *  start without it is byte-for-byte what protocol 13 sent. The TS
  *  reads it as `source?: SpaceSource` (a flattened field in a
@@ -694,7 +760,7 @@ export type SpaceEventBody = {
 };
 
 /**
- *  `start_space.source` (protocol 14): what started the space when
+ *  `start_space.source` (protocol 15): what started the space when
  *  automation did. Field names and order are the cloud's `SpaceSource`
  *  (`cloud/src/automation/types.ts`). Checked by [`SpaceSource::validate`]
  *  before the start is claimed.
@@ -752,6 +818,8 @@ export const FLEET_CODES = {
 	INTERNAL: "fleet.internal",
 	DENIED: "fleet.denied",
 	TIMEOUT: "fleet.timeout",
+	QUOTA_EXCEEDED: "fleet.quota_exceeded",
+	CLOUD_UNAVAILABLE: "fleet.cloud_unavailable",
 	UNAUTHORIZED: "fleet.unauthorized",
 	NO_ORG: "fleet.no_org",
 	VERSION: "fleet.version",

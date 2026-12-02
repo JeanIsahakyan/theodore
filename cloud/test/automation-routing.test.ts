@@ -1,5 +1,5 @@
 // The hub's rule for automation starts: a `start_space` with `source` goes
-// only to a target on protocol 14+, else refused{fleet.upgrade_required},
+// only to a target on protocol 15+, else refused{fleet.upgrade_required},
 // when sent and again when an offline target comes back. Plus the hub
 // calls' caller check.
 import { describe, expect, it } from 'vitest';
@@ -37,8 +37,8 @@ async function pair(protocol: number) {
 }
 
 describe('automation start routing', () => {
-  it('refuses a start with source to a protocol-13 host', async () => {
-    const { origin, host } = await pair(13);
+  it('refuses a start with source to a protocol-14 host', async () => {
+    const { origin, host } = await pair(14);
     await origin.request(host.id!, withSource('rs_a'));
     expect(refusals(origin)).toEqual(['fleet.upgrade_required']);
     expect(host.take('request')).toEqual([]);
@@ -47,16 +47,16 @@ describe('automation start routing', () => {
     expect(host.take('request')).toHaveLength(1);
   });
 
-  it('routes it to a protocol-14 host', async () => {
-    const { origin, host } = await pair(14);
+  it('routes it to a protocol-15 host', async () => {
+    const { origin, host } = await pair(15);
     await origin.request(host.id!, withSource('rs_a'));
     expect(refusals(origin)).toEqual([]);
     const req = host.take('request')[0]!;
     expect(JSON.parse(req.envelope.body).op.source).toEqual(SOURCE);
   });
 
-  it('refuses it when an offline target comes back on 13', async () => {
-    const { origin, host } = await pair(13);
+  it('refuses it when an offline target comes back on 14', async () => {
+    const { origin, host } = await pair(14);
     await host.disconnect();
     await origin.request(host.id!, withSource('rs_a'));
     await origin.request(host.id!, startOp('rs_b'));

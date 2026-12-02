@@ -1,6 +1,6 @@
-// Protocol 14: a `start_space` may carry a `source` (an automation run,
+// Protocol 15: a `start_space` may carry a `source` (an automation run,
 // docs/automation.md). The hub accepts 14; the vectors carry it. The
-// routing rule (a start with a source only to 14+) is the core slice's.
+// routing rule (a start with a source only to 15+) is the core slice's.
 import { describe, expect, it } from 'vitest';
 import vectors from '../src/gen/fleet-vectors.json';
 import type { RemoteRequest } from '../src/gen/fleet';
@@ -11,9 +11,9 @@ import {
   type AutomationRequest,
 } from '../src/automation/source';
 
-describe('start_space source (protocol 14)', () => {
-  it('speaks protocol 14', () => {
-    expect(PROTOCOL_VERSION).toBe(14);
+describe('start_space source (protocol 15)', () => {
+  it('speaks protocol 15', () => {
+    expect(PROTOCOL_VERSION).toBe(15);
   });
 
   it('routes both vectors as starts', () => {

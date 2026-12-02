@@ -186,7 +186,6 @@ export function wired(
       ensureHost: async () => ({
         ok: false,
         code: 'cloud.unavailable',
-        upgrade_url: null,
       }),
     },
     report: (r) => holder.d!.report(r),

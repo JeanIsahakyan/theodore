@@ -28,6 +28,7 @@ fn req(origin: &str) -> RemoteRequest {
             parent: None,
             depth: 0,
             attachments: vec![],
+            machine: None,
             source: StartSource::default(),
         },
     }
@@ -46,21 +47,26 @@ fn source() -> SpaceSource {
     }
 }
 
-/// The JSON body of `req("dev_a")` as protocol 13 sent it: a start without
-/// a source must stay exactly this, byte for byte (signatures cover it).
+/// The JSON body of `req("dev_a")` as protocol 13 sent it.
 const START_V13: &str = r#"{"req_id":"r1","origin_device":"dev_a","target_device":"dev_b","target_key":"key_b","issued_at_ms":1000,"op":{"op":"start_space","space":"rs_1","project_id":"p1","goal":"fix the tests","mode":"edit","agent":null,"model":null,"effort":null,"parent":null,"depth":0,"attachments":[]}}"#;
 
+/// The same start as protocol 14 writes it (`machine` always written): a
+/// start without a source must stay exactly this (signatures cover it).
+const START_V14: &str = r#"{"req_id":"r1","origin_device":"dev_a","target_device":"dev_b","target_key":"key_b","issued_at_ms":1000,"op":{"op":"start_space","space":"rs_1","project_id":"p1","goal":"fix the tests","mode":"edit","agent":null,"model":null,"effort":null,"parent":null,"depth":0,"attachments":[],"machine":null}}"#;
+
 #[test]
-fn a_start_without_source_is_byte_identical_to_protocol_13() {
-    assert_eq!(serde_json::to_string(&req("dev_a")).unwrap(), START_V13);
-    let back: RemoteRequest = serde_json::from_str(START_V13).unwrap();
-    assert_eq!(back, req("dev_a"));
-    assert_eq!(back.op.protocol(), MIN_PROTOCOL_VERSION);
+fn a_start_without_source_leaves_the_key_out() {
+    assert_eq!(serde_json::to_string(&req("dev_a")).unwrap(), START_V14);
+    for old in [START_V13, START_V14] {
+        let back: RemoteRequest = serde_json::from_str(old).unwrap();
+        assert_eq!(back, req("dev_a"));
+        assert_eq!(back.op.protocol(), MIN_PROTOCOL_VERSION);
+    }
 }
 
 #[test]
-fn a_start_with_source_round_trips_and_needs_protocol_14() {
-    assert_eq!(PROTOCOL_VERSION, 14);
+fn a_start_with_source_round_trips_and_needs_protocol_15() {
+    assert_eq!(PROTOCOL_VERSION, 15);
     let mut r = req("dev_a");
     let RemoteOp::StartSpace { source: s, .. } = &mut r.op else {
         unreachable!()
@@ -68,7 +74,7 @@ fn a_start_with_source_round_trips_and_needs_protocol_14() {
     s.source = Some(Box::new(source()));
     let text = serde_json::to_string(&r).unwrap();
     assert!(text.ends_with(&format!(
-        r#""attachments":[],"source":{}}}}}"#,
+        r#""attachments":[],"machine":null,"source":{}}}}}"#,
         serde_json::to_string(&source()).unwrap()
     )));
     let v = serde_json::to_value(&r).unwrap();
@@ -79,7 +85,7 @@ fn a_start_with_source_round_trips_and_needs_protocol_14() {
     );
     let back: RemoteRequest = serde_json::from_value(v).unwrap();
     assert_eq!(back, r);
-    assert_eq!(r.op.protocol(), 14);
+    assert_eq!(r.op.protocol(), 15);
     assert_eq!(r.op.source(), Some(&source()));
     assert_eq!(req("dev_a").op.source(), None);
     // Under the signature like every other field.
@@ -297,7 +303,7 @@ fn adopt_frames_are_protocol_11() {
 
 #[test]
 fn hub_reset_frames_are_protocol_13() {
-    assert_eq!(PROTOCOL_VERSION, 14);
+    assert_eq!(PROTOCOL_VERSION, 15);
     let m = ClientMessage::Rehome {
         previous: "dev_old".into(),
         device: "dev_new".into(),
@@ -505,6 +511,7 @@ fn info_with(agents: Vec<FleetAgentInfo>) -> DeviceInfo {
         max_mode: FleetMode::Edit,
         agents,
         mcp_auto: vec![],
+        cloud: None,
     }
 }
 
@@ -753,7 +760,7 @@ fn ops_on_any_space_are_tagged_and_on_no_cloud_space() {
         .protocol(),
         10
     );
-    assert_eq!(PROTOCOL_VERSION, 14);
+    assert_eq!(PROTOCOL_VERSION, 15);
     assert!(
         !RemoteOp::Stop {
             space: "rs_1".into()
@@ -789,7 +796,7 @@ fn archive_ops_are_on_a_hosted_space_and_need_protocol_9() {
         assert_eq!(serde_json::to_value(&op).unwrap(), json);
         assert_eq!(serde_json::from_value::<RemoteOp>(json).unwrap(), op);
     }
-    assert_eq!(PROTOCOL_VERSION, 14);
+    assert_eq!(PROTOCOL_VERSION, 15);
     assert_eq!(
         RemoteOp::Stop {
             space: "rs_1".into()
@@ -1292,6 +1299,7 @@ mod blobs {
             parent: None,
             depth: 0,
             attachments: list,
+            machine: None,
             source: StartSource::default(),
         };
         let distinct = |n: usize| -> Vec<BlobRef> {
@@ -1354,7 +1362,7 @@ mod blobs {
         assert_eq!(ok.validate_blobs(), Ok(()));
         let v = serde_json::to_value(ReadFileResult { blob: good() }).unwrap();
         assert_eq!(v["blob"]["name"], "notes.md");
-        assert_eq!(PROTOCOL_VERSION, 14);
+        assert_eq!(PROTOCOL_VERSION, 15);
         assert_eq!(codes::BLOB_NOT_FOUND, "fleet.blob_not_found");
         assert_eq!(codes::QUOTA, "fleet.quota");
     }
