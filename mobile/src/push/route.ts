@@ -72,3 +72,21 @@ export function pushTarget(
   const o = owners[0];
   return { kind: 'switch', userId: o.userId, orgId: o.orgId };
 }
+
+/**
+ * What a notification the app shows itself (an answer that failed to send)
+ * is titled: the space as this phone knows it ("<host> · <title>", from its
+ * host's signed rows), else the cloud's title, never a raw id (a cloud
+ * before the fix could say "<host> · rs_…"); else the app's name.
+ */
+export function notificationTitle(
+  cloudTitle: string | null | undefined,
+  space: string,
+  known: readonly { space: string; hostName: string; name: string }[],
+): string {
+  const mine = known.find((s) => s.space === space && s.name.trim() !== '');
+  if (mine) return `${mine.hostName} · ${mine.name}`;
+  const t = cloudTitle?.trim() ?? '';
+  if (t && !/\b(rs|dev)_[0-9a-z-]+/i.test(t)) return t;
+  return 'Theodore Code';
+}

@@ -34,6 +34,12 @@ iPhone / Android / browser                     Theodore cloud            your co
 Questions and "space finished" arrive as push notifications; a question's
 options are notification buttons (one tap answers it, signed on the phone,
 sent over HTTPS). The web build has no push in v1: it shows them while open.
+A push is titled "<computer> · <space's title>"; the cloud never puts an
+id in one (no title known yet: the project's name, else "Theodore";
+docs/fleet.md "Hub reset"), and its tap opens the space by the id in its
+data. iOS shows a push as the cloud sent it (no notification service
+extension), so the phone's own title is used only for a notification it
+shows itself (an answer from a button that failed to send).
 A request from Claude via cloud waiting on one of your computers (when it
 sends its spaces' questions here) shows on Home as a card and arrives as a
 push with Deny / Allow buttons (docs/fleet.md "Requests from Claude via the

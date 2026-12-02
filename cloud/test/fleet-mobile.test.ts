@@ -504,9 +504,9 @@ describe('pushes', () => {
       ],
     });
     const [p] = h.takePushes();
-    // Two questions: no buttons, no options; the space's id stands in for
-    // the name it never announced.
-    expect(p).toMatchObject({ title: 'mac · rs_p', body: 'Pick' });
+    // Two questions: no buttons, no options; a space that never said its
+    // name is "Theodore", never its id.
+    expect(p).toMatchObject({ title: 'mac · Theodore', body: 'Pick' });
     expect(p!.categoryId).toBeUndefined();
     expect(p!.data.options).toEqual([]);
   });

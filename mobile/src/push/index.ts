@@ -31,7 +31,13 @@ import {
   showInForeground,
   spacePath,
 } from './contract';
-import { accountScopes, pushTarget, type PushTarget } from './route';
+import {
+  accountScopes,
+  notificationTitle,
+  pushTarget,
+  type PushTarget,
+} from './route';
+import { useFleetState } from '../state/fleet';
 
 const CHANNEL = 'default';
 const PREF_KEY = 'theodore.notifications.enabled';
@@ -346,7 +352,11 @@ async function handle(
     // (a confirm's opens Home, where it waits).
     await Notifications.scheduleNotificationAsync({
       content: {
-        title: notification.request.content.title ?? 'Theodore Code',
+        title: notificationTitle(
+          notification.request.content.title,
+          typeof data?.space === 'string' ? data.space : '',
+          useFleetState.getState().spaces,
+        ),
         body: "Couldn't send your answer. Tap to answer in the app.",
         data: { ...data, options: [] },
       },
