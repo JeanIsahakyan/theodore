@@ -131,7 +131,7 @@ describe('connect', () => {
       device(ME, myKey, { kind: 'mobile' }),
     ]);
     const hello = sock.of('hello')[0]!;
-    expect(hello.protocol).toBe(13);
+    expect(hello.protocol).toBe(14);
     expect(hello.device_id).toBeNull();
     expect(hello.public_key).toBe(myKey.publicKey);
     expect(hello.spaces).toEqual([]);
@@ -2278,6 +2278,31 @@ describe('any space on a host (sub-spaces)', () => {
     messages: [{ from: 'user', at: 1, text: 'hi', truncated: false }],
     live: 'Editing…',
   };
+
+  it('a read opened while the link redials waits for it instead of failing', async () => {
+    const { client, sock: first, hub } = await connectedWithHost();
+    const before = hub.sockets.length;
+    first.drop(1006);
+    const read = client.readSpace(HOST, CHILD);
+    const sock = await handshake(hub, [device(HOST, hostKey)], before + 1);
+    const opened = () =>
+      sock
+        .of('request')
+        .map(
+          (r) => open(r.envelope, myKey.publicKey, 'request') as RemoteRequest,
+        );
+    await waitFor(
+      () => opened().some((r) => r.op.op === 'read_space'),
+      'read_space',
+    );
+    const req = opened().find((r) => r.op.op === 'read_space')!;
+    expect(req.op).toEqual({ op: 'read_space', space: CHILD, messages: 50 });
+    sock.deliver({
+      type: 'reply',
+      envelope: await reply(req, { outcome: 'ok', value: readValue }),
+    });
+    expect((await read).messages).toHaveLength(1);
+  });
 
   it('reads a space by its local id with a signed read_space, shape-checked', async () => {
     const { client, sock } = await connectedWithHost();

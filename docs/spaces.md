@@ -177,6 +177,15 @@ The goal box is a space's composer: `/` lists the skills a space of this
 project would see (yours and the repo's at its default branch,
 `project_skills`), and a picked skill becomes the first message.
 
+**Drafts.** What you type stays where you typed it: each space's composer
+keeps its text (and the files picked for it) when you leave the space, and
+after a restart; Send clears it. The text also reaches your other devices
+through the fleet, end-to-end encrypted, and a newer draft from one of them
+replaces the box's text unless you're typing in it (then "Newer draft from
+<device> · Use"). The goal box keeps its draft on this device only, until a
+space starts. Files stay on this device, in memory. See docs/fleet.md
+"Drafts".
+
 **What the chips pick is this space's alone.** Agent, model, effort and mode
 start from your settings (`agents.chat`, `agents.<id>.model`,
 `agents.<id>.effort`, Edit) and write none of them; nothing remembers the
@@ -1476,8 +1485,9 @@ space_merge {child}   (own child · settled · same project · not shipped on it
 | --- | --- |
 | start, send, stop, answer, merge, archive, unarchive only from an Edit or Run turn | `sub_spaces.mode` |
 | a child's mode ≤ the turn's; a send's ≤ the turn's and ≤ the target's. A mode sticks to a space, so only a parent sets its child's; another space keeps its own, and a send to it is refused when its mode is above the turn's | `sub_spaces.mode` |
-| ask, send, answer: a space of this device's own reaches this device's own spaces, never one hosted here for another device (nor a sub-space of one) | `sub_spaces.hosted` |
-| a space hosted here for another device (or a sub-space of one): sends and answers only that device's spaces here (its sub-spaces, other spaces hosted for it); reads and asks any | `sub_spaces.hosted` |
+| ask, send, answer: a space of this device's own reaches this device's own spaces, and one hosted here for another device (or a sub-space of one) only while this computer accepts remote requests and still trusts that device; the hosted space's turn keeps its own limits | `sub_spaces.hosted` |
+| a space hosted here for device D (or a sub-space of one, or a turn running for D): asks, sends and answers this computer's own spaces and D's, never a space hosted for another device E ≠ D; reads any | `sub_spaces.hosted` |
+| …a send from it into a space of this computer's own: that turn runs for D with D's limits (mode = min(its turn's, the target's own), the target's mode unchanged; no user MCP servers; `run_check` / `start_app` only in Run; `ship` only in Edit or Run, never `merge_locally`; no `space_start`, no fleet steering), kept while queued, continued or resumed after a restart, until the target's next own turn (docs/fleet.md "A turn for another device"); an answer into one goes through D's gate in the target's mode | `sub_spaces.hosted` / `sub_spaces.mode` / `sub_spaces.denied` |
 | a space hosted here for another device: start, send, merge only while this computer accepts remote requests and still trusts that device, in a mode ≤ `fleet.max_mode`; children only in a project it takes remote spaces in; depth counted from the hosted space's fleet depth (≤ 2 in all) | `sub_spaces.hosted` / `sub_spaces.mode` / `sub_spaces.project` / `sub_spaces.depth` |
 | …and when that device is Claude via cloud (`mcp`): an Edit or Run start or send, and every merge, waits for a person's yes here (or on a device this one delegates to) unless auto mode covers it; a daemon refuses | `sub_spaces.denied` |
 | ask, send, answer: not to a mirror of a space on another device (its agent is there) | `sub_spaces.remote` |
@@ -1506,7 +1516,9 @@ space_merge {child}   (own child · settled · same project · not shipped on it
   local spaces it owns, hosted here like it (the same limits: commands
   only in Run, no merge into the local folder, no user MCP servers), and
   its origin sees them as `sub_space` rows of the hosted space (id, parent,
-  title, status, mode, done).
+  title, status, mode, done). A message it sends to a space of this
+  computer's own starts a turn there with the same limits, for that turn
+  only (docs/fleet.md "A turn for another device").
 - The system prompt names the tools, and
   says to split only clearly independent work (each part's goal says all
   it needs), then wait and read, `space_merge` each child worth keeping,

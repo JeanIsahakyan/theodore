@@ -189,6 +189,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::fleet_spaces,
             commands::fleet_space_lines,
             commands::fleet_presence,
+            commands::fleet_draft_put,
             commands::fleet_confirms,
             commands::fleet_confirm,
             commands::fleet_set_auto,

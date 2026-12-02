@@ -31,6 +31,10 @@
  * forgotten  space ─ a space dropped on purpose (pruned, evicted, its start
  *          refused, its host removed), until `until_ms`
  *          (FORGOTTEN_SPACE_MS): a host's hello doesn't make it again
+ * drafts   (user, space) ─ a composer draft (protocol 14) as its writer
+ *          signed it, sealed for the user's devices (the cloud can't read
+ *          it): its order (updated_ms, device_id) and the envelope JSON;
+ *          30 days, 500 per user (docs/fleet.md "Drafts")
  * gone_users  user ─ a deleted account (DELETE /v1/account): refused until
  *          `until_ms` (GONE_USER_MS), so a token still valid can't bring
  *          its rows back
@@ -40,7 +44,12 @@
  *          EXISTS`): confirms came at 7, gone_users and forgotten after
  * ```
  */
-import { CLOUD_RING, MAX_SPACE_EVENT_BYTES } from './limits';
+import {
+  CLOUD_RING,
+  DRAFT_TTL_MS,
+  MAX_DRAFTS_PER_USER,
+  MAX_SPACE_EVENT_BYTES,
+} from './limits';
 
 export type SqlValue = string | number | null;
 
@@ -190,6 +199,13 @@ const SCHEMA = [
     user_id TEXT NOT NULL,
     title TEXT,
     project TEXT)`,
+  `CREATE TABLE IF NOT EXISTS drafts (
+    user_id TEXT NOT NULL,
+    space TEXT NOT NULL,
+    updated_ms INTEGER NOT NULL,
+    device_id TEXT NOT NULL,
+    envelope TEXT NOT NULL,
+    PRIMARY KEY (user_id, space))`,
   `CREATE TABLE IF NOT EXISTS forgotten (
     space TEXT PRIMARY KEY,
     user_id TEXT NOT NULL,
@@ -212,6 +228,7 @@ export const DATA_TABLES = [
   'delegations',
   'forgotten',
   'space_titles',
+  'drafts',
 ];
 
 export interface DeviceRow {
@@ -314,6 +331,17 @@ export interface PushTokenRow {
   window_ms: number;
   /** Pushes sent in it. */
   sent: number;
+}
+
+export interface DraftRow {
+  user_id: string;
+  /** The draft key: an `rs_` id, or `<host device>/<local space>`. */
+  space: string;
+  updated_ms: number;
+  /** The writer. */
+  device_id: string;
+  /** The writer's signed `DraftBody`, as JSON of the envelope. */
+  envelope: string;
 }
 
 export interface DelegationRow {
@@ -570,14 +598,87 @@ export class Store {
     );
   }
 
-  /** Forgets spaces: their events, mirrors, subscriptions and rows. */
+  /**
+   * Forgets spaces: their events, mirrors, subscriptions, drafts (their
+   * user's, under the `rs_` key) and rows.
+   */
   dropSpaces(spaces: string[]): void {
     for (const sp of spaces) {
+      this.run(
+        `DELETE FROM drafts WHERE space = ?
+         AND user_id = (SELECT user_id FROM spaces WHERE space = ?)`,
+        sp,
+        sp,
+      );
       this.run('DELETE FROM events WHERE space = ?', sp);
       this.run('DELETE FROM mirrors WHERE space = ?', sp);
       this.run('DELETE FROM subs WHERE space = ?', sp);
       this.run('DELETE FROM space_titles WHERE space = ?', sp);
       this.run('DELETE FROM spaces WHERE space = ?', sp);
+    }
+  }
+
+  /** The user's draft under `space`. */
+  draft(user: string, space: string): DraftRow | undefined {
+    return this.one<DraftRow>(
+      'SELECT * FROM drafts WHERE user_id = ? AND space = ?',
+      user,
+      space,
+    );
+  }
+
+  /** Keeps `row` as the user's draft of its space: one write. */
+  putDraft(row: DraftRow): void {
+    this.run(
+      `INSERT INTO drafts (user_id, space, updated_ms, device_id, envelope)
+       VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT (user_id, space) DO UPDATE SET
+         updated_ms = excluded.updated_ms,
+         device_id = excluded.device_id,
+         envelope = excluded.envelope`,
+      row.user_id,
+      row.space,
+      row.updated_ms,
+      row.device_id,
+      row.envelope,
+    );
+  }
+
+  /**
+   * The user's drafts written after `sinceMs` and within DRAFT_TTL_MS of
+   * `now`, newest first, at most MAX_DRAFTS_PER_USER: envelope JSON each.
+   */
+  draftsSince(user: string, sinceMs: number, now: number): string[] {
+    return this.rows<{ envelope: string }>(
+      `SELECT envelope FROM drafts
+       WHERE user_id = ? AND updated_ms > ? AND updated_ms > ?
+       ORDER BY updated_ms DESC, device_id DESC LIMIT ?`,
+      user,
+      sinceMs,
+      now - DRAFT_TTL_MS,
+      MAX_DRAFTS_PER_USER,
+    ).map((r) => r.envelope);
+  }
+
+  /**
+   * Drops drafts not written for DRAFT_TTL_MS, then each user's past
+   * MAX_DRAFTS_PER_USER, oldest first.
+   */
+  pruneDrafts(now: number): void {
+    this.run('DELETE FROM drafts WHERE updated_ms <= ?', now - DRAFT_TTL_MS);
+    for (const u of this.rows<{ user_id: string; n: number }>(
+      `SELECT user_id, COUNT(*) AS n FROM drafts
+       GROUP BY user_id HAVING n > ?`,
+      MAX_DRAFTS_PER_USER,
+    )) {
+      this.run(
+        `DELETE FROM drafts WHERE user_id = ? AND space IN (
+           SELECT space FROM drafts WHERE user_id = ?
+           ORDER BY updated_ms, device_id LIMIT ?)`,
+        u.user_id,
+        u.user_id,
+        u.n - MAX_DRAFTS_PER_USER,
+      );
     }
   }
 

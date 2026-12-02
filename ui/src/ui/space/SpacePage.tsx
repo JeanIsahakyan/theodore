@@ -60,6 +60,7 @@ import { RevisionError } from '../review/RevisionError';
 import { scrollIntoDiff } from '../review/headerClearance';
 import type { ReviewMode } from '../GroupsPane';
 import { useAttachments } from '../attachments';
+import { NEW_SPACE } from '../../stores/DraftStore';
 import { SpaceLog } from './SpaceLog';
 import {
   MODE_LABEL,
@@ -1124,8 +1125,13 @@ const SpaceComposer = observer(function SpaceComposer({
   log: RefObject<VirtualChatControl | null>;
 }) {
   const store = useRootStore();
-  const [text, setText] = useState('');
-  const files = useAttachments();
+  // Kept per space, here and on your other devices (docs/fleet.md
+  // "Drafts"): leaving the space and coming back finds it as it was.
+  const drafts = store.drafts;
+  const text = drafts.text(space.id);
+  const setText = (t: string) => drafts.edit(space.id, t);
+  const hint = drafts.hint(space.id);
+  const files = useAttachments(drafts, space.id);
   const input = useRef<HTMLTextAreaElement>(null);
   const run = space.status === 'running' ? space.run : null;
   // On another device: text, mode and an agent, model or effort from the
@@ -1244,7 +1250,7 @@ const SpaceComposer = observer(function SpaceComposer({
     // `/report …`: a problem report about this chat, not a turn.
     const report = reportCommand(t, skills);
     if (report != null) {
-      setText('');
+      drafts.clear(space.id);
       void reportChat(store, spaceChatKey(space.id), null, report);
       return;
     }
@@ -1253,7 +1259,7 @@ const SpaceComposer = observer(function SpaceComposer({
     if (space.status === 'archived') return;
     if (remote) {
       if (!t || run) return;
-      setText('');
+      drafts.clear(space.id);
       setRevising(false);
       log.current?.jumpToLatest();
       sendToSpace(
@@ -1274,7 +1280,7 @@ const SpaceComposer = observer(function SpaceComposer({
       return;
     }
     const attached = files.saved;
-    setText('');
+    drafts.clear(space.id);
     setRevising(false);
     files.clear();
     mentions.clear();
@@ -1327,7 +1333,20 @@ const SpaceComposer = observer(function SpaceComposer({
   };
 
   return (
-    <div className="chat-input px-4 pb-3 pt-1">
+    <div
+      className="chat-input px-4 pb-3 pt-1"
+      onFocus={(e) => {
+        if (e.target instanceof HTMLTextAreaElement)
+          drafts.setFocused(space.id);
+      }}
+      onBlur={(e) => {
+        if (
+          e.target instanceof HTMLTextAreaElement &&
+          drafts.focused === space.id
+        )
+          drafts.setFocused(null);
+      }}
+    >
       <div className="mx-auto flex w-full max-w-[860px] flex-col gap-2">
         {space.status === 'failed' && space.error && (
           <span
@@ -1339,6 +1358,18 @@ const SpaceComposer = observer(function SpaceComposer({
         )}
         <SpaceProgress space={space} />
         <SpaceAgents space={space} log={log} />
+        {hint && (
+          <span className="draft-hint flex items-center gap-1 px-2 text-xs text-muted">
+            Newer draft from {hint.deviceName} ·
+            <button
+              type="button"
+              className="text-accent hover:underline"
+              onClick={() => drafts.useHint(space.id)}
+            >
+              Use
+            </button>
+          </span>
+        )}
         <Composer
           inputRef={input}
           value={text}
@@ -1566,7 +1597,9 @@ export const NewSpaceModal = observer(function NewSpaceModal() {
       ? ui.workspace
       : (ready[0]?.id ?? null),
   );
-  const [goal, setGoal] = useState('');
+  // Kept on this device until it starts a space (never synced).
+  const goal = store.drafts.text(NEW_SPACE);
+  const setGoal = (t: string) => store.drafts.edit(NEW_SPACE, t);
   const [agent, setAgent] = useState<AgentId | null>(null);
   const [pickedModel, setPickedModel] = useState<ModelPick | null>(null);
   const [pickedEffort, setPickedEffort] = useState<EffortPick | null>(null);
@@ -1663,6 +1696,7 @@ export const NewSpaceModal = observer(function NewSpaceModal() {
         mode: shownMode,
         ...remotePicks,
       });
+      store.drafts.clear(NEW_SPACE);
       ui.closeModal();
       // Its mirrored row comes from the host; the page waits for it.
       ui.go({ name: 'space', id: s.space });
@@ -1707,6 +1741,7 @@ export const NewSpaceModal = observer(function NewSpaceModal() {
         mode,
         start_from: startFrom,
       });
+      store.drafts.clear(NEW_SPACE);
       ui.closeModal();
       ui.go({ name: 'space', id: s.id });
       if (report != null) {

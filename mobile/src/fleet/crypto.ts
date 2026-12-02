@@ -11,6 +11,7 @@
  */
 import type {
   Delegation,
+  DraftBody,
   RemoteAsk,
   RemoteConfirm,
   RemoteOp,
@@ -24,7 +25,14 @@ import { verifySignature } from '../keys/ed25519';
 import type { DeviceKey } from '../keys/types';
 
 export type Domain =
-  'hello' | 'request' | 'event' | 'ask' | 'reply' | 'delegate' | 'confirm';
+  | 'hello'
+  | 'request'
+  | 'event'
+  | 'ask'
+  | 'reply'
+  | 'delegate'
+  | 'confirm'
+  | 'draft';
 
 /** `Domain::tag` in Rust; a signature for one never verifies as another. */
 export const TAGS: Record<Domain, string> = {
@@ -35,6 +43,7 @@ export const TAGS: Record<Domain, string> = {
   reply: 'theodore-fleet-reply-v3\0',
   delegate: 'theodore-fleet-delegate-v3\0',
   confirm: 'theodore-fleet-confirm-v3\0',
+  draft: 'theodore-fleet-draft-v3\0',
 };
 
 /** The bytes signed for `msg` in `domain`. */
@@ -65,6 +74,7 @@ interface Bodies {
   reply: ReplyBody;
   delegate: Delegation;
   confirm: RemoteConfirm;
+  draft: DraftBody;
 }
 export type SignedDomain = keyof Bodies;
 
@@ -83,6 +93,8 @@ function signerOf(
       return body.host_device;
     case 'reply':
       return body.target_device;
+    case 'draft':
+      return body.device_id;
   }
 }
 

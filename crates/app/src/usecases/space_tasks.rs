@@ -63,6 +63,11 @@ pub(crate) struct CliKey {
     pub model: Option<String>,
     pub effort: Option<String>,
     pub mode: SpaceMode,
+    /// The device its turns run for (`space_hosted_turn`): a process
+    /// started with another device's limits (no user MCP servers, its tool
+    /// set) serves only turns with those, and one started without them
+    /// never serves such a turn.
+    pub on_behalf: Option<String>,
 }
 
 /// A running CLI between its owners: stdin open, events still coming.

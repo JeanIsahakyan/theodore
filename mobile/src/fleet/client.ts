@@ -6,7 +6,7 @@
  *
  * ```text
  * start ─▶ session + org ─▶ WSS <cloud>/v1/fleet/ws (Bearer header | bearer.<token> subprotocol)
- *   challenge{nonce: 32 bytes} ─▶ hello{protocol 12, kind mobile|web, accepts_remote false,
+ *   challenge{nonce: 32 bytes} ─▶ hello{protocol 14, kind mobile|web, accepts_remote false,
  *                                       max_mode ask, projects [], spaces []}
  *   welcome ─▶ device id kept per org ─▶ reauth if the token changed meanwhile,
  *              another id than the one kept or the saved set's ─▶ adopt{previous}
@@ -71,6 +71,17 @@
  * subscribed from 0. Everything shown of it is still checked against the
  * host's pin; a delegation only decides what to subscribe to.
  *
+ * Drafts (protocol 14, docs/fleet.md "Drafts"; kept by src/state/drafts.ts):
+ *
+ * ```text
+ * welcome (or the scope's drafts read back later) ─▶ drafts_sync{since_ms: newest taken}
+ *   ─▶ every unsynced record put
+ * typed ─▶ draft_put 1 s after the last change of that key   send ─▶ the clearing at once
+ *   sealed for this device + every pinned one, signed (Draft); over 16 KB: stays here
+ * drafts{list} ─▶ writer: this device ─▶ own key; else its pin (none: dropped)
+ *   ─▶ opened with this device's X25519 key (not for it: dropped) ─▶ merged (LWW)
+ * ```
+ *
  * Heartbeat: a JS socket can't see pongs, so there's no silence timer after
  * the welcome. Native sends a ping frame every 15 s (keeps NAT and the
  * cloud's idle timer happy; a dead socket errors and closes); the
@@ -99,6 +110,11 @@ import {
   validateBlobRef,
 } from './blob';
 import { createBlobStore, type BlobStore } from './blob-store';
+import {
+  computerRows,
+  nestedFleetSpaces,
+  type ComputerListing,
+} from './computers';
 import { FleetError } from './errors';
 import type { AuthClient, Session } from '../auth/types';
 import { wellFormedKey } from '../keys/ed25519';
@@ -110,6 +126,16 @@ import { initialFleet, useFleetState } from '../state/fleet';
 import { log, track } from '../telemetry/log';
 import { open, peek, seal, signHello } from './crypto';
 import type { DataStorage } from './data';
+import {
+  DraftError,
+  MAX_DRAFT_RECIPIENTS,
+  MAX_DRAFT_TEXT_BYTES,
+  draftKeyOk,
+  openDraft,
+  sealDraft,
+} from './draft';
+import { appDraftSync, type DraftSync } from '../state/drafts';
+import { utf8 } from '../keys/base64';
 import {
   applyMirror,
   emptyMirror,
@@ -162,7 +188,7 @@ import type {
 
 export { FleetError } from './errors';
 
-export const PROTOCOL_VERSION = 13;
+export const PROTOCOL_VERSION = 14;
 /**
  * A subscription the cloud refused (`fleet.not_yours` naming the space: it
  * lost the space, or it is hosted for this device's earlier id) is tried
@@ -281,6 +307,13 @@ export interface FleetDeps {
   randomBytes: (n: number) => Uint8Array;
   /** The cloud's blob store (defaults to one over `fetch` and `cloudUrl`). */
   blobs?: BlobStore;
+  /**
+   * The composers' drafts this client syncs (defaults to the app's, unless
+   * `store` is a throwaway one: a short-lived client syncs none).
+   */
+  drafts: DraftSync | null;
+  /** A draft is put this long after its last change. */
+  draftPutDelayMs: number;
 }
 
 /** The part of the zustand store the client writes. */
@@ -409,6 +442,13 @@ export function createFleetClient(
     store: overrides.store ?? useFleetState,
     randomBytes: overrides.randomBytes ?? randomBytes,
     blobs: overrides.blobs,
+    drafts:
+      overrides.drafts !== undefined
+        ? overrides.drafts
+        : overrides.store
+          ? null
+          : appDraftSync,
+    draftPutDelayMs: overrides.draftPutDelayMs ?? 1000,
   };
   const t = deps.timing;
   const pins: PinStore = pinStore(deps.storage);
@@ -484,6 +524,12 @@ export function createFleetClient(
   let dialedAt = 0;
   let welcomedAt = 0;
   let dialAttempt = 0;
+  /** Called at the next link's first devices list (`untilWelcomed`). */
+  let welcomeWaiters: (() => void)[] = [];
+  /** Drafts waiting for their put, by key. */
+  const draftTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  /** The link whose drafts were synced (`drafts_sync` sent once per link). */
+  let draftsSyncedOn: Link | null = null;
 
   const kindOf = (deviceId: string): string =>
     String(devices.find((d) => d.device_id === deviceId)?.info?.kind ?? '');
@@ -521,7 +567,9 @@ export function createFleetClient(
   };
 
   // ── publishing ──────────────────────────────────────────────────────────
-  const publishSpaces = () =>
+  const publishSpaces = () => {
+    const listings = computerListings();
+    const nested = nestedFleetSpaces(listings);
     set({
       // Archived ones stay tracked (Undo) but aren't listed.
       spaces: [...tracked.values()]
@@ -529,71 +577,34 @@ export function createFleetClient(
         .map((x) => ({
           ...x.view,
           activeAt: x.mirror.space?.updated_at || x.seenAt,
+          ...(nested.has(x.view.space) ? { nested: true } : {}),
         })),
-      computerSpaces: computerViews(),
+      computerSpaces: computerViews(listings),
     });
+  };
+  /** Each computer's last `list_spaces`, with whether it is online now. */
+  const computerListings = (): ComputerListing[] =>
+    [...computers].map(([hostDevice, c]) => ({
+      hostDevice,
+      hostName: c.hostName,
+      online: devices.find((d) => d.device_id === hostDevice)?.online === true,
+      spaces: c.spaces,
+    }));
   /**
-   * The computers' own spaces without those tracked here, sub-spaces under
-   * their top parent. A space this device started or follows is on its
-   * host under a local id: the host names its `rs_` id (`fleet_space`), an
-   * older host doesn't, and then its name for it (the signed `started`
-   * name, the mirrored row's) matches it. A sub-space of one tracked here
-   * is in that space's own tree already. A computer offline keeps its last
-   * rows, `online: false`.
+   * The computers' own top-level spaces without those tracked here
+   * (`src/fleet/computers.ts`); a computer offline keeps its last rows,
+   * `online: false`.
    */
-  const computerViews = (): ComputerSpaceView[] => {
-    const known = new Set<string>();
+  const computerViews = (
+    listings = computerListings(),
+  ): ComputerSpaceView[] => {
+    const names = new Set<string>();
     for (const x of tracked.values()) {
       const host = x.view.hostDevice;
       for (const n of [x.startedName, x.mirror.space?.name])
-        if (n) known.add(`${host}\n${n}`);
+        if (n) names.add(`${host}\n${n}`);
     }
-    const out: ComputerSpaceView[] = [];
-    for (const [hostDevice, c] of computers) {
-      const online =
-        devices.find((d) => d.device_id === hostDevice)?.online === true;
-      const byId = new Map(c.spaces.map((s) => [s.space, s]));
-      const followedHere = (s: ListedSpace) =>
-        (s.fleetSpace !== null && tracked.has(s.fleetSpace)) ||
-        (!!s.name && known.has(`${hostDevice}\n${s.name}`));
-      /** The top of its tree as listed (a parent not listed: itself). */
-      const topOf = (s: ListedSpace): ListedSpace => {
-        let at = s;
-        for (let i = 0; i < 10 && at.parent; i++) {
-          const up = byId.get(at.parent);
-          if (!up) break;
-          at = up;
-        }
-        return at;
-      };
-      const rows = new Map<string, ComputerSpaceView>();
-      for (const s of c.spaces) {
-        if (s.parent && byId.has(s.parent)) continue;
-        if (followedHere(s)) continue;
-        const { parent: _p, fleetSpace: _f, ...rest } = s;
-        rows.set(s.space, {
-          ...rest,
-          hostDevice,
-          hostName: c.hostName,
-          online,
-          subSpaces: [],
-        });
-      }
-      for (const s of c.spaces) {
-        if (!s.parent || !byId.has(s.parent)) continue;
-        const row = rows.get(topOf(s).space);
-        if (row)
-          row.subSpaces.push({
-            space: s.space,
-            title: s.title,
-            status: s.status,
-          });
-      }
-      out.push(...rows.values());
-    }
-    return out.sort(
-      (a, b) => Number(b.online) - Number(a.online) || b.activeAt - a.activeAt,
-    );
+    return computerRows(listings, { ids: new Set(tracked.keys()), names });
   };
   const publishLines = (space: string) => {
     const x = tracked.get(space);
@@ -1312,6 +1323,7 @@ export function createFleetClient(
         if (x.subscribed)
           sendMsg({ type: 'subscribe', space, since: x.lastSeq });
       }
+      syncDrafts();
       void publishDevices();
       return;
     }
@@ -1330,8 +1342,19 @@ export function createFleetClient(
         // Who is online changed: the computers' rows dim or light up.
         if (computers.size) publishSpaces();
         // The first list of this run: Home and the drawer leave their
-        // loading state (src/ui/load.ts).
-        if (!superseded) set({ welcomed: true });
+        // loading state (src/ui/load.ts). A "not connected" said by a pull
+        // while the link was down is true no more.
+        if (!superseded)
+          set((s) => ({
+            welcomed: true,
+            refreshError:
+              s.refreshError === REFRESH_OFFLINE_TEXT ? null : s.refreshError,
+          }));
+        if (welcomeWaiters.length) {
+          const waiting = welcomeWaiters;
+          welcomeWaiters = [];
+          for (const w of waiting) w();
+        }
         // Once per link: the trusted computers' own spaces.
         if (!l.listed) {
           l.listed = true;
@@ -1365,12 +1388,137 @@ export function createFleetClient(
         return;
       case 'my_spaces':
         return onMySpaces(msg.list);
+      case 'drafts':
+        return onDrafts(msg.list);
       default:
         // `request` / `claim_result`, or a type this build doesn't know:
         // never a target, nothing to run.
         return;
     }
   };
+
+  // ── drafts ──────────────────────────────────────────────────────────────
+  const drafts = deps.drafts;
+  /** The drafts are this link's account and org, and the link is up. */
+  const draftsLive = (): boolean =>
+    !!drafts &&
+    !!link?.welcomed &&
+    !!me &&
+    scope !== null &&
+    drafts.scope() === scope;
+
+  /** Once per link: what came after the newest taken, then what is only here. */
+  const syncDrafts = () => {
+    if (!drafts || !draftsLive() || draftsSyncedOn === link) return;
+    draftsSyncedOn = link;
+    sendMsg({ type: 'drafts_sync', since_ms: drafts.sinceMs() });
+    for (const k of drafts.unsynced()) void putDraft(k);
+  };
+
+  /** Seals `k`'s record for this device and every pinned one, and puts it. */
+  const putDraft = async (k: string) => {
+    const t = draftTimers.get(k);
+    if (t) clearTimeout(t);
+    draftTimers.delete(k);
+    if (!drafts || !draftsLive() || !draftKeyOk(k)) return;
+    const rec = drafts.get(k);
+    if (!rec || rec.synced) return;
+    // A long draft stays on this device.
+    if (utf8(rec.text).length > MAX_DRAFT_TEXT_BYTES) return;
+    const writer = me!;
+    const l = link;
+    try {
+      const key = await keys.deviceKey();
+      const pinned = (await pins.list()).slice(0, MAX_DRAFT_RECIPIENTS - 1);
+      const envelope = await sealDraft(
+        key,
+        k,
+        writer,
+        rec.updatedMs,
+        rec.text === '' ? null : { text: rec.text },
+        [
+          { deviceId: writer, publicKey: key.publicKey },
+          ...pinned
+            .filter((p) => p.deviceId !== writer)
+            .map((p) => ({ deviceId: p.deviceId, publicKey: p.publicKey })),
+        ],
+      );
+      if (link !== l || me !== writer) return;
+      if (drafts.get(k)?.updatedMs !== rec.updatedMs) return;
+      if (sendMsg({ type: 'draft_put', envelope }))
+        drafts.synced(k, rec.updatedMs, writer);
+    } catch (e) {
+      log.debug('draft not put', {
+        'error.code':
+          e instanceof DraftError ? `draft.${e.kind}` : 'draft.put_failed',
+      });
+    }
+  };
+
+  /** Drafts from the cloud: verified, opened, merged (last writer wins). */
+  const onDrafts = async (list: unknown) => {
+    if (!drafts || !draftsLive() || !Array.isArray(list)) return;
+    const own = me!;
+    const key = await keys.deviceKey();
+    for (const env of list.slice(0, 50) as unknown[]) {
+      if (!isObj(env) || typeof env.device_id !== 'string') continue;
+      const writer = env.device_id;
+      let signer: string;
+      let from: string;
+      if (writer === own) {
+        signer = key.publicKey;
+        from = platform.name;
+      } else {
+        // Only a device this one trusts writes into a composer.
+        const pin = await pins.get(writer);
+        if (!pin) continue;
+        signer = pin.publicKey;
+        from = pin.name;
+      }
+      try {
+        const o = openDraft(
+          env as unknown as SignedEnvelope,
+          signer,
+          own,
+          key.blobOpener,
+        );
+        drafts.remote(o.body.space, {
+          text: o.text,
+          updatedMs: o.body.updated_ms,
+          deviceId: writer,
+          from,
+        });
+      } catch (e) {
+        // Signed by its writer but not readable here (no key for this
+        // device): taken, so the next sync doesn't bring it again.
+        if (e instanceof DraftError && e.kind === 'not_for_me') {
+          const at = peek(env as unknown as SignedEnvelope)?.updated_ms;
+          if (typeof at === 'number') drafts.taken(at);
+        }
+      }
+    }
+  };
+
+  const offDrafts =
+    drafts?.onLocal((k, now) => {
+      if (k === null) {
+        // The scope's drafts were read back after the welcome.
+        syncDrafts();
+        return;
+      }
+      if (!draftsLive()) return;
+      const t = draftTimers.get(k);
+      if (t) clearTimeout(t);
+      if (now) {
+        draftTimers.delete(k);
+        void putDraft(k);
+        return;
+      }
+      draftTimers.set(
+        k,
+        setTimeout(() => void putDraft(k), deps.draftPutDelayMs),
+      );
+    }) ?? (() => {});
 
   // ── inbound ─────────────────────────────────────────────────────────────
   const onReply = (envelope: SignedEnvelope) => {
@@ -1933,6 +2081,47 @@ export function createFleetClient(
     return me;
   };
 
+  /**
+   * `true` once the link is welcomed and its devices listed, within `ms`;
+   * `false` when it isn't by then, or can't be (stopped, refused for good).
+   * A link down is dialed now, not at the backoff's next try: a pull or
+   * an opened space is the user asking for it.
+   *
+   * ```text
+   * welcomed ─▶ true
+   * stopped / fatal ─▶ false
+   * else ─▶ dial now (no link, none dialing) ─▶ next devices list ─▶ true
+   *                                         └─ ms passed ─▶ false
+   * ```
+   */
+  const untilWelcomed = (ms: number): Promise<boolean> => {
+    if (link?.welcomed && me) return Promise.resolve(true);
+    if (!wanted || fatal || superseded) return Promise.resolve(false);
+    if (!link && !dialing && !(background && platform.closeInBackground)) {
+      if (redial) clearTimeout(redial);
+      redial = null;
+      attempt = 0;
+      heldOff = false;
+      void connect();
+    }
+    return new Promise((resolve) => {
+      let settled = false;
+      const waiter = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(true);
+      };
+      const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        welcomeWaiters = welcomeWaiters.filter((w) => w !== waiter);
+        resolve(false);
+      }, ms);
+      welcomeWaiters.push(waiter);
+    });
+  };
+
   /** Signs `op` for a pinned `target` and sends it; resolves with its answer. */
   const request = async (
     target: string,
@@ -2422,18 +2611,21 @@ export function createFleetClient(
     },
 
     async refreshSpaces(opts = {}) {
-      if (!link?.welcomed) {
-        // Said, not swallowed: the spinner ends with why nothing came.
-        if (!opts.quiet && !superseded)
-          set({ refreshError: REFRESH_OFFLINE_TEXT });
-        return;
-      }
       if (opts.quiet) {
-        await listComputers();
+        if (link?.welcomed) await listComputers();
         return;
       }
+      if (superseded) return;
       set({ refreshing: true, refreshError: null });
       try {
+        // A pull while the link is down dials it now and waits for it.
+        const bound = t.refreshMaxMs ?? REFRESH_MAX_MS;
+        if (!link?.welcomed && !(await untilWelcomed(bound))) {
+          // Said, not swallowed: the spinner ends with why nothing came.
+          // Cleared by the next welcome.
+          if (!superseded) set({ refreshError: REFRESH_OFFLINE_TEXT });
+          return;
+        }
         sendMsg({ type: 'list_my_spaces' });
         // Refused subscriptions (a hub reset) are tried again at once.
         retryRefused();
@@ -2505,6 +2697,9 @@ export function createFleetClient(
 
     async readSpace(hostDevice, space, messages = READ_MESSAGES_MAX) {
       const id = localSpaceId(space);
+      // Opened right after the app came back (the link redialing): read
+      // once it is up, not "not connected" at once.
+      await untilWelcomed(t.replyWaitMs);
       const value = await steerOn(hostDevice, {
         op: 'read_space',
         space: id,
@@ -2733,6 +2928,9 @@ export function createFleetClient(
       liveLinks.delete(liveProbe);
       offAuth();
       offActive();
+      offDrafts();
+      for (const t of draftTimers.values()) clearTimeout(t);
+      draftTimers.clear();
     },
   };
 }

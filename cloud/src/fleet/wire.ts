@@ -9,6 +9,7 @@ import type {
   ClientMessage,
   Delegation,
   DeviceInfo,
+  DraftBody,
   FleetAgentInfo,
   FleetModelInfo,
   McpAutoState,
@@ -25,6 +26,9 @@ import {
   codes,
   CONFIRM_TEXT_MAX,
   MAX_ADOPT_PREVIOUS,
+  MAX_DRAFT_CONTENT_BYTES,
+  MAX_DRAFT_KEY_CHARS,
+  MAX_DRAFT_RECIPIENTS,
   MAX_AGENT_ID_CHARS,
   MAX_ANY_SPACE_ID_CHARS,
   MAX_ANY_SPACE_TEXT_CHARS,
@@ -153,6 +157,9 @@ export const V12 = 12;
  *  that lost its storage makes the rows again), `rehome`, and the `space`
  *  of an `error` (docs/fleet.md "Hub reset"). */
 export const V13 = 13;
+/** Protocol 14: composer drafts (`draft_put`, `drafts_sync`, `drafts`;
+ *  docs/fleet.md "Drafts"). */
+export const V14 = 14;
 
 /** A device id as the cloud issues them. */
 const DEVICE_ID = /^dev_[0-9a-f-]{36}$/;
@@ -531,6 +538,12 @@ export function parseClient(
       };
       return { type: 'rehome', previous: id('previous'), device: id('device') };
     }
+    case 'draft_put':
+      if (protocol < V14) break;
+      return { type: 'draft_put', envelope: envelope(o.envelope) };
+    case 'drafts_sync':
+      if (protocol < V14) break;
+      return { type: 'drafts_sync', since_ms: uint(o, 'since_ms') };
     default:
       break;
   }
@@ -748,12 +761,102 @@ export function peekConfirm(body: string): RemoteConfirm {
   };
 }
 
+/** What the cloud reads of a draft record: its key and its order. */
+export type DraftHead = Pick<DraftBody, 'space' | 'device_id' | 'updated_ms'>;
+
+/** A draft key (`draft_key_ok`). */
+const DRAFT_KEY = new RegExp(`^[A-Za-z0-9_.:/-]{1,${MAX_DRAFT_KEY_CHARS}}$`);
+
+/** Bytes of standard base64 (padded), or null if it isn't. */
+function b64Len(v: unknown): number | null {
+  if (typeof v !== 'string' || v.length % 4 !== 0) return null;
+  if (!/^[A-Za-z0-9+/]*={0,2}$/.test(v)) return null;
+  return unb64(v)?.length ?? null;
+}
+
+/**
+ * A draft record's body, its shape as `DraftBody::validate` checks it:
+ * the key, the writer, a non-zero time, and the sealed part's lengths (1
+ * to 20 distinct recipients). Throws `fleet.invalid` (a ciphertext over
+ * the content's bound: `fleet.too_large`). The cloud reads no further: the
+ * record travels as the writer signed it.
+ */
+export function peekDraft(body: string): DraftHead {
+  const invalid = (what: string) =>
+    new BadMessage(codes.INVALID, `invalid draft: ${what}`);
+  let o: Obj;
+  try {
+    o = parseBody(body, 'draft body');
+  } catch {
+    throw invalid('body');
+  }
+  const { space, device_id, updated_ms, sealed } = o;
+  if (typeof space !== 'string' || !DRAFT_KEY.test(space)) {
+    throw invalid('space');
+  }
+  if (
+    typeof device_id !== 'string' ||
+    device_id === '' ||
+    device_id.length > 64
+  ) {
+    throw invalid('device_id');
+  }
+  if (
+    typeof updated_ms !== 'number' ||
+    !Number.isSafeInteger(updated_ms) ||
+    updated_ms <= 0
+  ) {
+    throw invalid('updated_ms');
+  }
+  const out: DraftHead = { space, device_id, updated_ms };
+  if (sealed === undefined || sealed === null) return out;
+  if (typeof sealed !== 'object' || Array.isArray(sealed)) {
+    throw invalid('sealed');
+  }
+  const s = sealed as Obj;
+  if (b64Len(s.eph_pk) !== 32) throw invalid('eph_pk');
+  if (b64Len(s.nonce) !== 24) throw invalid('nonce');
+  const n = b64Len(s.ciphertext);
+  if (n === null) throw invalid('ciphertext');
+  if (n < 16 || n > MAX_DRAFT_CONTENT_BYTES + 16) {
+    throw new BadMessage(codes.TOO_LARGE, 'draft too large');
+  }
+  const keys = s.keys;
+  if (
+    !Array.isArray(keys) ||
+    keys.length === 0 ||
+    keys.length > MAX_DRAFT_RECIPIENTS
+  ) {
+    throw invalid('keys');
+  }
+  const ids = new Set<string>();
+  for (const k of keys as unknown[]) {
+    if (k === null || typeof k !== 'object' || Array.isArray(k)) {
+      throw invalid('keys');
+    }
+    const { device_id: id, wrapped } = k as Obj;
+    if (typeof id !== 'string' || id === '' || id.length > 64 || ids.has(id)) {
+      throw invalid('keys');
+    }
+    ids.add(id);
+    if (b64Len(wrapped) !== 48) throw invalid('wrapped');
+  }
+  return out;
+}
+
 /**
  * What a signature is for (`fleet_protocol::Domain`): each kind signs
  * `"theodore-fleet-<kind>-v3\0" ‖ bytes`, so one never verifies as another.
  */
 export type Domain =
-  'hello' | 'request' | 'event' | 'ask' | 'reply' | 'delegate' | 'confirm';
+  | 'hello'
+  | 'request'
+  | 'event'
+  | 'ask'
+  | 'reply'
+  | 'delegate'
+  | 'confirm'
+  | 'draft';
 
 /** The exact bytes signed for `msg` in `domain`. */
 export function signedBytes(domain: Domain, msg: Uint8Array): Uint8Array {

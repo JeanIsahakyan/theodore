@@ -1026,6 +1026,8 @@ server_trouble?: boolean } |
 { type: "fleet_confirm"; request: FleetConfirm } |
 /**  Answered, or out of time: drop the prompt. */
 { type: "fleet_confirm_done"; id: string } |
+/**  A space's composer draft from the hub (docs/fleet.md "Drafts"). */
+{ type: "fleet_draft"; draft: FleetDraft } |
 /**
  *  One line of a space command's output (docs/config.md); the last
  *  lines are kept per space and returned by `space_logs`.
@@ -1372,6 +1374,35 @@ export type FleetDevice = {
 	 *  Changed with `fleet_set_auto { host_device }`.
 	 */
 	mcp_auto?: FleetMcpAuto[],
+};
+
+/**
+ *  A newer-looking draft from the hub, verified and opened here: the UI
+ *  keeps it only if `(updated_ms, device_id)` is newer than its own.
+ */
+export type FleetDraft = {
+	/**  The UI's space id (a local id, or the `rs_` id of a mirrored space). */
+	space: string,
+	/**  `None`: cleared (sent, emptied or archived). */
+	text: string | null,
+	updated_ms: number,
+	/**  The writer. */
+	device_id: string,
+	/**  The writer's name as pinned here, or "this Mac" for this device. */
+	device_name: string,
+};
+
+/**
+ *  A space's composer draft, as the UI wrote it (docs/fleet.md "Drafts"):
+ *  sealed for this device and every device it pins, then put on the hub.
+ */
+export type FleetDraftPut = {
+	/**  The UI's space id: a local id, or the `rs_` id of a mirrored space. */
+	space: string,
+	/**  `None` (or empty): the draft was sent or emptied. */
+	text?: string | null,
+	/**  Unix ms of the edit: `max(now, the newest stamp seen + 1)`. */
+	updated_ms: number,
 };
 
 export type FleetLineKind = "started" | "status" | "turn" | "tool" | "reply" | "ended" | "question" | "gap" |

@@ -16,13 +16,21 @@
 //!                live children < spaces.max_children (under one lock)
 //!             ─▶ create_space (the usual path) with parent {caller, depth}
 //! space_send / space_answer ─▶ any other local space in reach (not a
-//!                mirror; see Reach); marked from the caller
+//!                mirror; see `other_local_space`); marked from the caller
 //!                (send: mode ≤ turn and ≤ the target's; queued while it runs)
-//! caller hosted here for device D (or under such a space)
-//!   ─▶ reads and asks any space; sends and answers only D's spaces here
-//!   ─▶ start / send / merge: fleet_hosted_gate (accept_remote, D pinned,
-//!      mode ≤ max_mode; D is mcp and mode ≥ Edit ─▶ auto or a person's yes)
-//!   ─▶ start: only in a project offered to remote spaces; fleet depth too
+//! caller acting for device D: hosted here for D (or under such a space),
+//! or a turn of this computer's own space run for D (`space_hosted_turn`)
+//!   ─▶ reads, asks, sends to and answers this computer's own spaces and
+//!      D's spaces here; never a space hosted for another device E ≠ D
+//!   ─▶ a send to a space of this computer's own starts a turn there with
+//!      D's limits, for that turn only (mode = min(turn, its own))
+//!   ─▶ start / send / merge, and an answer into this computer's own:
+//!      fleet_hosted_gate (accept_remote, D pinned, mode ≤ max_mode; D is
+//!      mcp and mode ≥ Edit ─▶ auto or a person's yes)
+//!   ─▶ start: only from a space hosted for D, in a project offered to
+//!      remote spaces; fleet depth too
+//! caller of this computer's own ─▶ also spaces hosted here for a device
+//!   while this computer takes remote requests and still trusts it
 //! space_stop ─▶ own children only
 //! space_wait ─▶ until one of them settles: turn ended or failed, a
 //!               question waits ─ or the timeout
@@ -64,6 +72,7 @@ use tokio::sync::broadcast::error::RecvError;
 use crate::core::Core;
 use crate::error::AppError;
 use crate::usecases::fleet_spaces::HostedAsk;
+use crate::usecases::space_hosted_turn::{Acting, HostedTurn};
 use crate::usecases::space_notes::AskTry;
 
 /// `spaces.sub_spaces`: the sub-space tools are on (user scope, default on).
@@ -157,26 +166,6 @@ impl Drop for AskSlot {
                 asks.remove(&self.space);
             }
         }
-    }
-}
-
-/// What a space's agent does to another space here: ask it (read only) or
-/// steer it (message, answer). A space of this device's own reaches this
-/// device's own spaces; one hosted here for another device (or under one)
-/// steers only that device's spaces here (its sub-spaces, other spaces
-/// hosted for it) and reads and asks any.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Reach {
-    Read,
-    Steer,
-}
-
-impl Reach {
-    /// `(origin, own)` for [`Core::reachable_space`], for `me`'s agent.
-    async fn of(self, me: &Space, core: &Core) -> (Option<String>, bool) {
-        let origin = core.fleet_hosted_origin(&me.id).await;
-        let own = origin.is_none() || self == Reach::Read;
-        (origin, own)
     }
 }
 
@@ -407,7 +396,8 @@ impl Core {
 
     /// The calling space. One hosted here for another device (or under
     /// one) gets these tools too: it reads like any, and steers only
-    /// within what that device may do here ([`Reach`], `fleet_hosted_gate`).
+    /// within what that device may do here (`other_local_space`,
+    /// `fleet_hosted_gate`).
     async fn local_caller(&self, caller: &str) -> Result<Space, SpaceToolError> {
         self.space_row(caller)
             .await
@@ -474,18 +464,61 @@ impl Core {
         })
     }
 
-    /// `target`, another space here that `me`'s agent may ask (`Read`),
-    /// message or answer (`Steer`): not `me`, not a mirror of one
-    /// elsewhere, not archived, and within `me`'s reach ([`Reach`]).
+    /// `target`, another space here that `me`'s agent may ask, message or
+    /// answer: not `me`, not a mirror of one elsewhere, not archived, and
+    /// in reach of `acting` (whom `me`'s agent acts for, `acting_for`):
+    ///
+    /// | acting / target | this computer's own | hosted for D | hosted for E |
+    /// | --- | --- | --- | --- |
+    /// | the user (`None`) | yes | while D is trusted and remote requests are on | same |
+    /// | D | yes (a send: D's limits on that turn) | yes | no |
+    ///
+    /// A space hosted for E ≠ D stays out of reach even when both are the
+    /// user's devices: E's trust here isn't D's.
     async fn other_local_space(
         &self,
         me: &Space,
+        acting: Option<&Acting>,
         target: &str,
-        reach: Reach,
     ) -> Result<Space, SpaceToolError> {
+        // Mirrors too, to say why not.
         let row = self
-            .reachable_space(target, reach.of(me, self).await)
-            .await?;
+            .space_row_any(target)
+            .await
+            .map_err(|_| refuse("unknown", format!("no space {target} here")))?;
+        if let Some(its) = self.fleet_hosted_origin(&row.id).await {
+            match acting {
+                Some(a) if a.origin != its => {
+                    return Err(refuse(
+                        "hosted",
+                        format!(
+                            "{target} runs here for another device than the one this turn acts \
+                             for: it can't be reached from here"
+                        ),
+                    ));
+                }
+                Some(_) => {}
+                None => {
+                    if let Some(why) = self.hosted_unreachable(&its).await {
+                        return Err(refuse(
+                            "hosted",
+                            format!("{target} runs here for another device, and {why}"),
+                        ));
+                    }
+                }
+            }
+        }
+        if row.remote.is_some() {
+            return Err(refuse(
+                "remote",
+                format!(
+                    "{target} runs on another device (this is its mirror): its agent isn't here"
+                ),
+            ));
+        }
+        if row.status == SpaceStatus::Archived {
+            return Err(refuse("archived", format!("{target} is archived")));
+        }
         if row.id == me.id {
             return Err(refuse("self", "that is this space"));
         }
@@ -711,7 +744,8 @@ impl Core {
         question: &str,
     ) -> Result<LocalSpaceAsk, SpaceToolError> {
         let me = self.local_caller(caller).await?;
-        let row = self.other_local_space(&me, target, Reach::Read).await?;
+        let acting = self.acting_for(&me.id).await;
+        let row = self.other_local_space(&me, acting.as_ref(), target).await?;
         self.ask_space_as(
             AskFrom::Space(from_of(&me)),
             &me.id,
@@ -917,6 +951,20 @@ impl Core {
         req: LocalSpaceStart,
     ) -> Result<LocalSpaceItem, SpaceToolError> {
         let me = self.sub_space_steer(caller, turn).await?;
+        // A turn run for another device in a space of this computer's own:
+        // a child would be this computer's own space, without that
+        // device's limits.
+        if self
+            .acting_for(&me.id)
+            .await
+            .is_some_and(|a| a.turn_mode.is_some())
+        {
+            return Err(refuse(
+                "hosted",
+                "this turn runs for a space hosted here for another device: it can't start \
+                 sub-spaces of this computer's own space",
+            ));
+        }
         let mode = parse_mode(req.mode.as_deref().unwrap_or("edit"))?;
         if rank(mode) > rank(turn) {
             return Err(refuse(
@@ -1074,7 +1122,9 @@ impl Core {
     /// from the caller; queued like your own message while it runs; at
     /// most the turn's mode and the target's own. Only a child's mode can
     /// be set; another space keeps its own, so its mode must be within
-    /// the turn's.
+    /// the turn's. From a turn acting for another device to a space of
+    /// this computer's own: its turn runs with that device's limits
+    /// (`space_hosted_turn`), in min(this turn's, its own) mode.
     pub async fn sub_space_send(
         &self,
         caller: &str,
@@ -1084,33 +1134,34 @@ impl Core {
         mode: Option<&str>,
     ) -> Result<LocalSpaceItem, SpaceToolError> {
         let me = self.sub_space_steer(caller, turn).await?;
-        let child = self.other_local_space(&me, target, Reach::Steer).await?;
+        let acting = self.acting_for(&me.id).await;
+        let child = self.other_local_space(&me, acting.as_ref(), target).await?;
         if message.trim().is_empty() {
             return Err(refuse("invalid", "the message is empty"));
         }
         let cap = lower(turn, child.mode);
-        let mine = child.parent.as_ref().is_some_and(|p| p.space == me.id);
-        let mode = match mode {
-            Some(m) => {
-                let m = parse_mode(m)?;
-                if rank(m) > rank(cap) {
-                    return Err(refuse(
-                        "mode",
-                        format!(
-                            "{} is above {} for this space (this turn's mode and its own)",
-                            mode_word(m),
-                            mode_word(cap)
-                        ),
-                    ));
-                }
-                m
-            }
-            None => cap,
-        };
+        let asked = mode.map(parse_mode).transpose()?;
+        if let Some(m) = asked
+            && rank(m) > rank(cap)
+        {
+            return Err(refuse(
+                "mode",
+                format!(
+                    "{} is above {} for this space (this turn's mode and its own)",
+                    mode_word(m),
+                    mode_word(cap)
+                ),
+            ));
+        }
+        let mode = asked.unwrap_or(cap);
+        // For another device, into a space of this computer's own: that
+        // device's limits ride on the turn, never on the space.
+        let for_device = acting.is_some() && !self.fleet_hosts_local(&child.id).await;
+        let mine = !for_device && child.parent.as_ref().is_some_and(|p| p.space == me.id);
         // A mode sticks to the space from this turn on: only a parent sets
         // its child's. Another space's runs in its own mode, which this
         // turn must reach.
-        if !mine && mode != child.mode {
+        if !for_device && !mine && mode != child.mode {
             return Err(refuse(
                 "mode",
                 format!(
@@ -1124,17 +1175,34 @@ impl Core {
                 ),
             ));
         }
-        self.fleet_hosted_gate(
-            &me,
-            crate::usecases::fleet::fleet_mode(mode),
-            HostedAsk {
-                action: theodore_contract::FleetConfirmAction::Send,
-                project_name: None,
-                space_name: Some(title_of(&child)),
-                text: message.trim().to_string(),
-            },
-        )
-        .await?;
+        let gate = self
+            .fleet_hosted_gate(
+                &me,
+                crate::usecases::fleet::fleet_mode(mode),
+                HostedAsk {
+                    action: theodore_contract::FleetConfirmAction::Send,
+                    project_name: None,
+                    space_name: Some(title_of(&child)),
+                    text: message.trim().to_string(),
+                },
+            )
+            .await?;
+        let hosted = match (for_device, gate) {
+            (false, _) => None,
+            (true, Some(g)) => Some(HostedTurn {
+                origin: g.origin,
+                key: g.key,
+                mode,
+                person: g.person,
+            }),
+            // Acting for a device the gate didn't find: never unlimited.
+            (true, None) => {
+                return Err(refuse(
+                    "hosted",
+                    "this turn acts for another device that isn't trusted here any more",
+                ));
+            }
+        };
         self.space_send_with(
             SpaceSendRequest {
                 space: child.id.clone(),
@@ -1147,10 +1215,16 @@ impl Core {
                 mentions: None,
             },
             Some(from_of(&me)),
+            hosted.clone(),
         )
         .await
         .map_err(failed)?;
-        tracing::info!(space = %child.id, from = %me.id, "a space messaged another");
+        tracing::info!(
+            space = %child.id,
+            from = %me.id,
+            for_device = hosted.as_ref().map(|h| h.origin.as_str()),
+            "a space messaged another"
+        );
         let row = self.space_row(&child.id).await.map_err(failed)?;
         Ok(item(&row, Some(&me)))
     }
@@ -1180,12 +1254,50 @@ impl Core {
         answers: Vec<LocalAnswer>,
     ) -> Result<LocalSpaceItem, SpaceToolError> {
         let me = self.sub_space_steer(caller, turn).await?;
-        let child = self.other_local_space(&me, target, Reach::Steer).await?;
+        let acting = self.acting_for(&me.id).await;
+        let child = self.other_local_space(&me, acting.as_ref(), target).await?;
+        let for_device = match &acting {
+            Some(a) if !self.fleet_hosts_local(&child.id).await => {
+                if let Some(why) = self.hosted_unreachable(&a.origin).await {
+                    return Err(refuse(
+                        "hosted",
+                        format!("this space acts for another device, and {why}"),
+                    ));
+                }
+                true
+            }
+            _ => false,
+        };
         if child.question.as_ref().map(|q| q.id.as_str()) != Some(ask) {
             return Err(refuse(
                 "no_question",
                 format!("no question {ask} waits in {target}"),
             ));
+        }
+        // For another device, into a turn of this computer's own: an
+        // answer steers that turn, so within what that device may do here
+        // in the space's mode (a person's yes for Claude via cloud).
+        if for_device {
+            let text = answers
+                .iter()
+                .map(|a| {
+                    let mut parts = a.selected.clone();
+                    parts.extend(a.other.clone());
+                    parts.join(", ")
+                })
+                .collect::<Vec<_>>()
+                .join("; ");
+            self.fleet_hosted_gate(
+                &me,
+                crate::usecases::fleet::fleet_mode(child.mode),
+                HostedAsk {
+                    action: theodore_contract::FleetConfirmAction::Send,
+                    project_name: None,
+                    space_name: Some(title_of(&child)),
+                    text,
+                },
+            )
+            .await?;
         }
         self.answer_space_question_from(
             SpaceAnswerRequest {

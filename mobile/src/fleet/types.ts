@@ -9,6 +9,7 @@ import type {
   ConfirmAction,
   FleetMode,
   McpAuto,
+  MirroredSubSpace,
   QueuedMessageAction,
 } from '../gen/fleet';
 import type { SpaceMirror } from './mirror';
@@ -156,6 +157,12 @@ export interface SpaceView {
    * it last arrived here. Set when published, never saved.
    */
   activeAt?: number;
+  /**
+   * Its host lists it as a sub-space of another space: browsed in that
+   * parent's screen, not a row of the drawer. Set when published, never
+   * saved.
+   */
+  nested?: boolean;
 }
 
 export type LineKind =
@@ -236,6 +243,8 @@ export interface ComputerSpaceView {
   hostName: string;
   /** Its local id on that computer. */
   space: string;
+  /** Its fleet id when the computer names one (`fleet_space`): its draft key. */
+  fleetSpace?: string | null;
   /** The space's name there (its branch-like slug). */
   name: string;
   title: string;
@@ -247,8 +256,11 @@ export interface ComputerSpaceView {
   activeAt: number;
   /** The computer is online now; else its last known rows, dimmed. */
   online: boolean;
-  /** Its sub-spaces on that computer (any depth), as listed. */
-  subSpaces: { space: string; title: string; status: string }[];
+  /**
+   * Its live sub-spaces on that computer (any depth, parents first), as
+   * listed: shown in its screen's tree, counted on its row.
+   */
+  subSpaces: MirroredSubSpace[];
 }
 
 export interface FleetSnapshot {
