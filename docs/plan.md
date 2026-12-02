@@ -921,6 +921,14 @@ production.
    the `account.workos.client_id` setting, still win over it: that's how a
    build points at staging. No client id is ever committed.
 
+#### Teams
+
+A team org (Team plan) shares repos, review assignments, skills, a config
+layer, a policy and an audit trail; the app syncs it from the cloud's
+`/v1/team/*` and caches it per org. Wire contract: docs/team.md. Config
+layer: docs/config.md; policy: docs/spaces.md "Org policy"; code:
+`usecases/team*.rs`, `crates/team-http`.
+
 #### Needs the future server
 
 - In-app email + code entry, with no browser at all. The server calls the

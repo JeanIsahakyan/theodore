@@ -28,6 +28,22 @@ Why it exists:
 | `GET /v1/fleet/blobs/{blob}/{i}` | bearer access JWT with `org_id` | that chunk, `application/octet-stream`, the same org only ─▶ `200` or `404 fleet.blob_not_found` |
 | `DELETE /v1/fleet/blobs/{blob}` | bearer access JWT with `org_id` | every chunk of the blob, the same org only ─▶ `204` (already gone: `204`) |
 | `POST /v1/telemetry/logs` | bearer access JWT, optional | the phone / web app's error log, relayed to New Relic (`docs/telemetry.md` "Cloud"): `{ records, resource }` ─▶ `202 { accepted }`, always, forwarded only when the Worker has an OTLP target |
+| `POST /v1/team/orgs` | bearer access JWT (no `org_id` needed) | a team org: `{ name }` ─▶ `{ organization_id }`; WorkOS org with no external id, the caller `owner` ("Team" below) |
+| `GET /v1/team/state` | bearer access JWT with `org_id`; member | `TeamState`, `ETag: "<rev>"`; `If-None-Match: "<rev>"` ─▶ `304`; a personal org or no team plan ─▶ `{ "team": false }` |
+| `GET /v1/team/members` | member | `{ members, invites, seats: { used, purchased } }` |
+| `POST /v1/team/invites` | admin (owner to invite an owner) | `{ email, role }` ─▶ `{ invite }`; WorkOS sends the email |
+| `DELETE /v1/team/invites/{id}` | admin | a pending invite of this org revoked ─▶ `204` |
+| `PATCH /v1/team/members/{user_id}` | admin (owner for owner) | `{ role }` ─▶ `{ member }` |
+| `DELETE /v1/team/members/{user_id}` | admin; anyone for themself | membership deleted, their assignments unassigned ─▶ `204` |
+| `PUT /v1/team/repos` | admin | `{ repos }` (`github:owner/name`, ≤ 200) ─▶ `{ rev }` |
+| `PUT /v1/team/assignments` | member | `{ pr, assignee }` ─▶ `{ assignment, rev }`; `assignee: null` unassigns |
+| `POST /v1/team/assignments/done` | member | `{ pr }` ─▶ `{ assignment, rev }` |
+| `PUT` / `DELETE /v1/team/skills/{name}` | admin | `{ description, body }` (≤ 32 KiB, ≤ 100 skills, `[a-z0-9-]{1,64}`) ─▶ `{ rev }` |
+| `PUT /v1/team/config` | admin | `{ yaml }` (≤ 32 KiB, `null` clears) ─▶ `{ rev }` |
+| `PUT /v1/team/policy` | admin | `Policy` ─▶ `{ rev }` |
+| `POST /v1/team/audit` | member | `{ events }` (≤ 100, idempotent on `id`) ─▶ `{ accepted }` |
+| `GET /v1/team/audit` | admin (a member: own rows) | `?from&to&user&cursor&limit≤500` ─▶ `{ events, cursor }`; `&format=csv\|json` ─▶ a download of every row in range |
+| `GET /v1/team/policy/check` | member | `?agent&model&mode&effort&where` ─▶ `{ ok: true }` or `{ ok: false, blocked }` |
 
 Body: JSON object, 64 KiB max (a blob chunk: raw bytes, its own cap).
 Errors: `{ "error": { "code", "message" } }`, the code also in the
@@ -55,6 +71,10 @@ OPTIONS /v1/orgs*, /v1/auth/select-organization, /v1/fleet/request, /v1/account,
 OPTIONS /v1/fleet/blobs/*
   Origin in WEB_ORIGINS ─▶ 204 + Allow-Methods GET, PUT, DELETE, OPTIONS,
                                Allow-Headers Authorization, Content-Type, x-theodore-chunks
+OPTIONS /v1/team/*
+  Origin in WEB_ORIGINS ─▶ 204 + Allow-Methods GET, POST, PUT, PATCH, DELETE, OPTIONS,
+                               Allow-Headers Authorization, Content-Type, If-None-Match
+                               (answers: Expose-Headers ETag, Content-Disposition)
 answers (and errors) on those routes ─▶ Allow-Origin <origin>, Vary: Origin
 ```
 
@@ -81,7 +101,7 @@ environment; over: `429 cloud.rate_limited`):
 | Bucket | Key | Limit | Routes |
 | --- | --- | --- | --- |
 | `RL_PUBLIC` | client IP (`cf-connecting-ip`) | 30 / min | `POST /v1/auth/select-organization`, `GET /v1/fleet/ws`, `/oauth/*` |
-| `RL_USER` | user (`sub`, after the token checks out) | 120 / min | `GET /v1/orgs`, `POST /v1/orgs/personal`, `POST /v1/fleet/request`, `/v1/fleet/blobs/*`, `DELETE /v1/account`, `POST /mcp`, `POST /v1/telemetry/logs` with a token |
+| `RL_USER` | user (`sub`, after the token checks out) | 120 / min | `GET /v1/orgs`, `POST /v1/orgs/personal`, `POST /v1/fleet/request`, `/v1/fleet/blobs/*`, `DELETE /v1/account`, `POST /mcp`, `POST /v1/telemetry/logs` with a token, `/v1/team/*` |
 | `RL_TELEMETRY` | client IP | 10 / min | `POST /v1/telemetry/logs` without a token |
 
 Every hit is one `rate limited` log line (`bucket`), never the key. Blob
@@ -139,8 +159,12 @@ DELETE /v1/account + Bearer <access JWT> ─▶ verify (401) ─▶ RL_USER
        ─▶ each other org: GET its memberships ─▶ anyone else (any status)?
             yes, shared ─▶ OrgHub purge {scope: user} ─▶ the user's rows only
                            R2 blobs/<org>/… the user uploaded (+ their owner marks)
+                           OrgTeam purge {scope: user} ─▶ their assignments unassigned,
+                             their policy override dropped, their audit rows kept
+                             (they age out within 30 days) with the email blanked
             no,  sole   ─▶ goes as the personal org does (3)
   3 ─▶ personal and sole orgs: OrgHub purge {scope: org} ─▶ every row
+       ─▶ OrgTeam purge {scope: org} ─▶ every row, its alarm dropped
        ─▶ R2 every blob under blobs/<org>/ (+ owner marks)
        ─▶ WorkOS DELETE /organizations/<org>                  (404 = done)
   4 ─▶ PostHog: the person (distinct_id = user id) and its events, if the
@@ -154,7 +178,7 @@ any step fails ─▶ the usual error (500 cloud.internal, 502 cloud.workos, …
 ```
 
 Logs: a failed step is one `cloud.account_delete <step> <error kind>` line
-(`user`, `mcp_grants`, `orgs`, `org_members`, `hubs`, `org_hubs`, `blobs`,
+(`user`, `mcp_grants`, `orgs`, `org_members`, `hubs`, `org_hubs`, `teams`, `blobs`,
 `delete_org`, `posthog`, `workos_user`), never an id, an email or a token;
 the route's own request line carries `error.code`.
 
@@ -189,6 +213,7 @@ What isn't deleted here:
 | WorkOS audit logs and events | WorkOS, per its retention |
 | Expo push receipts, Cloudflare request logs, New Relic diagnostics; PostHog when the Worker has no key (or the call failed) | those services, per their retention; the cloud's own logs carry ids, kinds and codes only, never a token or an email, and user and org ids reach New Relic hashed (`docs/telemetry.md` "Cloud") |
 | The user id in `gone_users` | 24 h, then dropped |
+| Team audit rows of a shared org (`OrgTeam`) | their user id and what they did (no email), until the 30-day retention drops them; `assigned_by` / `invited_by` ids on others' rows |
 | OAuth clients Claude registered (DCR) | `OAUTH_KV`: a client record names no user; its grants for this user are gone |
 
 Gaps: memberships are read as one page (100, as `GET /v1/orgs`); an org
@@ -204,6 +229,8 @@ handler (the personal org and a sole one emptied and deleted, the shared
 one keeping the other member's rows and blobs, idempotent, PostHog called
 before the user and never blocking), and the `OrgHub` shell's refusal
 after a purge. `test/posthog.test.ts`: the PostHog calls.
+`test/team-account.test.ts`: the team store's side (shared org purged for
+the user, a sole org's store emptied, a failing store stops the deletion).
 
 ## App side
 
@@ -317,6 +344,13 @@ Stable `area.kind` codes, same form as the app's `error.code`
 | `cloud.config` | 500 | `WORKOS_API_KEY` or `WORKOS_CLIENT_ID` missing |
 | `cloud.rate_limited` | 429 | over a rate limit (above) |
 | `cloud.internal` | 500 | anything unexpected, or a hub's purge failed (account deletion); the log names the error kind (and the deletion step), never the request |
+| `team.no_org` | 403 | a `/v1/team/*` route (but `POST /v1/team/orgs`) with a token that has no `org_id` |
+| `team.personal_org` | 403 | a team route in a personal org (`external_id personal:<user>`); `GET /v1/team/state` answers `{ "team": false }` instead |
+| `plan.limit_reached` | 402 | the org's plan has no team features; the error adds `limit: "team"` and `upgrade_url` |
+| `team.forbidden` | 403 | the caller's role is below the route's (or the action's: an owner for owner changes), or not a member at all |
+| `team.already_member` | 409 | an invite to someone already in the team |
+| `team.last_owner` | 409 | a role change or leave that would leave the team without an owner |
+| `team.not_found` | 404 | no such member, pending invite of this org, or assignment to mark done |
 | `fleet.unauthorized` | 401 | a fleet route (`/v1/fleet/*`) without a valid bearer, or a deleted account |
 | `fleet.no_org` | 403 | a fleet route with a token that has no `org_id` |
 | `fleet.invalid` | 400 / 411 | a blob route: bad blob id, chunk index or `x-theodore-chunks`; a chunk count other than the blob's; a blob id another org owns; an empty chunk; `411` without `Content-Length` |
@@ -509,6 +543,48 @@ Needed before the first deploy works; done.
    The `CLOUDFLARE_API_TOKEN` in CI needs no R2 permission: the deploy only
    binds a bucket that exists. Local `wrangler dev` simulates
    `theodore-blobs-local`; nothing to create.
+
+## Team
+
+The Team plan's shared state: members and invites (WorkOS), repos,
+review assignments, skills, config defaults, policy and the audit log. The
+contract (types, roles, seats) is `docs/team.md`; this is the server side.
+Code: `src/team/` (`route.ts` the Worker side, `team.ts` the logic,
+`org-team.ts` the DO, `plans.ts` the plans port).
+
+```
+/v1/team/* ─▶ verify ─▶ RL_USER ─▶ org_id? (403 team.no_org)
+  ─▶ OrgTeam(idFromName(org_id)), SQLite, + x-theodore-team-caller {userId, orgId, role}
+  ─▶ personal org? 403 team.personal_org ─▶ TeamPlans.team(org) on? 402 plan.limit_reached
+  ─▶ role: reads the token's, writes WorkOS's membership (cached 60 s in the DO)
+  ─▶ route ─▶ rev + 1 on every write but the audit log
+alarm (set a day out by the first audit write / done, then by itself while rows wait;
+  never sooner, never in a loop) ─▶ audit > 30 days, done assignments > 7 days gone
+```
+
+- **Plans port.** `TeamPlans` (`src/team/plans.ts`). Until the plans module
+  lands, the Worker var `TEAM_ORGS` turns team on: org ids, comma-separated,
+  or `*` (every non-personal org). `*` only in `local`; empty in staging and
+  production. Seats used (active members + pending invites) are recounted
+  after every member or invite change and kept in the DO; purchased is 50.
+  `memberMinutes` is 0, so `cloud_hours` never blocks yet.
+  `memberCapCheck(teamFor)(org, user)` is the hook plans' `canStart` calls.
+- **WorkOS.** Roles are the slugs `owner`, `admin`, `member` (any other
+  counts as member): the environment needs `owner` as a role. A team org is
+  a WorkOS org without an external id; personal orgs have
+  `personal:<user>`. Members and invites are read as one page (100).
+- **Audit.** `user_id` and `email` come from the token (the email from
+  WorkOS, cached an hour), never the body; events older than 30 days or
+  more than a day ahead are dropped. CSV: RFC 4180, a header row, `tools`
+  as `name:count;name:count`, a text cell starting with `= + - @` prefixed
+  with `'`.
+- **Storage.** `team_meta` (rev, repos, config, policy, org name, seats),
+  `team_assignments`, `team_skills`, `team_invites` (role and inviter of
+  pending invites), `team_audit`. Migration `team-v1` adds the class.
+
+Tests: `test/team-*.test.ts`: `Team` over node:sqlite behind the real
+Worker `handle`, a fake WorkOS and fake plans; the `OrgTeam` shell's alarm
+with a fake DO state.
 
 ## Fleet
 

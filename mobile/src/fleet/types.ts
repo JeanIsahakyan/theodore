@@ -45,6 +45,9 @@ export interface FleetAgentView {
   /** What runs when a request names no effort. */
   defaultEffort: string | null;
   models: FleetModelView[];
+  /** A team policy caps effort here: no Ultracode beyond what's listed
+   *  (src/ui/teamPolicy.ts). */
+  effortCapped?: boolean;
 }
 
 /**

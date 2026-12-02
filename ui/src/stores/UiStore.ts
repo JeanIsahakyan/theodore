@@ -31,6 +31,8 @@ export type SettingsPage =
   | 'agents'
   /** Settings → Devices (docs/fleet.md); listed only where a fleet exists. */
   | 'devices'
+  /** Settings → Organization (docs/team.md); hidden while teams are off. */
+  | 'organization'
   | 'integrations'
   /** Old id: it is the same page as `about`. */
   | 'updates'

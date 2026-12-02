@@ -14,6 +14,8 @@
  *                        sets and picks removed; the next account's session takes over,
  *                        or the sign-in screen when none is left
  * account / org       ─▶ Home's last picks read back (src/state/compose.ts)
+ *                     ─▶ the org's team state: cached copy, then refetched
+ *                        (src/state/team.ts; foreground, every 60 s)
  * telemetry           ─▶ startTelemetry(auth) first; the account id follows
  *                        the session (src/telemetry/log.ts setAccount);
  *                        app_started, signed_in / out, org_switched; the
@@ -48,6 +50,8 @@ import type { FleetClient } from '../fleet/types';
 import { log, telemetry, track } from '../telemetry/log';
 import { startTelemetry } from '../telemetry/setup';
 import { AppState } from 'react-native';
+import { createTeamSync, type TeamSync } from '../state/team';
+import { teamApi, teamData } from '../team/platform';
 import { accountHooks } from './accountHooks';
 
 export type AuthStatus = 'loading' | 'signed_out' | 'signed_in';
@@ -89,7 +93,31 @@ interface Clients {
 const runtime = globalThis as {
   __theodoreClients?: Clients;
   __theodoreStarted?: boolean;
+  __theodoreTeam?: TeamSync;
 };
+
+/** The team state's sync, one per JS runtime (as the clients above). */
+function getTeamSync(auth: Services['auth']): TeamSync {
+  runtime.__theodoreTeam ??= createTeamSync({
+    api: teamApi(),
+    storage: teamData(),
+    token: () => auth.accessToken(),
+    orgName: async (orgId) =>
+      (await auth.organizations()).find((o) => o.id === orgId)?.name || null,
+    onActive: (listener) => {
+      const sub = AppState.addEventListener('change', (s) =>
+        listener(s === 'active'),
+      );
+      return () => sub.remove();
+    },
+    warn: (m, e) =>
+      log.warn(m, {
+        'error.code': 'team.fetch_failed',
+        error: e instanceof Error ? e.message : String(e),
+      }),
+  });
+  return runtime.__theodoreTeam;
+}
 
 function getClients(): Clients {
   if (!runtime.__theodoreClients) {
@@ -267,6 +295,15 @@ export function AppProviders({ children }: { children: ReactNode }) {
       });
     });
   }, [scope, status]);
+
+  // The org's team state (policy, members' views): per account and org.
+  const teamUser = session?.userId ?? null;
+  const teamOrg = session?.organizationId ?? null;
+  useEffect(() => {
+    void getTeamSync(auth).setScope(
+      teamUser && teamOrg ? { userId: teamUser, orgId: teamOrg } : null,
+    );
+  }, [auth, teamUser, teamOrg]);
 
   const state = useMemo<AuthState>(
     () => ({ status, session, choices, setChoices }),

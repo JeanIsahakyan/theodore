@@ -54,7 +54,10 @@ import {
 } from '../../src/components/chat';
 import { MainHeader } from '../../src/components/main-header';
 import { ModelChip } from '../../src/components/pickers/composer-chips';
-import { useHome } from '../../src/components/pickers/use-picker';
+import {
+  useHome,
+  useTeamPolicy,
+} from '../../src/components/pickers/use-picker';
 import { WhereChips } from '../../src/components/pickers/where-chips';
 import { SymbolImage } from '../../src/components/symbol-image';
 import { useServices } from '../../src/services';
@@ -76,7 +79,13 @@ import {
 import { useAccountSwitch } from '../../src/state/accounts';
 import { useFleetState } from '../../src/state/fleet';
 import { log, track } from '../../src/telemetry/log';
-import { startPicks } from '../../src/ui/agents';
+import { NO_PICK, startPicks } from '../../src/ui/agents';
+import {
+  checkPolicy,
+  policyAgents,
+  policyPicks,
+  runFacts,
+} from '../../src/ui/teamPolicy';
 import { SharingCard } from '../../src/ui/SharingCard';
 import { allUploaded } from '../../src/ui/attachments';
 import { ConnectionBanner } from '../../src/ui/ConnectionBanner';
@@ -104,6 +113,7 @@ export default function NewSpaceScreen() {
   const p = usePalette();
   const top = useGlassHeaderInset();
   const { device, project, mode, pick, startable } = useHome();
+  const { policy, org } = useTeamPolicy();
   const fresh = useCompose((s) => s.fresh);
   const load = useHomeLoadState(startable.length > 0);
   const [goal, setGoal] = useState('');
@@ -150,7 +160,24 @@ export default function NewSpaceScreen() {
   const start = () => {
     if (!device || !project || !ready) return;
     const text = goal.trim();
-    const picks = startPicks(device.agents, pick);
+    // The org's policy: what the pickers show runs, and a start it would
+    // refuse says why here instead of going (the computer checks it too).
+    const picks = policyPicks(
+      policy,
+      device.agents,
+      pick,
+      NO_PICK,
+      startPicks(policyAgents(device.agents, policy), pick),
+    );
+    const blocked = checkPolicy(
+      policy,
+      org,
+      runFacts(device.agents, picks, NO_PICK, mode),
+    );
+    if (blocked) {
+      setError(blocked.message);
+      return;
+    }
     const { refs, files } = attach.take();
     setError(null);
     setGoal('');

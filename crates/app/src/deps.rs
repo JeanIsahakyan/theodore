@@ -11,7 +11,7 @@ use theodore_domain::grouping::RepoContext;
 use theodore_domain::{AgentId, Grouping, PrDetail, PrId, Revision};
 use theodore_ports::{
     AccountPort, AgentPort, Clock, CodeIntelPort, CommandPort, DeviceLoginPort, FleetPort, GitPort,
-    HostAdapter, McpEndpoint, Secrets, Store, TerminalPort, WorktreeLease,
+    HostAdapter, McpEndpoint, Secrets, Store, TeamPort, TerminalPort, WorktreeLease,
 };
 
 use crate::error::GrouperError;
@@ -186,4 +186,7 @@ pub struct Deps {
     /// where there is none (fixtures, sandbox, the CLI, most tests): the
     /// feature is then hidden.
     pub fleet: Arc<dyn FleetPort>,
+    /// The Team plan's cloud API (docs/team.md). `NoTeam` where there is
+    /// none (fixtures, sandbox, the CLI, most tests): teams stay off.
+    pub team: Arc<dyn TeamPort>,
 }

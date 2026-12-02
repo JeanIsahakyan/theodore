@@ -17,6 +17,7 @@
  * | PUT/GET /v1/fleet/blobs/{blob}/{i}, DELETE /v1/fleet/blobs/{blob} | encrypted file chunks through R2 (src/fleet/blobs.ts) |
  * | POST /mcp, /oauth/*, /.well-known/oauth-* | MCP for Claude, with OAuth (src/mcp/oauth.ts) |
  * | POST /v1/telemetry/logs | the phone / web app's error log, relayed to New Relic (src/telemetry/relay.ts) |
+ * | /v1/team/* | Team: members, invites, repos, assignments, skills, config, policy, audit (src/team/, docs/team.md) |
  *
  * Rate limits (Cloudflare's rate-limiting bindings; 429 `cloud.rate_limited`):
  * the unauthenticated routes (org selection, the fleet upgrade) per client
@@ -26,8 +27,10 @@
  * CORS: only for the web app's origins (`WEB_ORIGINS`), only on the routes
  * it calls (`/v1/orgs*`, `/v1/auth/select-organization`,
  * `/v1/fleet/request`, `/v1/fleet/blobs/*`, `/v1/account`,
- * `/v1/telemetry/logs`); no credentials, `Authorization` and
- * `Content-Type` (the blob routes: `x-theodore-chunks` and `PUT` too).
+ * `/v1/telemetry/logs`, `/v1/team/*`); no credentials, `Authorization` and
+ * `Content-Type` (the blob routes: `x-theodore-chunks` and `PUT` too; the
+ * team routes: `PUT`, `PATCH`, `If-None-Match`, and `ETag` /
+ * `Content-Disposition` exposed).
  *
  * Every request is logged (`http request`: route, status, latency, device
  * kind) through src/telemetry; the records go to Workers Logs and, with
@@ -71,6 +74,7 @@ import {
 import { logged, requestRegion } from './telemetry/http';
 import { noopLogger, type Logger } from './telemetry/log';
 import { parseRelay } from './telemetry/relay';
+import { TEAM_PATH, teamRoute, type TeamFor } from './team/route';
 import { upstream, WorkosClient, WorkosError, type Workos } from './workos';
 
 export interface Env extends McpBindings, TelemetryEnv, PosthogEnv {
@@ -90,9 +94,14 @@ export interface Env extends McpBindings, TelemetryEnv, PosthogEnv {
   WEB_ORIGINS?: string;
   /** Expo access token (secret), if the Expo project requires one. */
   EXPO_ACCESS_TOKEN?: string;
+  /** The team store, one Durable Object per org (src/team/). */
+  ORG_TEAM?: DurableObjectNamespace;
+  /** Orgs with team features until plans lands: ids, comma-separated, or `*`. */
+  TEAM_ORGS?: string;
 }
 
 export { OrgHub } from './fleet/org-hub';
+export { OrgTeam } from './team/org-team';
 
 /** A rate-limit bucket: which binding counts the key. */
 export type Bucket = 'public' | 'user' | 'telemetry';
@@ -107,6 +116,8 @@ export interface Deps {
   hub?: HubFor;
   /** The blob bucket; absent: the blob routes answer cloud.config. */
   blobs?: BlobBucket;
+  /** The org's team store; absent: the team routes answer cloud.config. */
+  team?: TeamFor;
   /** `false`: over the limit for `key` in `bucket`. Absent: no limits. */
   limit?: (bucket: Bucket, key: string) => Promise<boolean>;
   /** Origins of the web app (set by `handle` from its argument). */
@@ -139,7 +150,8 @@ const corsPath = (path: string) =>
   path === '/v1/fleet/request' ||
   path.startsWith(BLOBS_PATH) ||
   path === '/v1/account' ||
-  path === '/v1/telemetry/logs';
+  path === '/v1/telemetry/logs' ||
+  path.startsWith(TEAM_PATH);
 
 /** CORS headers for an allowed origin; none for any other. */
 function corsHeaders(
@@ -151,7 +163,14 @@ function corsHeaders(
   if (!corsPath(path) || origin === null || !webOrigins.includes(origin)) {
     return null;
   }
-  return { 'access-control-allow-origin': origin, vary: 'Origin' };
+  const out: Record<string, string> = {
+    'access-control-allow-origin': origin,
+    vary: 'Origin',
+  };
+  if (path.startsWith(TEAM_PATH)) {
+    out['access-control-expose-headers'] = 'ETag, Content-Disposition';
+  }
+  return out;
 }
 
 /** What a preflight may use on `path`: the blob routes PUT with their header. */
@@ -162,11 +181,19 @@ const preflight = (path: string) =>
         'access-control-allow-headers': `Authorization, Content-Type, ${CHUNKS_HEADER}`,
         'access-control-max-age': '600',
       }
-    : {
-        'access-control-allow-methods': 'GET, POST, DELETE, OPTIONS',
-        'access-control-allow-headers': 'Authorization, Content-Type',
-        'access-control-max-age': '600',
-      };
+    : path.startsWith(TEAM_PATH)
+      ? {
+          'access-control-allow-methods':
+            'GET, POST, PUT, PATCH, DELETE, OPTIONS',
+          'access-control-allow-headers':
+            'Authorization, Content-Type, If-None-Match',
+          'access-control-max-age': '600',
+        }
+      : {
+          'access-control-allow-methods': 'GET, POST, DELETE, OPTIONS',
+          'access-control-allow-headers': 'Authorization, Content-Type',
+          'access-control-max-age': '600',
+        };
 
 async function within(deps: Deps, bucket: Bucket, key: string): Promise<void> {
   if (deps.limit && !(await deps.limit(bucket, key))) {
@@ -192,6 +219,7 @@ export function depsFor(
   }
   const apiBase = env.WORKOS_API_BASE ?? 'https://api.workos.com';
   const ns = env.ORG_HUB;
+  const teams = env.ORG_TEAM;
   const telemetry = telemetryFor(env);
   return {
     workos: new WorkosClient(env.WORKOS_API_KEY, apiBase),
@@ -200,6 +228,7 @@ export function depsFor(
     verify: verifierFor(apiBase, env.WORKOS_CLIENT_ID),
     hub: ns ? (orgId) => ns.get(ns.idFromName(orgId)) : undefined,
     blobs: env.BLOBS,
+    team: teams ? (orgId) => teams.get(teams.idFromName(orgId)) : undefined,
     oauthKv: env.OAUTH_KV,
     limit: async (bucket, key) => {
       const rl =
@@ -371,6 +400,20 @@ async function dispatch(
         hub: d.hub,
         rateLimit: (userId) => within(d, 'user', userId),
         log,
+      });
+    }
+    if (path.startsWith(TEAM_PATH)) {
+      const length = Number(request.headers.get('content-length') ?? 0);
+      if (length > MAX_BODY_BYTES) {
+        throw new CloudError(413, 'cloud.too_large', 'request body too large');
+      }
+      const d = { ...deps(), log };
+      return await teamRoute(request, path, {
+        workos: d.workos,
+        verify: d.verify,
+        team: d.team,
+        rateLimit: (userId) => within(d, 'user', userId),
+        maxBody: MAX_BODY_BYTES,
       });
     }
     const methods = routes[path];

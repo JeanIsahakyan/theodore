@@ -55,6 +55,8 @@ mod agent_accounts;
 pub use agent_accounts::*;
 mod space_notes;
 pub use space_notes::*;
+mod team;
+pub use team::*;
 
 /// Model names used in transactions and sync frames.
 pub mod models {
@@ -652,6 +654,11 @@ pub enum Ephemeral {
     /// The Theodore account signed in, signed out, or its session ended.
     AccountStatus {
         status: AccountStatus,
+    },
+    /// The team's synced state changed: a sync, an admin edit, an account
+    /// or org switch (docs/team.md).
+    TeamState {
+        view: TeamView,
     },
     /// Fleet connection, settings or the device list changed (docs/fleet.md).
     FleetStatus {
@@ -1304,6 +1311,23 @@ pub fn types() -> specta::Types {
         .register::<SpaceRunRequest>()
         .register::<AccountUser>()
         .register::<AccountStatus>()
+        .register::<TeamView>()
+        .register::<TeamStatus>()
+        .register::<TeamCreateRequest>()
+        .register::<TeamInviteRequest>()
+        .register::<TeamSetRoleRequest>()
+        .register::<TeamAssignRequest>()
+        .register::<TeamSkillRequest>()
+        .register::<TeamConfigCheck>()
+        .register::<TeamAuditExportRequest>()
+        .register::<TeamRepoAccess>()
+        .register::<TeamRepoPrs>()
+        .register::<TeamMembers>()
+        .register::<TeamPolicy>()
+        .register::<TeamBlocked>()
+        .register::<AuditPage>()
+        .register::<AuditQuery>()
+        .register::<AuditEvent>()
         .register::<AccountSignInMethod>()
         .register::<AccountSignInRequest>()
         .register::<AccountSignInStart>()

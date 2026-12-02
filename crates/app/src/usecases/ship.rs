@@ -66,8 +66,19 @@ impl Core {
         let space = req.space.clone();
         let result = self.ship_space_inner(req, turn).await;
         match &result {
-            Ok(_) => {
-                theodore_telemetry::product(theodore_telemetry::ProductEvent::SpaceShipped { how })
+            Ok(shipped) => {
+                theodore_telemetry::product(theodore_telemetry::ProductEvent::SpaceShipped { how });
+                let pr_url = shipped
+                    .pr
+                    .as_ref()
+                    .and_then(|pr| crate::usecases::team_review::pr_url(&pr.0));
+                self.team_audit_space(
+                    shipped,
+                    theodore_domain::team::AuditKind::Shipped,
+                    pr_url,
+                    None,
+                )
+                .await;
             }
             Err(e) => {
                 if !e.is_expected() {

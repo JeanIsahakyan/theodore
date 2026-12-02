@@ -347,6 +347,12 @@ pub async fn start(cfg: &RuntimeConfig) -> anyhow::Result<Runtime> {
         } else {
             Arc::new(theodore_ports::NoFleet)
         },
+        // Teams need the account, which those modes don't have either.
+        team: if cfg.fixtures.is_none() && cfg.sandbox.is_none() {
+            Arc::new(theodore_team_http::HttpTeam::new())
+        } else {
+            Arc::new(theodore_ports::NoTeam)
+        },
     };
     let (core, receivers) = Core::start(deps);
     if let Some(sb) = &sandbox {

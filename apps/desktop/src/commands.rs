@@ -1976,3 +1976,244 @@ pub async fn reveal_report(
     })
     .await
 }
+
+/// Teams: the team as known now (cached; no network call).
+#[tauri::command]
+#[specta::specta]
+pub async fn team_view(
+    op: crate::op::Op,
+    core: State<'_, Arc<dyn CoreApi>>,
+) -> Result<theodore_contract::TeamView, CommandError> {
+    op.run(async move { core.team_view().await }).await
+}
+
+/// Asks the cloud for the team's state now (window focus).
+#[tauri::command]
+#[specta::specta]
+pub async fn team_refresh(
+    op: crate::op::Op,
+    core: State<'_, Arc<dyn CoreApi>>,
+) -> Result<theodore_contract::TeamView, CommandError> {
+    op.run(async move { core.team_refresh().await }).await
+}
+
+/// Creates a team org and switches to it.
+#[tauri::command]
+#[specta::specta]
+pub async fn team_create(
+    op: crate::op::Op,
+    req: theodore_contract::TeamCreateRequest,
+    core: State<'_, Arc<dyn CoreApi>>,
+) -> Result<theodore_contract::TeamView, CommandError> {
+    op.run(async move { core.team_create(req).await }).await
+}
+
+/// Leaves the team org, back to the personal one.
+#[tauri::command]
+#[specta::specta]
+pub async fn team_leave(
+    op: crate::op::Op,
+    core: State<'_, Arc<dyn CoreApi>>,
+) -> Result<theodore_contract::TeamView, CommandError> {
+    op.run(async move { core.team_leave().await }).await
+}
+
+/// Members, invites and seats.
+#[tauri::command]
+#[specta::specta]
+pub async fn team_members(
+    op: crate::op::Op,
+    core: State<'_, Arc<dyn CoreApi>>,
+) -> Result<theodore_contract::TeamMembers, CommandError> {
+    op.run(async move { core.team_members().await }).await
+}
+
+/// Invites someone by email (admins).
+#[tauri::command]
+#[specta::specta]
+pub async fn team_invite(
+    op: crate::op::Op,
+    req: theodore_contract::TeamInviteRequest,
+    core: State<'_, Arc<dyn CoreApi>>,
+) -> Result<theodore_contract::TeamInvite, CommandError> {
+    op.run(async move { core.team_invite(req).await }).await
+}
+
+/// Revokes an invite (admins).
+#[tauri::command]
+#[specta::specta]
+pub async fn team_revoke_invite(
+    op: crate::op::Op,
+    id: String,
+    core: State<'_, Arc<dyn CoreApi>>,
+) -> Result<(), CommandError> {
+    op.run(async move { core.team_revoke_invite(id).await })
+        .await
+}
+
+/// Changes a member's role (admins).
+#[tauri::command]
+#[specta::specta]
+pub async fn team_set_role(
+    op: crate::op::Op,
+    req: theodore_contract::TeamSetRoleRequest,
+    core: State<'_, Arc<dyn CoreApi>>,
+) -> Result<theodore_contract::TeamMember, CommandError> {
+    op.run(async move { core.team_set_role(req).await }).await
+}
+
+/// Removes a member (admins); one's own id leaves.
+#[tauri::command]
+#[specta::specta]
+pub async fn team_remove_member(
+    op: crate::op::Op,
+    user_id: String,
+    core: State<'_, Arc<dyn CoreApi>>,
+) -> Result<(), CommandError> {
+    op.run(async move { core.team_remove_member(user_id).await })
+        .await
+}
+
+/// The team inbox's repos (admins).
+#[tauri::command]
+#[specta::specta]
+pub async fn team_set_repos(
+    op: crate::op::Op,
+    repos: Vec<String>,
+    core: State<'_, Arc<dyn CoreApi>>,
+) -> Result<theodore_contract::TeamView, CommandError> {
+    op.run(async move { core.team_set_repos(repos).await })
+        .await
+}
+
+/// Assigns a PR's reviewer: a member or an agent review.
+#[tauri::command]
+#[specta::specta]
+pub async fn team_assign(
+    op: crate::op::Op,
+    req: theodore_contract::TeamAssignRequest,
+    core: State<'_, Arc<dyn CoreApi>>,
+) -> Result<theodore_contract::TeamView, CommandError> {
+    op.run(async move { core.team_assign(req).await }).await
+}
+
+/// Adds or edits an org skill (admins).
+#[tauri::command]
+#[specta::specta]
+pub async fn team_put_skill(
+    op: crate::op::Op,
+    req: theodore_contract::TeamSkillRequest,
+    core: State<'_, Arc<dyn CoreApi>>,
+) -> Result<theodore_contract::TeamView, CommandError> {
+    op.run(async move { core.team_put_skill(req).await }).await
+}
+
+/// Deletes an org skill (admins).
+#[tauri::command]
+#[specta::specta]
+pub async fn team_delete_skill(
+    op: crate::op::Op,
+    name: String,
+    core: State<'_, Arc<dyn CoreApi>>,
+) -> Result<theodore_contract::TeamView, CommandError> {
+    op.run(async move { core.team_delete_skill(name).await })
+        .await
+}
+
+/// The org config checked with the app's own parser.
+#[tauri::command]
+#[specta::specta]
+pub async fn team_check_config(
+    op: crate::op::Op,
+    yaml: String,
+    core: State<'_, Arc<dyn CoreApi>>,
+) -> Result<theodore_contract::TeamConfigCheck, CommandError> {
+    op.run(async move { core.team_check_config(yaml).await })
+        .await
+}
+
+/// Saves the org config; `None` clears it (admins).
+#[tauri::command]
+#[specta::specta]
+pub async fn team_set_config(
+    op: crate::op::Op,
+    yaml: Option<String>,
+    core: State<'_, Arc<dyn CoreApi>>,
+) -> Result<theodore_contract::TeamView, CommandError> {
+    op.run(async move { core.team_set_config(yaml).await })
+        .await
+}
+
+/// Saves the org's policy (admins).
+#[tauri::command]
+#[specta::specta]
+pub async fn team_set_policy(
+    op: crate::op::Op,
+    policy: theodore_contract::TeamPolicy,
+    core: State<'_, Arc<dyn CoreApi>>,
+) -> Result<theodore_contract::TeamView, CommandError> {
+    op.run(async move { core.team_set_policy(policy).await })
+        .await
+}
+
+/// A page of the org's audit (members: their own rows).
+#[tauri::command]
+#[specta::specta]
+pub async fn team_audit(
+    op: crate::op::Op,
+    query: theodore_contract::AuditQuery,
+    core: State<'_, Arc<dyn CoreApi>>,
+) -> Result<theodore_contract::AuditPage, CommandError> {
+    op.run(async move { core.team_audit(query).await }).await
+}
+
+/// The team repos' open PRs, read with this member's host token.
+#[tauri::command]
+#[specta::specta]
+pub async fn team_inbox(
+    op: crate::op::Op,
+    core: State<'_, Arc<dyn CoreApi>>,
+) -> Result<Vec<theodore_contract::TeamRepoPrs>, CommandError> {
+    op.run(async move { core.team_inbox().await }).await
+}
+
+/// Saves the org's audit as CSV or JSON where the save dialog says.
+/// `None`: cancelled.
+#[tauri::command]
+#[specta::specta]
+pub async fn team_audit_export(
+    op: crate::op::Op,
+    req: theodore_contract::TeamAuditExportRequest,
+    app: AppHandle,
+    core: State<'_, Arc<dyn CoreApi>>,
+) -> Result<Option<String>, CommandError> {
+    op.run(async move {
+        use tauri_plugin_dialog::DialogExt;
+        let ext = req.format.as_str();
+        let name = format!("theodore-audit.{ext}");
+        let picked = tokio::task::spawn_blocking(move || {
+            app.dialog()
+                .file()
+                .set_file_name(name)
+                .add_filter(ext.to_uppercase(), &[ext])
+                .blocking_save_file()
+        })
+        .await
+        .map_err(|e| CommandError {
+            code: "internal".into(),
+            message: e.to_string(),
+        })?;
+        let Some(path) = picked.and_then(|p| p.into_path().ok()) else {
+            return Ok(None);
+        };
+        let bytes = core.team_audit_export(req).await?;
+        tokio::fs::write(&path, bytes)
+            .await
+            .map_err(|e| CommandError {
+                code: "internal".into(),
+                message: format!("couldn't save the audit: {e}"),
+            })?;
+        Ok(Some(path.display().to_string()))
+    })
+    .await
+}

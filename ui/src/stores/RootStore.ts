@@ -17,6 +17,7 @@ import {
 } from '../core/api';
 import { EphemeralStore } from './EphemeralStore';
 import { FleetStore } from './FleetStore';
+import { TeamStore } from './TeamStore';
 import { UiStore } from './UiStore';
 import { WorkspaceStore } from './WorkspaceStore';
 import { ALL } from '../core/workspaces';
@@ -29,6 +30,8 @@ export class RootStore {
   readonly ephemeral = new EphemeralStore();
   /** Spaces across your devices (docs/fleet.md). */
   readonly fleet = new FleetStore();
+  /** The team org of the active account (docs/team.md). */
+  readonly team = new TeamStore();
   readonly ui = new UiStore();
   readonly workspaces = new WorkspaceStore(this.models, this.ui);
 
@@ -51,6 +54,7 @@ export class RootStore {
   private disposeSpaceTurns: (() => void) | undefined;
   private disposeGateOpen: (() => void) | undefined;
   private disposePresence: (() => void) | undefined;
+  private disposeTeamFocus: (() => void) | undefined;
 
   async start(): Promise<void> {
     setCommandFailureHandler((f) =>
@@ -63,6 +67,7 @@ export class RootStore {
       'ephemeral',
       (e) => {
         if (this.fleet.handle(e)) return;
+        if (this.team.handle(e)) return;
         if (e.type === 'report_draft') this.reportDrafted(e.draft);
         else this.ephemeral.handle(e);
       },
@@ -98,10 +103,16 @@ export class RootStore {
           void loadViewer(this);
           // The fleet needs the account; its status says if it exists.
           void this.fleet.load();
+          // The team view is cached in the core: no network here.
+          void this.team.load();
         }
       },
       { fireImmediately: true },
     );
+    // The team asks the cloud again whenever the window comes forward.
+    if (typeof window !== 'undefined') {
+      this.disposeTeamFocus = this.team.watchFocus(window);
+    }
     // The active project is gone (removed here or on another device) once
     // the pool is loaded: fall back to All.
     this.disposeGoneWorkspace = reaction(
@@ -156,5 +167,6 @@ export class RootStore {
     this.disposeSpaceTurns?.();
     this.disposeGateOpen?.();
     this.disposePresence?.();
+    this.disposeTeamFocus?.();
   }
 }

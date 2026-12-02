@@ -20,23 +20,30 @@ import { useState } from 'react';
 import { Text, TextInput, View } from 'react-native';
 import { applyDevice, applyWhere, setHomeMode } from '../../state/compose';
 import { PROJECT_SEARCH_MIN } from '../../ui/homeDraft';
-import { MODE_LABEL, modeRows, modesUpTo } from '../../ui/logic';
+import { MODE_LABEL, modeRows } from '../../ui/logic';
 import { usePalette } from '../../ui/theme';
 import { tick } from './haptics';
 import {
   SheetBack,
   SheetDivider,
   SheetHeading,
+  SheetNote,
   SheetRow,
   SheetTitle,
 } from './sheet-rows';
-import { useDeviceRows, useHome, useProjectGroups } from './use-picker';
+import {
+  useDeviceRows,
+  useHome,
+  useModesNote,
+  useProjectGroups,
+} from './use-picker';
 
 type ComputerStep = 'main' | 'mode';
 
 export function ComputerPickerList({ onClose }: { onClose: () => void }) {
   const rows = useDeviceRows();
-  const { device, mode } = useHome();
+  const { device, mode, modes, hostModes } = useHome();
+  const modesNote = useModesNote(hostModes);
   const [step, setStep] = useState<ComputerStep>('main');
 
   if (step === 'mode' && device) {
@@ -49,7 +56,7 @@ export function ComputerPickerList({ onClose }: { onClose: () => void }) {
         >
           Mode
         </SheetTitle>
-        {modeRows(modesUpTo(device.maxMode), mode).map((r) => (
+        {modeRows(modes, mode).map((r) => (
           <SheetRow
             key={r.mode}
             label={r.label}
@@ -62,6 +69,7 @@ export function ComputerPickerList({ onClose }: { onClose: () => void }) {
             }}
           />
         ))}
+        {modesNote ? <SheetNote>{modesNote}</SheetNote> : null}
       </View>
     );
   }

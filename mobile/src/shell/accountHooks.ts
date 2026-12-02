@@ -10,7 +10,7 @@
  *                      every org they are known to be in
  * active signs out  ─▶ the main link forgets the token in its org (dropPushHere), the
  *                      account's other orgs get "" the same way
- * account removed   ─▶ its saved spaces and last picks go, per <user>.<org>
+ * account removed   ─▶ its saved spaces, last picks and team copies go, per <user>.<org>
  * ```
  *
  * Everything here is best effort and capped in time: a sweep that can't
@@ -24,6 +24,8 @@ import { initialFleet } from '../state/fleet';
 import type { FleetClient, FleetSnapshot } from '../fleet/types';
 import { registerPushIn, type SweepFleet } from '../push/sweep';
 import { picksStore } from '../state/compose';
+import { teamData } from '../team/platform';
+import { teamKey } from '../state/team';
 import { create } from 'zustand';
 
 /** A sweep (every org of one account) gives up after this long. */
@@ -130,10 +132,14 @@ export function accountHooks(deps: AccountHookDeps): MultiHooks & {
         .fleet()
         .forgetSaved(scopes)
         .catch((e: unknown) => warn(`saved spaces not removed: ${String(e)}`));
-      for (const scope of scopes)
+      for (const scope of scopes) {
         void picksStore()
           .clear(scope)
           .catch(() => {});
+        void teamData()
+          .remove(teamKey(scope))
+          .catch(() => {});
+      }
     },
 
     async sweepInactive(accounts) {

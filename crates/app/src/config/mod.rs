@@ -1,8 +1,9 @@
-//! Project config (docs/config.md): one YAML file, three layers, merged key
+//! Project config (docs/config.md): one YAML file, four layers, merged key
 //! by key (later wins; lists replace).
 //!
 //! ```text
-//! ~/.theodore/config.yaml                global ─┐
+//! <data>/team/<org>/config.yaml          org    ─┐ (the team's, synced)
+//! ~/.theodore/config.yaml                global ─┤
 //! <repo>/.theodore/config.yaml           repo   ─┼─▶ merge ─▶ ProjectConfig
 //!   (or legacy <repo>/.review/config.yaml)       │      └──▶ provenance per key
 //! <repo>/.theodore/config.local.yaml     local  ─┘
@@ -24,6 +25,9 @@ use serde_json::{Map, Value};
 use theodore_contract::{ConfigEntry, ConfigFile, ConfigLayer, SpaceCommandKind};
 
 pub const GLOBAL_FILE: &str = "config.yaml";
+/// Names the active team org whose config is the org layer
+/// (`usecases::team::ACTIVE_FILE`).
+pub const ORG_ACTIVE_FILE: &str = "team/active";
 pub const REPO_FILE: &str = ".theodore/config.yaml";
 pub const LOCAL_FILE: &str = ".theodore/config.local.yaml";
 /// Deprecated: read as the repo layer when `.theodore/config.yaml` is absent.
@@ -279,8 +283,17 @@ impl CodeIntelConfig {
 /// The machine-wide limits from your global file alone (`MACHINE_WIDE`);
 /// defaults when it is missing or its `code_intel` section is bad.
 pub async fn global_limits(data_dir: &Path) -> theodore_ports::CodeIntelLimits {
-    let layers = read_layers(data_dir, None, None).await;
-    merge(&layers).config.code_intel.limits()
+    merge(&global_only(data_dir).await)
+        .config
+        .code_intel
+        .limits()
+}
+
+/// Just your global file: what the machine-wide keys are read from.
+pub async fn global_only(data_dir: &Path) -> Vec<LayerText> {
+    let mut layers = read_layers(data_dir, None, None).await;
+    layers.retain(|l| l.layer == ConfigLayer::Global);
+    layers
 }
 
 /// One layer's text, as read by the caller.
@@ -375,7 +388,7 @@ pub fn merge(layers: &[LayerText]) -> Merged {
             }
         };
         let mut value = normalize(value);
-        if l.layer == ConfigLayer::Repo {
+        if trust::is_shared(l.layer) {
             for key in strip_repo_only(&mut value) {
                 out.ignored.push((path.clone(), key));
             }
@@ -609,17 +622,41 @@ async fn read(path: &Path) -> Option<String> {
     tokio::fs::read_to_string(path).await.ok()
 }
 
-/// The three layers from disk. `repo_root` is where the team's file is
-/// read (a PR worktree, a local folder, a space's worktree); `local_root`
-/// the main checkout holding the personal file, if there is one. The
-/// local layer is never read from a space's worktree, where the agent
-/// could write it.
+/// The org layer (docs/team.md): the active team org's config, synced
+/// into `<data dir>/team/<org>/config.yaml`; `<data dir>/team/active`
+/// names the org. `None` without an active team org.
+pub async fn read_org_layer(data_dir: &Path) -> Option<LayerText> {
+    let org = read(&data_dir.join(ORG_ACTIVE_FILE)).await?;
+    let org = org.trim();
+    let valid = !org.is_empty()
+        && org
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'));
+    if !valid {
+        return None;
+    }
+    let path = data_dir.join("team").join(org).join(GLOBAL_FILE);
+    Some(LayerText {
+        layer: ConfigLayer::Org,
+        text: read(&path).await,
+        path,
+        legacy: false,
+    })
+}
+
+/// The layers from disk: the org's (with an active team org), your
+/// global file, the repo's and the local one. `repo_root` is where the
+/// team's file is read (a PR worktree, a local folder, a space's
+/// worktree); `local_root` the main checkout holding the personal file, if
+/// there is one. The local layer is never read from a space's worktree,
+/// where the agent could write it.
 pub async fn read_layers(
     data_dir: &Path,
     repo_root: Option<&Path>,
     local_root: Option<&Path>,
 ) -> Vec<LayerText> {
-    let mut layers = Vec::with_capacity(3);
+    let mut layers = Vec::with_capacity(4);
+    layers.extend(read_org_layer(data_dir).await);
     let global = global_path(data_dir);
     layers.push(LayerText {
         layer: ConfigLayer::Global,

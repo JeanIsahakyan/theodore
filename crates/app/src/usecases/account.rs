@@ -826,6 +826,20 @@ impl Core {
         self.emit(Ephemeral::AccountStatus {
             status: self.account_status_now(),
         });
+        // Another account or org: the team state is asked for again.
+        self.team_wake();
+    }
+
+    /// The active account's user id, its session's organization and, when
+    /// the cloud listed it, that organization (name, personal or not).
+    pub(crate) fn account_active_org(
+        &self,
+    ) -> Option<(String, String, Option<AccountOrganization>)> {
+        let a = self.accounts();
+        let slot = a.active_slot()?;
+        let org = slot.session.as_ref()?.organization_id.clone()?;
+        let listed = slot.organizations.iter().find(|o| o.id == org).cloned();
+        Some((slot.profile.id.clone(), org, listed))
     }
 
     /// Works out whether the app may do work now, and records it for the

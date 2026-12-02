@@ -6337,6 +6337,7 @@ dependencies = [
  "theodore-sandbox",
  "theodore-secrets",
  "theodore-store",
+ "theodore-team-http",
  "theodore-telemetry",
  "tokio",
  "tracing",
@@ -6382,6 +6383,21 @@ dependencies = [
  "serde_json",
  "tempfile",
  "theodore-ports",
+]
+
+[[package]]
+name = "theodore-team-http"
+version = "0.1.46"
+dependencies = [
+ "async-trait",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "theodore-domain",
+ "theodore-ports",
+ "tokio",
+ "url",
+ "wiremock",
 ]
 
 [[package]]

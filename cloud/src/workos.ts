@@ -24,6 +24,20 @@ export interface Membership {
   status: string; // "active" | "inactive" | "pending"
   role?: { slug: string };
   organization_name?: string;
+  /** ISO 8601. */
+  created_at?: string;
+}
+
+/** An invitation to an organization (WorkOS emails it). */
+export interface Invitation {
+  id: string;
+  email: string;
+  state: string; // "pending" | "accepted" | "expired" | "revoked"
+  organization_id?: string | null;
+  inviter_user_id?: string | null;
+  role_slug?: string | null;
+  /** ISO 8601. */
+  expires_at: string;
 }
 
 /** WorkOS's answer to a successful `authenticate`: a new session. */
@@ -37,9 +51,10 @@ export interface Authentication {
 
 export interface Workos {
   organizationByExternalId(externalId: string): Promise<Organization | null>;
+  /** A new organization; without `externalId`, a team org (not personal). */
   createOrganization(o: {
     name: string;
-    externalId: string;
+    externalId?: string;
   }): Promise<Organization>;
   user(userId: string): Promise<User>;
   memberships(o: {
@@ -80,6 +95,26 @@ export interface Workos {
     refreshToken: string;
     organizationId?: string;
   }): Promise<Authentication>;
+  /** Users with a membership in the organization (one page, 100). */
+  organizationUsers(organizationId: string): Promise<User[]>;
+  /** A membership's new role. */
+  updateMembership(o: {
+    membershipId: string;
+    roleSlug: string;
+  }): Promise<Membership>;
+  /** Deletes a membership; one already gone (404) is fine. */
+  deleteMembership(membershipId: string): Promise<void>;
+  /** Invites `email` to the organization; WorkOS sends the email. */
+  createInvitation(o: {
+    email: string;
+    organizationId: string;
+    inviterUserId: string;
+    roleSlug: string;
+  }): Promise<Invitation>;
+  /** The organization's invitations, any state (one page, 100). */
+  invitations(organizationId: string): Promise<Invitation[]>;
+  /** Revokes a pending invitation. */
+  revokeInvitation(invitationId: string): Promise<Invitation>;
   /** Deletes an organization; one already gone (404) is fine. */
   deleteOrganization(id: string): Promise<void>;
   /** Deletes a user (and their memberships, sessions); 404 is fine. */
@@ -112,7 +147,7 @@ export class WorkosClient implements Workos {
   ) {}
 
   private async call<T>(
-    method: 'GET' | 'POST' | 'DELETE',
+    method: 'GET' | 'POST' | 'PUT' | 'DELETE',
     path: string,
     body?: unknown,
     form?: Record<string, string>,
@@ -183,11 +218,11 @@ export class WorkosClient implements Workos {
 
   createOrganization(o: {
     name: string;
-    externalId: string;
+    externalId?: string;
   }): Promise<Organization> {
     return this.call('POST', '/organizations', {
       name: o.name,
-      external_id: o.externalId,
+      ...(o.externalId === undefined ? {} : { external_id: o.externalId }),
     });
   }
 
@@ -225,6 +260,68 @@ export class WorkosClient implements Workos {
       `/user_management/organization_memberships?${q}`,
     );
     return page.data;
+  }
+
+  async organizationUsers(organizationId: string): Promise<User[]> {
+    const q = new URLSearchParams({
+      organization_id: organizationId,
+      limit: '100',
+    });
+    const page = await this.call<{ data: User[] }>(
+      'GET',
+      `/user_management/users?${q}`,
+    );
+    return page.data;
+  }
+
+  updateMembership(o: {
+    membershipId: string;
+    roleSlug: string;
+  }): Promise<Membership> {
+    return this.call(
+      'PUT',
+      `/user_management/organization_memberships/${encodeURIComponent(o.membershipId)}`,
+      { role_slug: o.roleSlug },
+    );
+  }
+
+  deleteMembership(membershipId: string): Promise<void> {
+    return this.remove(
+      `/user_management/organization_memberships/${encodeURIComponent(membershipId)}`,
+    );
+  }
+
+  createInvitation(o: {
+    email: string;
+    organizationId: string;
+    inviterUserId: string;
+    roleSlug: string;
+  }): Promise<Invitation> {
+    return this.call('POST', '/user_management/invitations', {
+      email: o.email,
+      organization_id: o.organizationId,
+      inviter_user_id: o.inviterUserId,
+      role_slug: o.roleSlug,
+    });
+  }
+
+  async invitations(organizationId: string): Promise<Invitation[]> {
+    const q = new URLSearchParams({
+      organization_id: organizationId,
+      limit: '100',
+    });
+    const page = await this.call<{ data: Invitation[] }>(
+      'GET',
+      `/user_management/invitations?${q}`,
+    );
+    return page.data;
+  }
+
+  revokeInvitation(invitationId: string): Promise<Invitation> {
+    return this.call(
+      'POST',
+      `/user_management/invitations/${encodeURIComponent(invitationId)}/revoke`,
+    );
   }
 
   deleteOrganization(id: string): Promise<void> {

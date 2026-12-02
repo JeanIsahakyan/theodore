@@ -175,6 +175,8 @@ Read the doc before changing its area; keep it true when the change lands.
 | Grouping quality and speed evals | `docs/grouping-eval.md`, `docs/eval/` | `crates/grouping`, `apps/cli` (`theodore eval`) |
 | Code intelligence: symbols, LSP, grammars (design) | `docs/code-intel.md` | `crates/code-intel` (planned) |
 | Cloud (account server, later fleet) | `docs/cloud.md` | `cloud/` |
+| Team plan: members, shared inbox, skills/config, policies, audit | `docs/team.md` | `cloud/src/team/`, `crates/app/src/usecases/team*.rs` |
+| Self-hosting the cloud, commercial licence | `docs/self-host.md` | — |
 | Website (theodore.cloud: pages, build, Pages deploy, domains) | `docs/website.md` | `site/` |
 
 Code layout:
