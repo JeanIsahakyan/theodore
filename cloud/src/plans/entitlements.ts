@@ -13,7 +13,7 @@
  *
  * canStart ─▶ lease for this space already? ─▶ ok (refreshed)
  *          ─▶ machine in limits.machines?          no ─▶ machine
- *          ─▶ live leases (seen < 15 min) < parallel? no ─▶ parallel_cloud_spaces
+ *          ─▶ live leases (seen < 20 min) < parallel? no ─▶ parallel_cloud_spaces
  *          ─▶ included minutes left, or overage?   no ─▶ cloud_hours
  *          ─▶ lease reserved ─▶ ok
  *   (enforce off — the DO always enforces; `memoryPlans({enforce:false})`
@@ -53,7 +53,8 @@ const DAY_MS = 24 * 60 * MINUTE_MS;
 /** past_due keeps the plan this long past the period's end, then Free. */
 export const PAST_DUE_GRACE_MS = 7 * DAY_MS;
 /** A lease with no usage record for this long no longer holds a slot. */
-export const LEASE_TTL_MS = 15 * MINUTE_MS;
+/** Above cloud spaces' 15 min usage segments, with room for a retry. */
+export const LEASE_TTL_MS = 20 * MINUTE_MS;
 
 export interface Period {
   startMs: number;

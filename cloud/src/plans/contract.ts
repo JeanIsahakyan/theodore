@@ -199,7 +199,7 @@ export type CanStartResult =
  * Metering from cloud spaces. Idempotent per `(spaceId, startedMs)`: an
  * interim record (final false, about every 5 min) and the final one upsert
  * the same ledger row with a later `stoppedMs`. `final` releases the slot
- * `canStart` reserved. A lease with no record for 15 min is released.
+ * `canStart` reserved. A lease with no record for 20 min is released.
  */
 export interface UsageInput {
   orgId: string;

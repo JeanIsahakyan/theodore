@@ -8,6 +8,7 @@ import {
 } from '../src/plans/client';
 import { PLANS, type Subscription } from '../src/plans/contract';
 import { Plans, plansEnforced, type PlansEnv } from '../src/plans/plans-do';
+import { createPlans } from '../src/plans/cloud-adapter';
 import { FakeStripe } from '../src/billing/fake-stripe';
 import { ENV as BILLING_ENV } from './billing-harness';
 import { doState } from './workers-fakes';
@@ -337,5 +338,78 @@ describe('memberMinutes', () => {
     const mem = memoryPlans();
     expect(await mem.memberMinutes('org_x', 'u1', MID_DEC)).toBe(0);
     expect(await freePlans().memberMinutes('org_x', 'u1', MID_DEC)).toBe(0);
+  });
+});
+
+describe('createPlans (the cloud-spaces CloudPlans)', () => {
+  const make = () => {
+    const { ns } = namespace();
+    return createPlans({ PLANS: ns }, () => MID_DEC);
+  };
+
+  it('refuses a machine the plan lacks and a second Free space', async () => {
+    const p = make();
+    const q = { user: 'u', org: 'org_1', running: 0 };
+    expect(await p.canStart({ ...q, machine: 'large', space: 'rs_1' })).toEqual(
+      { ok: false, code: 'fleet.quota_exceeded', reason: 'machine' },
+    );
+    expect(await p.canStart({ ...q, machine: 'small', space: 'rs_1' })).toEqual(
+      { ok: true },
+    );
+    // Same space again (a wake): its own lease, still ok.
+    expect(await p.canStart({ ...q, machine: 'small', space: 'rs_1' })).toEqual(
+      { ok: true },
+    );
+    expect(await p.canStart({ ...q, machine: 'small', space: 'rs_2' })).toEqual(
+      { ok: false, code: 'fleet.quota_exceeded', reason: 'parallel' },
+    );
+    // Without a space id: the caller's own count decides parallel.
+    expect(await p.canStart({ ...q, machine: 'small', running: 1 })).toEqual({
+      ok: false,
+      code: 'fleet.quota_exceeded',
+      reason: 'parallel',
+    });
+  });
+
+  it('meters segments, stops Free past its hours, frees the slot on final', async () => {
+    const p = make();
+    const seg = (startedMin: number, final = false) =>
+      p.usage({
+        user: 'u',
+        org: 'org_1',
+        space: 'rs_1',
+        machine: 'small',
+        started_ms: MID_DEC - startedMin * MIN,
+        stopped_ms: MID_DEC - (startedMin - 60) * MIN,
+        final,
+      });
+    await p.canStart({
+      user: 'u',
+      org: 'org_1',
+      machine: 'small',
+      running: 0,
+      space: 'rs_1',
+    });
+    expect(await seg(300)).toEqual({ continue: true });
+    expect(await seg(240)).toEqual({ continue: true });
+    expect(await seg(180, true)).toEqual({ continue: false });
+    const offer = await p.offer({ user: 'u', org: 'org_1', running: 0 });
+    expect(offer).toMatchObject({
+      plan: 'free',
+      minutes_used: 180,
+      minutes_included: PLANS.free.limits.cloudMinutesPerMonth,
+      parallel_limit: 1,
+      machines: ['small'],
+      default_machine: 'small',
+    });
+    expect(
+      await p.canStart({
+        user: 'u',
+        org: 'org_1',
+        machine: 'small',
+        running: 0,
+        space: 'rs_2',
+      }),
+    ).toEqual({ ok: false, code: 'fleet.quota_exceeded', reason: 'hours' });
   });
 });

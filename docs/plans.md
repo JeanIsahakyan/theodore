@@ -109,13 +109,19 @@ cloud space ─▶ canStart{org, user, space, machine}
                  else ─▶ lease(space) ─▶ ok{remainingMinutes, overage}
 container runs ─▶ usage{…, final: false} every ~5 min ─▶ {remaining, overage, stop}
 container stops ─▶ usage{…, final: true} ─▶ lease released
-no usage for 15 min ─▶ lease expires
+no usage for 20 min ─▶ lease expires
 ```
 
 Usage is idempotent per `(space, started_ms)`; minutes are rounded up and
 weighted by machine. The period is the Stripe billing period, or the UTC
 month on Free; a record that spans a boundary is split. The contract is
 `PlansApi` in `contract.ts`; `plansClient(env, orgId)` implements it.
+Cloud spaces call it through `createPlans(env)` (`cloud/src/plans/cloud-adapter.ts`),
+which speaks their `CloudPlans` shape: refusals become
+`fleet.quota_exceeded` with `hours` / `parallel` / `machine`, `stop` becomes
+`continue: false`. Their 15 min usage segments refresh the lease (TTL 20 min);
+`space` on `canStart` and `final` on the last segment are optional but make
+Team's pooled parallel limit exact and free the slot at once.
 
 ## Stripe
 

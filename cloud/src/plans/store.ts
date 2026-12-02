@@ -11,7 +11,7 @@
  * periods       period_start_ms ─ end, included and used minutes, overage
  *               allowed, overage minutes already sent to Stripe's meter
  * leases        space_id ─ a running slot canStart reserved: user, machine,
- *               granted, last seen (usage refreshes it; 15 min idle: gone)
+ *               granted, last seen (usage refreshes it; 20 min idle: gone)
  * stripe_events event_id ─ seen at (webhook idempotency, kept 30 days)
  * overage_mark  the last `unreportedOverage` answer, so
  *               `markOverageReported(upToMs)` marks exactly what was read
