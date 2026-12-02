@@ -10,10 +10,19 @@
  * On your computers  the trusted computers' other spaces (`list_spaces`),
  *                    newest first; each opens like a sub-space
  * ```
+ *
+ * Both parts list top-level spaces only; a row with sub-spaces says how
+ * many are live ("2 sub-spaces, 1 running"), and they are browsed in its
+ * screen's tree.
  */
-import type { ComputerSpaceView, SpaceView } from '../fleet/types';
+import type {
+  ComputerSpaceView,
+  ConnectionState,
+  SpaceView,
+} from '../fleet/types';
 import { isSheetPath, spaceIdFromPath } from '../shell/paths';
 import { spaceTitle } from './logic';
+import { subSpaceSummary } from './subSpaceTree';
 
 /**
  * Whether a swipe on the content at `path` opens the drawer: on the
@@ -84,7 +93,11 @@ export function matchesQuery(s: SpaceView, query: string): boolean {
   );
 }
 
-/** Non-empty day sections, each newest first (store order on ties). */
+/**
+ * Non-empty day sections, each newest first (store order on ties). Top-level
+ * spaces only: one its host lists as a sub-space (`nested`) is in its
+ * parent's screen.
+ */
 export function spaceSections(
   spaces: readonly SpaceView[],
   now: number,
@@ -92,7 +105,7 @@ export function spaceSections(
 ): SpaceSection[] {
   const sorted = spaces
     .map((s, i) => ({ s, i }))
-    .filter(({ s }) => matchesQuery(s, query))
+    .filter(({ s }) => !s.nested && matchesQuery(s, query))
     .sort((a, b) => (b.s.activeAt ?? 0) - (a.s.activeAt ?? 0) || a.i - b.i)
     .map(({ s }) => s);
   const by = new Map<DayGroup, SpaceView[]>();
@@ -163,15 +176,26 @@ export function computerSpaceDot(s: ComputerSpaceView): SpaceDot | null {
   return null;
 }
 
-/** "2 sub-spaces, 1 running" under a computer's own space; `null`: none. */
+/** "2 sub-spaces, 1 running" under a computer's own space (its live
+ *  sub-spaces, as the phone's own rows count them); `null`: none. */
 export function computerSubSummary(s: ComputerSpaceView): string | null {
-  const n = s.subSpaces.length;
-  if (!n) return null;
-  const running = s.subSpaces.filter(
-    (c) => c.status === 'running' || c.status === 'setting_up',
-  ).length;
-  const head = n === 1 ? '1 sub-space' : `${n} sub-spaces`;
-  return running ? `${head}, ${running} running` : head;
+  return subSpaceSummary(s.subSpaces);
+}
+
+/**
+ * The line under the search field after a pull; `null`: none. "Not
+ * connected" only while the link is down: connected again, it is stale.
+ */
+export function refreshNote(input: {
+  refreshError: string | null;
+  refreshing: boolean;
+  connection: ConnectionState;
+  offlineText: string;
+}): string | null {
+  const { refreshError, refreshing, connection, offlineText } = input;
+  if (!refreshError || refreshing) return null;
+  if (refreshError === offlineText && connection === 'connected') return null;
+  return refreshError;
 }
 
 /** While the list shows, the computers are asked again this often. */

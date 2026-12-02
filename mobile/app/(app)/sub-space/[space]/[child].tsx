@@ -66,8 +66,11 @@ import {
   usePending,
 } from '../../../../src/state/pending';
 import { log, track } from '../../../../src/telemetry/log';
+import { computerSubTree } from '../../../../src/fleet/computers';
 import { canSendWith } from '../../../../src/ui/attachments';
-import { Empty, Notice } from '../../../../src/ui/kit';
+import { Button, Empty, Notice } from '../../../../src/ui/kit';
+import { SubSpaces } from '../../../../src/ui/SubSpaces';
+import { subTreeUnder } from '../../../../src/ui/subSpaceTree';
 import { errorText, refusalCode, spaceTitle } from '../../../../src/ui/logic';
 import { Glass } from '../../../../src/ui/native';
 import {
@@ -79,9 +82,11 @@ import { QuestionCard } from '../../../../src/ui/QuestionCard';
 import { PendingRow } from '../../../../src/ui/SpaceChat';
 import { Spinner } from '../../../../src/ui/Spinner';
 import {
+  loadingText,
   messageFrom,
   messageKey,
   messageSide,
+  openView,
   readErrorText,
   subSpaceQuestion,
   subSpaceSendable,
@@ -157,18 +162,57 @@ export default function SubSpaceScreen() {
       ? s.devices.find((d) => d.deviceId === parent && d.trusted)
       : undefined,
   );
-  const listed = useFleetState((s) =>
-    s.computerSpaces.find((c) => c.hostDevice === parent && c.space === child),
+  const computerRows = useFleetState((s) => s.computerSpaces);
+  const listed = useMemo(
+    () =>
+      computerRows.find((c) => c.hostDevice === parent && c.space === child),
+    [computerRows, parent, child],
   );
-  const mirrored = useFleetState((s) => s.mirrors[parent]?.subSpaces[child]);
-  const [read, setRead] = useState<SubSpaceRead | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const mirrors = useFleetState((s) => s.mirrors[parent]?.subSpaces);
+  const mirrored = mirrors?.[child];
+  // Its own sub-spaces: from the followed parent's mirror, or from the
+  // computer's list (`list_spaces`).
+  const subs = useMemo(
+    () =>
+      mirrors
+        ? subTreeUnder(child, mirrors)
+        : computerSubTree(computerRows, parent, child),
+    [mirrors, computerRows, parent, child],
+  );
+  const connected = useFleetState((s) => s.connection === 'connected');
+  const welcomed = useFleetState((s) => s.welcomed);
+  // Read state of one space: another one opened in place starts afresh.
+  const [readOf, setReadOf] = useState<{
+    key: string;
+    read: SubSpaceRead;
+  } | null>(null);
+  const [errorOf, setErrorOf] = useState<{
+    key: string;
+    text: string;
+  } | null>(null);
+  const key = `${parent}/${child}`;
+  const read = readOf?.key === key ? readOf.read : null;
+  const error = errorOf?.key === key ? errorOf.text : null;
+  const setRead = useCallback(
+    (r: SubSpaceRead) => setReadOf({ key, read: r }),
+    [key],
+  );
+  const setError = useCallback(
+    (t: string | null) => setErrorOf(t === null ? null : { key, text: t }),
+    [key],
+  );
   const [dock, setDock] = useState(DOCK_GUESS);
   const list = useRef<ConversationHandle>(null);
   const input = useRef<TextInputInstance>(null);
   const top = useGlassHeaderInset();
-  const hostDevice = host?.hostDevice ?? computer?.deviceId ?? null;
-  const hostName = host?.hostName ?? computer?.name ?? 'its computer';
+  // Before this run's devices list, a computer's space listed last time is
+  // read on its saved row's word (the request still needs the pin).
+  const hostDevice =
+    host?.hostDevice ??
+    computer?.deviceId ??
+    (listed && validDeviceId(parent) ? parent : null);
+  const hostName =
+    host?.hostName ?? computer?.name ?? listed?.hostName ?? 'its computer';
   // Its draft: the space's rs_ id when the computer names one, else
   // <computer>/<local id> (docs/mobile.md "Drafts").
   const draft = useDraft(
@@ -223,21 +267,53 @@ export default function SubSpaceScreen() {
     } finally {
       busy.current = false;
     }
-  }, [fleet, hostDevice, hostName, child]);
+  }, [fleet, hostDevice, hostName, child, setRead, setError]);
+  const focused = useRef(false);
   useFocusEffect(
     useCallback(() => {
+      focused.current = true;
       track('sub_space_opened', { from: 'screen' });
       void poll();
       const timer = setInterval(() => void poll(), SUB_SPACE_POLL_MS);
-      return () => clearInterval(timer);
+      return () => {
+        focused.current = false;
+        clearInterval(timer);
+      };
     }, [poll]),
   );
-  const status = read?.status ?? mirrored?.status ?? 'unknown';
+  // Connected again: read at once, not at the next tick.
+  useEffect(() => {
+    if (connected && focused.current) void poll();
+  }, [connected, poll]);
+  const status =
+    read?.status ?? mirrored?.status ?? listed?.status ?? 'unknown';
 
-  const title = read?.title || mirrored?.title || listed?.title || child;
+  const title =
+    read?.title ||
+    mirrored?.title ||
+    listed?.title ||
+    computerRows
+      .filter((c) => c.hostDevice === parent)
+      .flatMap((c) => c.subSpaces)
+      .find((s) => s.space === child)?.title ||
+    child;
   const toEnd = useCallback(() => list.current?.scrollToEnd(), []);
+  const view = openView({ read, error });
 
-  if (!host && !computer) {
+  if (!hostDevice && !welcomed) {
+    // The fleet isn't there yet: nothing says the space is gone.
+    return (
+      <View style={[styles.loading, { paddingTop: top + 24 }]}>
+        <Stack.Screen options={{ title: listed?.title || 'Space' }} />
+        <Spinner color={p.muted} />
+        <Text style={[styles.small, styles.center, { color: p.muted }]}>
+          {loadingText(hostName, false)}
+        </Text>
+      </View>
+    );
+  }
+
+  if (!hostDevice) {
     return (
       <View style={{ paddingTop: top }}>
         <Stack.Screen options={{ title: 'Sub-space' }} />
@@ -342,6 +418,15 @@ export default function SubSpaceScreen() {
         </Text>
       ) : null}
       {read?.error ? <Notice tone="danger">{read.error}</Notice> : null}
+      {hostDevice ? (
+        <SubSpaces
+          root={child}
+          subs={subs}
+          // A followed space's sub-spaces open under it; a computer's under
+          // the computer (`/sub-space/<dev_…>/<id>`).
+          openFrom={host ? parent : hostDevice}
+        />
+      ) : null}
     </View>
   );
   const footer = (
@@ -371,17 +456,34 @@ export default function SubSpaceScreen() {
       ) : null}
     </View>
   );
-  const empty = shown.length ? null : read ? (
+  const empty = shown.length ? null : view === 'chat' ? (
     <Text style={[styles.small, styles.center, { color: p.muted }]}>
       Nothing said yet.
     </Text>
-  ) : error ? null : (
-    <View style={styles.loading}>
+  ) : view === 'failed' ? (
+    <Empty title="Couldn't open this space" hint={error ?? undefined}>
+      <Button
+        label="Retry"
+        onPress={() => void poll()}
+        accessibilityLabel={`Retry reading it from ${hostName}`}
+      />
+    </Empty>
+  ) : (
+    <View
+      style={styles.loading}
+      accessible
+      accessibilityLiveRegion="polite"
+      accessibilityLabel={loadingText(hostName, connected)}
+    >
       <Spinner color={p.muted} />
+      <Text style={[styles.small, styles.center, { color: p.muted }]}>
+        {loadingText(hostName, connected)}
+      </Text>
     </View>
   );
   const notes = [
-    error ? (
+    // Before the first read the body says it, with Retry.
+    error && view === 'chat' ? (
       <Text
         key="error"
         numberOfLines={3}
@@ -398,6 +500,9 @@ export default function SubSpaceScreen() {
       <View className="flex-1 bg-background">
         <Stack.Screen options={{ title }} />
         <Conversation
+          // Mounted again once the first read lands: the list starts at
+          // its end with the messages there, never empty and scrolled off.
+          key={`${key}:${view === 'chat' ? 'chat' : 'wait'}`}
           ref={list}
           data={read?.messages ?? []}
           keyExtractor={(m) => messageKey(m, read?.messages.indexOf(m) ?? 0)}
@@ -470,6 +575,6 @@ const styles = StyleSheet.create({
   end: { textAlign: 'right' },
   running: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   runningText: { flexShrink: 1, flex: 1, fontSize: 14 },
-  loading: { paddingVertical: 24, alignItems: 'center' },
+  loading: { paddingVertical: 24, alignItems: 'center', gap: 10 },
   notes: { gap: 8, padding: 12, marginBottom: 8 },
 });

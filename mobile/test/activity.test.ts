@@ -16,8 +16,10 @@ import {
   turnSource,
 } from '../src/ui/activity';
 import {
+  loadingText,
   messageFrom,
   messageSide,
+  openView,
   readErrorText,
   subSpaceQuestion,
   subSpaceSendable,
@@ -531,5 +533,22 @@ describe('the sub-space screen', () => {
     expect(
       readErrorText('mac-A', 'the other device refused: fleet.unknown_space'),
     ).toBe('the other device refused: fleet.unknown_space');
+  });
+
+  it('never leaves the body blank: loading, then the chat or the error', () => {
+    const read = spaceReadOf(
+      { space: { space: 'a1b2c3d4e5f6', status: 'idle' }, messages: [] },
+      'a1b2c3d4e5f6',
+    );
+    expect(openView({ read: null, error: null })).toBe('loading');
+    expect(openView({ read: null, error: 'refused: fleet.remote_off' })).toBe(
+      'failed',
+    );
+    // A later failing read keeps the chat (the error goes to the dock).
+    expect(openView({ read, error: "Can't reach mac-A" })).toBe('chat');
+    expect(loadingText('mac-A', false)).toBe(
+      'Connecting to the Theodore cloud…',
+    );
+    expect(loadingText('mac-A', true)).toBe('Loading its chat from mac-A…');
   });
 });

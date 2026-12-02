@@ -161,14 +161,49 @@ adopt sent ─▶ list_my_spaces (the welcome's list predates the move)
 first devices list of the link, back in the foreground, every minute while
 the list shows, pull-to-refresh
    ─▶ list_spaces (Ask) to each trusted computer online
-   ─▶ "On your computers": every space on it, online computers first, then
-      newest; without archived / done ones and mirrors of spaces running
-      elsewhere; a sub-space counted under its top parent ("2 sub-spaces,
-      1 running"); a space tracked here left out: the computer names its
-      fleet id (`fleet_space`), an older one is matched by its name for it
+   ─▶ "On your computers": its top-level spaces (no parent), online
+      computers first, then newest; without archived / done ones and
+      mirrors of spaces running elsewhere; a space tracked here left out:
+      the computer names its fleet id (`fleet_space`), an older one is
+      matched by its name for it (src/fleet/computers.ts)
    ─▶ a row opens the sub-space screen (/sub-space/<computer id>/<local id>):
-      read_space every 3 s, send_to, answer_space
+      read_space now, then every 3 s while in front; send_to, answer_space
 pull-to-refresh ─▶ list_my_spaces + the computers again (`refreshSpaces`)
+```
+
+Grouping, the same for the phone's own spaces and a computer's:
+
+| Space | In the list | Its sub-spaces |
+| --- | --- | --- |
+| top-level (no parent) | a row; "N sub-spaces, 1 running, 1 waiting" counts the live ones only (not archived, not merged or shipped) | the tree at the top of its screen, any depth; a row opens `/sub-space/<space or computer>/<child>`, which shows the part of the tree under it |
+| a sub-space (a parent, listed or not) | no row | — |
+| tracked here and listed by its computer (`fleet_space`) | the phone's own row only | a computer that lists it with a parent: no row (`SpaceView.nested`) |
+
+A space whose parent is done or archived has no row: open it from its
+computer.
+
+Opening a computer's space never shows an empty screen:
+
+```
+open ─▶ no devices list yet, nothing listed  ─▶ "Connecting to the Theodore cloud…"
+     ─▶ link down ─▶ dialed now, the read waits for the welcome (≤ 15 s)
+     ─▶ read_space ─▶ ok      ─▶ goal, messages, running text, question, tree
+                    └ refused ─▶ "Couldn't open this space" + the reason + Retry
+     ─▶ every 3 s while in front, and at once when the link is back;
+        a later failure keeps the chat, the reason in one line over the composer
+```
+
+A computer's own space isn't followed (no event stream): nothing is
+hosted for this phone, so the cloud has no subscription to give, and its
+screen polls `read_space` while it is in front.
+
+"Not connected to the Theodore cloud" under the search field:
+
+```
+pull ─▶ link welcomed ─▶ refresh
+     └▶ link down ─▶ dial now (no backoff wait) ─▶ welcomed within 10 s ─▶ refresh
+                                                └▶ not ─▶ "Not connected …"
+next welcome ─▶ the note is cleared; shown only while the link isn't connected
 ```
 
 - A computer that refuses (`fleet.untrusted_device`: it doesn't trust this
@@ -728,9 +763,9 @@ mirror{sub_space, id, MirroredSubSpace} ─▶ mirror.subSpaces[id], latest wins
 
 Space screen, top of the chat           Drawer row
 ╭ Sub-spaces ──────────────────────╮     Fix the login redirect      ●
-│ Split the crate  (Running)  Edit │     3 sub-spaces, 1 running
-│   Move the types (Merged)   Edit │
-╰──────────────────────────────────╯
+│ Split the crate  (Running)  Edit │     1 sub-space, 1 running
+│   Move the types (Merged)   Edit │     (live ones only: the merged
+╰──────────────────────────────────╯      one is in the tree, not counted)
 ```
 
 | Host says | Chip |
@@ -746,6 +781,8 @@ Space screen, top of the chat           Drawer row
 - A tap (here, or on a row of the activity sheet) opens the sub-space's
   screen; a long press copies its id. Logic: `src/ui/subSpaceTree.ts`;
   view: `src/ui/SubSpaces.tsx`.
+- A sub-space's own screen shows the part of the tree under it, and so
+  does a computer's space (its tree from `list_spaces`).
 
 #### The sub-space screen
 
