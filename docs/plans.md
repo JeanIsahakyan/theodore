@@ -32,6 +32,19 @@ never retype a number.
 No SSO / SCIM. A large machine hour counts as 2 included hours
 (`MACHINE_WEIGHT`).
 
+What an hour costs us (estimate from Cloudflare's published Workers Paid
+container rates; memory and disk billed on the full size, CPU when used;
+details in docs/cloud-spaces.md "What an hour costs us"):
+
+| Machine | Instance | 20% CPU | 100% CPU |
+| --- | --- | --- | --- |
+| small | standard-1 | ≈ $0.045 / h | ≈ $0.074 / h |
+| standard | standard-2 | ≈ $0.071 / h | ≈ $0.129 / h |
+| large | standard-4 | ≈ $0.171 / h | ≈ $0.401 / h |
+
+The placeholder overage ($0.50 / included hour, large counting 2×) covers
+every size at full CPU. Free's 3 small hours cost us ≈ $0.14–0.22 a month.
+
 ## Who has a plan
 
 The billing subject is the **org** (`org_id` in the access JWT). Every user
