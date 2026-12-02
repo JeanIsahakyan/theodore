@@ -287,9 +287,10 @@ describe('openPr', () => {
     expect(await openPr(store, url)).toBeNull();
     expect(transport.calls).toEqual([]);
     expect(go).not.toHaveBeenCalled();
-    expect(store.ephemeral.toasts.at(-1)).toMatchObject({
-      level: 'warn',
-      text: `${name} links open once ${name} is on in Settings → Labs.`,
+    expect(store.island.items.at(-1)).toMatchObject({
+      kind: 'info',
+      warn: true,
+      title: `${name} links open once ${name} is on in Settings → Labs.`,
     });
   });
 

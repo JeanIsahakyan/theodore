@@ -1,5 +1,5 @@
 /**
- * Everything in `Ephemeral` (agent token stream, skill run log lines, toasts,
+ * Everything in `Ephemeral` (agent token stream, skill run log lines, notices,
  * host status) — never synced, kept only in memory per §3.2 of the plan.
  */
 import {
@@ -32,6 +32,7 @@ import type {
 import { appendLogs, seedLogs } from '../ui/space/commands';
 import { appendChunk, type TerminalChunk } from '../ui/space/terminalBuffer';
 import { configPrToast } from '../ui/project/configFile';
+import { IslandStore, type NoticeKind } from './IslandStore';
 import {
   suggestText,
   suggestManyText,
@@ -51,28 +52,18 @@ const NESTED_STEP_LIMIT = 100;
 /** Calls whose start and end are remembered (`stepTimes`). */
 const TIMED_CALLS = 500;
 
-export interface ToastAction {
-  label: string;
-  onAction: () => void;
-}
-
-export interface Toast {
-  id: number;
-  level: ToastLevel;
-  text: string;
-  /** e.g. "Undo" after a Done/Snooze/Archive-type action — never set by the
-   *  `ephemeral` event from core, only by client code that pushes its own
-   *  toast (a function can't cross the wire). */
-  action?: ToastAction;
-  /** A second choice next to `action` ("Not now"); either one closes the
-   *  toast, which then stays up longer. */
-  secondary?: ToastAction;
-  /** Only one toast of a group stays open: a new one closes the older. */
-  group?: string;
-}
-
-/** The group of install suggestions (`code_intel_suggest`). */
+/** The island key of install suggestions (`code_intel_suggest`). */
 export const SUGGEST_GROUP = 'code_intel_suggest';
+
+/** A core `toast` level as an island kind: a failure stays, a warning is
+ *  an amber note that goes on its own. */
+export function levelNotice(level: ToastLevel): {
+  kind: NoticeKind;
+  warn?: boolean;
+} {
+  if (level === 'error') return { kind: 'error' };
+  return level === 'warn' ? { kind: 'info', warn: true } : { kind: 'info' };
+}
 
 /** A question asked about one diff line, shown on the line itself while it
  *  runs and until its answer is opened or dismissed. */
@@ -236,7 +227,6 @@ export class EphemeralStore {
    *  the UI offers Retry/Cancel instead of waiting silently. Cleared as
    *  soon as the run produces output again, or ends. */
   stalled = new Set<string>();
-  toasts: Toast[] = [];
   hostStatus: HostStatus = {
     online: true,
     rateLimitedUntil: null,
@@ -321,13 +311,12 @@ export class EphemeralStore {
   /** Install suggestions not answered yet (not observed). */
   private suggested: { language: string; server: string }[] = [];
 
-  private nextToastId = 1;
   private nextFocusSeq = 1;
 
-  constructor() {
+  /** The notification island: every notice goes there. */
+  constructor(readonly island: IslandStore = new IslandStore()) {
     makeObservable(this, {
       stalled: observableShallow,
-      toasts: observableShallow,
       hostStatus: observable,
       grouping: observableShallow,
       inboxLoading: observable,
@@ -665,10 +654,7 @@ export class EphemeralStore {
           return;
         }
         case 'toast':
-          this.toasts = [
-            ...this.toasts,
-            { id: this.nextToastId++, level: e.level, text: e.text },
-          ];
+          this.island.notify({ ...levelNotice(e.level), title: e.text });
           return;
         case 'grouping': {
           const next = new Map(this.grouping);
@@ -712,23 +698,20 @@ export class EphemeralStore {
           return;
         }
         case 'config_pr': {
-          const toast = configPrToast(e.number, e.url, openExternal);
-          this.toasts = [
-            ...this.toasts,
-            { id: this.nextToastId++, level: 'info', ...toast },
-          ];
+          const pr = configPrToast(e.number, e.url, openExternal);
+          this.island.notify({
+            kind: 'done',
+            title: pr.text,
+            action: pr.action,
+          });
           return;
         }
         case 'report_update':
-          this.toasts = [
-            ...this.toasts,
-            {
-              id: this.nextToastId++,
-              level: 'info',
-              text: e.text,
-              action: { label: 'Open', onAction: () => openExternal(e.url) },
-            },
-          ];
+          this.island.notify({
+            kind: 'info',
+            title: e.text,
+            action: { label: 'Open', onAction: () => openExternal(e.url) },
+          });
           // In the background, the system says it too.
           if (typeof document !== 'undefined' && !document.hasFocus()) {
             void notifyReport(e.url, e.text, e.title).catch(() => false);
@@ -739,7 +722,7 @@ export class EphemeralStore {
           return;
         case 'code_intel_suggest': {
           // The core asks once per language per session (§5.1), so a project
-          // with several languages asks several times. One toast stays up
+          // with several languages asks several times. One island item stays up
           // and asks for all of them, instead of a stack over the page.
           const asked = this.suggested.filter((a) => a.language !== e.language);
           asked.push({ language: e.language, server: e.server });
@@ -752,26 +735,24 @@ export class EphemeralStore {
               });
             }
           };
-          this.toasts = [
-            ...this.toasts,
-            {
-              id: this.nextToastId++,
-              level: 'info',
-              group: SUGGEST_GROUP,
-              text:
-                asked.length === 1
-                  ? suggestText(e.language, e.server)
-                  : suggestManyText(asked.map((a) => a.language)),
-              action: {
-                label: 'Download',
-                onAction: each((l) => api.codeIntelInstall(l)),
-              },
-              secondary: {
-                label: 'Not now',
-                onAction: each((l) => api.codeIntelDecline(l)),
-              },
+          // It asks something: it stays until answered.
+          this.island.notify({
+            kind: 'info',
+            sticky: true,
+            key: SUGGEST_GROUP,
+            title:
+              asked.length === 1
+                ? suggestText(e.language, e.server)
+                : suggestManyText(asked.map((a) => a.language)),
+            action: {
+              label: 'Download',
+              onAction: each((l) => api.codeIntelInstall(l)),
             },
-          ];
+            secondary: {
+              label: 'Not now',
+              onAction: each((l) => api.codeIntelDecline(l)),
+            },
+          });
           return;
         }
       }
@@ -855,23 +836,6 @@ export class EphemeralStore {
       const next = new Map(this.spaceLogs);
       next.set(space, seedLogs(lines, next.get(space) ?? []));
       this.spaceLogs = next;
-    });
-  }
-
-  /** Pushes a toast from client code (as opposed to `handle()`'s server
-   *  `toast` events) — the only path that can attach an `action`. */
-  toast(text: string, level: ToastLevel = 'info', action?: ToastAction): void {
-    runInAction(() => {
-      this.toasts = [
-        ...this.toasts,
-        { id: this.nextToastId++, level, text, action },
-      ];
-    });
-  }
-
-  dismissToast(id: number): void {
-    runInAction(() => {
-      this.toasts = this.toasts.filter((t) => t.id !== id);
     });
   }
 

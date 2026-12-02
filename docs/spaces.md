@@ -288,7 +288,7 @@ An issue needs a host that can read its own issues
 (`Capabilities::issues`; GitHub and GitLab, not Bitbucket) — the picker
 lists the project's open ones, yours first (`open_issues`), or a pasted URL /
 `#<number>` resolves directly (`get_issue`). A host without issues says so
-in the picker instead of a toast; a local folder doesn't offer the choice.
+in the picker instead of an island notice; a local folder doesn't offer the choice.
 The line under the composer says what each choice does. The goal box becomes an
 optional note on top of what's picked or typed, rather than required.
 
@@ -835,21 +835,58 @@ Tracking each item as a `task` assigned to the space's agent is planned.
 
 ### Notifications
 
+Every in-app notice goes to one **notification island**: a pill at the top
+centre of the window (`ui/src/ui/shell/Island.tsx`, `IslandStore`). There
+is no other toast or snackbar; callers use
+`store.notify({ kind, space?, title, detail?, action? })`.
+
+```text
+one item   ╭──────────────────────────────────╮
+           │ ✓ Mobile picker · changes ready ›│
+           ╰──────────────────────────────────╯
+several    ╭──────────────────────────────────╮
+           │ ? 1 needs an answer · 3 spaces finished ⌄ │
+           ╰──────────────────────────────────╯
+hover / focus / click expands it downward; Esc collapses
+           │ ? Docs site needs an answer   [Answer] × │
+           │ ✓ Mobile picker · changes ready [Open] × │
+           │                               Clear all  │
+```
+
+| Rule | Behaviour |
+| --- | --- |
+| Priority | question > error > done > info; the pill shows the one item, or a count per kind, most important first |
+| Grouping | a space's newer event replaces its older one; the same notice twice is one item ×2; a `key` replaces in place (the update check's progress line) |
+| Lifetime | info and done go after 5 s, paused while the island is hovered or focused; same-kind items within 30 s leave together; questions and errors stay until answered, opened or dismissed (× per item, Clear all) |
+| Actions | one primary action per item (Answer / Open / Retry / Undo…); a click on an item about a space opens it |
+| Quiet | nothing for the space on screen while the window has focus (its page shows it); opening a space, or answering its question, clears its items |
+| Update | the installed update is an item of the island: "Restart to update", the "N agents will pause" warning, the wait for pending GitHub actions — alone it is the pill itself |
+| Access | a focusable region "Notifications"; the summary is a live status; motion is off under `prefers-reduced-motion` |
+
+Connection problems (offline, sign-in rejected, rate limit, host trouble)
+stay a strip under the page while they last (`StatusBanners`): a state,
+not an event.
+
 | Event | Space open | Elsewhere in the app | App in background |
 | --- | --- | --- | --- |
-| turn finished | diff refreshes | toast "fix-login: changes ready" [Open] + ● | notification "fix-login" + "Changes ready" / "Plan ready" / "Replied" |
-| turn stopped | "(stopped)" in chat | toast "fix-login" [Open] | notification "fix-login", nothing more: Stop isn't an outcome |
-| turn failed | error in chat | error toast [Open] + ✕ | notification "fix-login: turn failed" + the error |
-| agent asks (`ask_user`) | question card in chat | toast "fix-login: question" [Open] | notification "fix-login: question" + the first question |
+| turn finished | diff refreshes | island "fix-login · changes ready" [Open] + ● | notification "fix-login" + "Changes ready" / "Plan ready" / "Replied" |
+| turn stopped | "(stopped)" in chat | island "fix-login" [Open] | notification "fix-login", nothing more: Stop isn't an outcome |
+| turn failed | error in chat | island error "fix-login: turn failed" + the error [Open] + ✕ | notification "fix-login: turn failed" + the error |
+| agent asks (`ask_user`) | question card in chat | island "fix-login needs an answer" [Answer], stays | notification "fix-login: question" + the first question |
 | PR checks / reviews | header + tabs | existing inbox | existing |
 
 "In the background" = the window isn't focused. The notification respects
 `spaces.notify` (Settings → Spaces, default on); the shell sends it
 (`notify_space`), so the window keeps only the plugin's permission check.
+A space keeps one notification in Notification Center: a newer one about
+the same space withdraws the older (`SpaceNotices`; on macOS matched by
+title and text, as `mac-notification-sys` gives notifications random
+identifiers, and `NSUserNotification` has no thread identifier).
 Clicking it brings the window forward and opens the space it was about:
 
 ```text
 turn ends, window away ─▶ notify_space(id, title, body)
+  the space's previous notification ─▶ withdrawn
   Theodore.app on macOS ─▶ thread waits on the notification ─▶ click
   │    ─▶ focus window ─▶ `open-space` id ─▶ space opens            ⇒ true
   dev run / bare binary / other OS ─▶ notification plugin, no click ⇒ false
@@ -1198,7 +1235,7 @@ streaming it, or a parked watcher (`space_tasks.rs`) reading it between turns.
 **Your message while a process is kept** goes down that process's stdin: no
 second CLI on one session. A message that needs a different process (another
 agent, model, mode or effort, or attachments, since `--add-dir` is per process)
-ends the kept one first, tasks and all, and a toast says so; its tasks read
+ends the kept one first, tasks and all, and an island notice says so; its tasks read
 `stopped: …`.
 
 **The CLI's own follow-up turn.** When a task ends by itself the CLI starts a
@@ -1226,7 +1263,7 @@ task ends ─▶ FollowUp ─▶ space free?
 running, the process ends, as before. An interrupt not answered in 10 s falls
 back to killing the process, tasks included, and the rows say lost.
 Per task (`space_stop_task`): writes `stop_task` and waits for the CLI's
-`control_response` (10 s); a refusal or a timeout is a toast. Stopped tasks get
+`control_response` (10 s); a refusal or a timeout is an island notice. Stopped tasks get
 no follow-up. The product event is `space_action` `stop_task`.
 
 **What ends a kept process.**
@@ -1234,7 +1271,7 @@ no follow-up. The product event is `space_action` `stop_task`.
 | | |
 | --- | --- |
 | its last task ends (or is stopped) | it exits; stdin closes |
-| the cap (2 h with no turn) | the process is stopped, tasks read `cut off`, a toast says so |
+| the cap (2 h with no turn) | the process is stopped, tasks read `cut off`, an island notice says so |
 | Undo, Back to here, archive | it ends first; tasks read `stopped` with the reason |
 | another agent, model, mode, effort, or attachments | it ends first (above) |
 | quit | stopped with the space's other processes |
@@ -1568,10 +1605,10 @@ Continue  ─▶ ls-remote + fetch <base> ─▶ tip ─▶ (turns not pushed) c
              the unpushed turns uncommitted on it; update-ref refs/theodore/spaces/<id>
 ```
 
-A push the host refuses says why, as an error toast; git's own text stays in
+A push the host refuses says why, as an island error; git's own text stays in
 the log:
 
-| git's stderr | The toast |
+| git's stderr | The island notice |
 | --- | --- |
 | `non-fast-forward`, `fetch first`, `[rejected]` | `<branch>` changed on the host since the last push; nothing was overwritten |
 | `refusing to allow … workflow … without \`workflow\` scope` | GitHub needs the workflow permission to push changes under .github/workflows. Sign in to GitHub again in Theodore to grant it (with the gh CLI: gh auth refresh -s workflow), or push that file yourself. Theodore's sign-in asks for `repo read:org workflow`; a token from before it lacks `workflow` until you sign in again. |
@@ -1806,7 +1843,7 @@ of the last one.
     macOS / Linux browser ─▶ theodore://space/<id> tried at once ─▶ the desktop: window to the front,
     │                        the space opens (apps/desktop/src/deep_link.rs; a link that launched the
     │                        app waits until the UI listens, `take_pending_space`); a space that isn't
-    │                        on this computer ─▶ toast "This space isn't on this computer…"
+    │                        on this computer ─▶ island "This space isn't on this computer…"
     │                        ~1.5 s later, the page still there ─▶ Open in Theodore · Open in the web
     │                        app (https://app.theodore.cloud/space/<id>) · Download Theodore
     iPhone / Android      ─▶ Universal Link / App Link: Theodore Code opens /s/<id> itself
@@ -1976,7 +2013,7 @@ left in it (`space_unsettled`), each sweep checking again:
 
 The same holds for a space merged locally, kept as a branch or merged
 into its parent; only the setting is about PR-merged spaces. A failed
-auto-archive is a toast, and a note to the agent (below).
+auto-archive is an island notice, and a note to the agent (below).
 
 **Where the settings live.** Both are read per the space's project:
 
@@ -2067,10 +2104,10 @@ next launch ─▶ each marker ─▶ "Theodore restarted (updated to X). Contin
 | the space, meanwhile | idle, "Paused for update · resuming…" above the composer (`Space::restart_pause`), then nothing more |
 | the paused turn's reply | what the agent wrote, marked "Paused for the restart" (`failed` = `paused for the restart`); its turn-log entry is `stopped`; the space has no error |
 | a turn in its `check` | the check stops; the agent had finished, so nothing is resumed |
-| "Restart to update", agents running | the pill says "N agents will pause and resume after the update" before, "Pausing N agents…" while it waits; a host write still queued holds the restart off as before |
+| "Restart to update", agents running | the island's update item says "N agents will pause and resume after the update" before, "Pausing N agents…" while it waits; a host write still queued holds the restart off as before |
 | the start-up cleanup | reaps leftover agent processes as ever: a paused turn's process is gone by then and its session is what resumes, so nothing of it is lost |
 | Theodore died mid-pause | the space reads as interrupted on start (below) and the marker still resumes it |
-| the resume can't start | the marker goes, the queue is held (a Send on each releases it), a toast says why |
+| the resume can't start | the marker goes, the queue is held (a Send on each releases it), an island notice says why |
 
 **Crash recovery**
 

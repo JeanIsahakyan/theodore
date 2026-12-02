@@ -41,7 +41,7 @@ export function resolvingText(
     : `Resolving conflicts with ${space.base}${where}`;
 }
 
-/** The success toast after Update, Complete merge or Abort; `null` while
+/** The success notice after Update, Complete merge or Abort; `null` while
  *  it still resolves (the banner says so). */
 export function updateOutcome(
   which: 'update' | 'complete' | 'abort',
@@ -137,7 +137,7 @@ export const BaseMoved = observer(function BaseMoved({
             .updateSpaceFromBase(space.id)
             .then((s) => {
               const done = updateOutcome('update', s);
-              if (done) store.ephemeral.toast(done, 'info');
+              if (done) store.notify({ kind: 'done', title: done });
             })
             .catch(() => {})
             .finally(() => setBusy(false));
@@ -177,7 +177,7 @@ export const UpdatingBanner = observer(function UpdatingBanner({
     void call
       .then((s) => {
         const done = updateOutcome(which, s);
-        if (done) store.ephemeral.toast(done, 'info');
+        if (done) store.notify({ kind: 'done', title: done });
       })
       .catch(() => {})
       .finally(() => setBusy(null));

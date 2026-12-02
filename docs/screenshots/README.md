@@ -25,3 +25,15 @@ Retake them with the sandbox and the QA kit (`docs/live-qa.md`): real agent runs
 on a cheap model, and before each capture the production accent set through
 the page (`document.documentElement.dataset.build`, and the store's
 `AppInfo.build_env` for the logo).
+
+## Notification island
+
+The island's states (`ui/src/ui/shell/Island.tsx`), rendered from the real
+component with seeded notices, 760×420 at 2×, light and dark.
+
+| | Light | Dark |
+| --- | --- | --- |
+| One item, its action inline | ![](island-one-light.png) | ![](island-one-dark.png) |
+| Several, grouped | ![](island-grouped-light.png) | ![](island-grouped-dark.png) |
+| Expanded (hover / focus / click) | ![](island-expanded-light.png) | ![](island-expanded-dark.png) |
+| The installed update, alone | ![](island-update-light.png) | ![](island-update-dark.png) |

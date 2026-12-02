@@ -3,7 +3,7 @@ import { looksLikePrUrl } from '../core/prUrl';
 import { openPr } from '../actions';
 import { NewTab } from './NewTab';
 import { useEffect } from 'react';
-import { Surface, Toast } from '@heroui/react';
+import { Surface } from '@heroui/react';
 import { observer } from 'mobx-react-lite';
 import { useRootStore, useUi } from '../stores/context';
 import { ask } from '../actions';
@@ -26,11 +26,10 @@ import { TabBar } from './TabBar';
 import { Tasks } from './Tasks';
 import { Onboarding } from './Onboarding';
 import { SignInGate } from './AccountCard';
-import { UpdateReady } from './shell/UpdateReady';
+import { Island } from './shell/Island';
 import { SharingPrompt } from './SharingPrompt';
 import { appView } from '../core/accountGate';
 import { StatusBanners, statusKind } from './shell/StatusBanners';
-import { showToast } from './shell/toasts';
 import { isBuildMode } from './space/mode';
 import { isHostOn } from './settings/labs';
 import { SpacePage } from './space/SpacePage';
@@ -123,18 +122,6 @@ function useRootContextMenu() {
   });
 }
 
-const Toasts = observer(function Toasts() {
-  const store = useRootStore();
-  useEffect(() => {
-    // HeroUI's imperative toast API: fire once per new entry, then drop it.
-    for (const t of store.ephemeral.toasts) {
-      showToast(t);
-      store.ephemeral.dismissToast(t.id);
-    }
-  }, [store, store.ephemeral.toasts]);
-  return null;
-});
-
 export const App = observer(function App() {
   const ui = useUi();
   const store = useRootStore();
@@ -154,9 +141,8 @@ export const App = observer(function App() {
     return (
       <>
         {view === 'onboarding' ? <Onboarding /> : <SignInGate />}
-        <UpdateReady />
         <GateModals />
-        <Toast.Provider placement="bottom end" maxVisibleToasts={3} />
+        <Island />
       </>
     );
   }
@@ -224,20 +210,15 @@ export const App = observer(function App() {
               <StatusBanners />
             </div>
           )}
-          {/* The update prompt floats above the hint bar: appearing or
-              clearing never moves the page, nor covers the header. */}
           <FleetNotices />
-          <div className="pointer-events-none absolute inset-x-0 bottom-14 z-30 flex flex-col items-center gap-2 px-4 [&>*]:pointer-events-auto">
-            <UpdateReady inline />
-          </div>
         </Surface>
       </div>
       <Modals />
       <SharingPrompt />
-      <Toasts />
       <ContextMenuHost />
       <ColorPreviewHost />
-      <Toast.Provider placement="bottom end" maxVisibleToasts={3} />
+      {/* Every notice, the update included: one pill, top centre. */}
+      <Island />
       {welcome && <Welcome />}
     </div>
   );

@@ -91,7 +91,7 @@ describe('MyReports', () => {
 });
 
 describe('report_update', () => {
-  it('becomes a toast that opens the issue', () => {
+  it('becomes an island item that opens the issue', () => {
     const e = new EphemeralStore();
     e.handle({
       type: 'report_update',
@@ -100,11 +100,11 @@ describe('report_update', () => {
       title: 'Diff pane is blank',
       text: 'Your report #42 is fixed in #57',
     });
-    expect(e.toasts).toHaveLength(1);
-    expect(e.toasts[0]).toMatchObject({
-      level: 'info',
-      text: 'Your report #42 is fixed in #57',
+    expect(e.island.items).toHaveLength(1);
+    expect(e.island.items[0]).toMatchObject({
+      kind: 'info',
+      title: 'Your report #42 is fixed in #57',
     });
-    expect(e.toasts[0]!.action?.label).toBe('Open');
+    expect(e.island.items[0]!.action?.label).toBe('Open');
   });
 });

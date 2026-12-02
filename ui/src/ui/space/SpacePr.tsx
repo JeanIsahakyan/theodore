@@ -334,14 +334,14 @@ export const SpaceMergeButton = observer(function SpaceMergeButton({
     setBusy(true);
     try {
       const r = await api.mergeSpace({ space: space.id, method: m });
-      store.ephemeral.toast(
-        r.queue
+      store.notify({
+        kind: 'done',
+        title: r.queue
           ? `#${summary.pr.number} added to the merge queue`
           : r.auto
             ? `Auto-merge on: #${summary.pr.number} merges once checks and reviews pass`
             : `Merging #${summary.pr.number}…`,
-        'info',
-      );
+      });
     } catch {
       // toasted by api.ts
     } finally {
@@ -482,7 +482,9 @@ export const MergedChip = observer(function MergedChip({
     setBusy(true);
     void api
       .continueSpace(space.id)
-      .then((s) => store.ephemeral.toast(`Continuing on ${s.branch}`, 'info'))
+      .then((s) =>
+        store.notify({ kind: 'done', title: `Continuing on ${s.branch}` }),
+      )
       .catch(() => {})
       .finally(() => setBusy(false));
   };

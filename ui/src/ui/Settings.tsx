@@ -76,7 +76,7 @@ import { isLabsVisible } from './space/mode';
 import { isHostOn, isLinearOn } from './settings/labs';
 import { LabsPage } from './settings/LabsPage';
 import { SpacesSettingsPage } from './settings/SpacesSettingsPage';
-import { pauseWarning, runningAgents } from './shell/UpdateReady';
+import { pauseWarning, runningAgents } from './shell/islandUpdate';
 
 const AGENTS: AgentId[] = ['claude', 'codex', 'gemini'];
 export const AI_KEYS = [

@@ -227,7 +227,7 @@ describe('Submit review modal', () => {
     await open();
     await click(btn('Submit'));
     await settle();
-    expect(store.ephemeral.toasts.map((t) => t.text)).toEqual([
+    expect(store.island.items.map((t) => t.title)).toEqual([
       'Can not approve your own pull request',
     ]);
     expect(store.ui.modal).not.toBeNull();

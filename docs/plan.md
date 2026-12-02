@@ -166,7 +166,7 @@ agent / poller ─────────────────────�
 GitHub owns threads, comments, Viewed, reviews, checks. Core applies the local
 change first, sends it through the outbox, and reconciles:
 - success → nothing to do (or merge server ids into the model);
-- user-visible failure → compensating action + toast;
+- user-visible failure → compensating action + island notice;
 - conflict on poll (someone else changed it) → GitHub wins, UI gets the delta.
   Viewed included: every fresh PR fetch takes the host's per-file state,
   except a file whose own write still waits in the outbox.
@@ -487,7 +487,7 @@ space's PR, a branch review and a PR open in a tab stay; threads, drafts and
   | `Auth` (token rejected) | pause 30 s, token banner, until a reconnect |
   | `Validation` · `Forbidden` · `NotFound` · `Conflict` · `Protocol` · `Unsupported` | fail now |
 
-  Failing = compensating action, one error toast with the host's message,
+  Failing = compensating action, one island error with the host's message,
   item `failed` with `last_error`. A failed item is not pending, so it no
   longer holds off "Restart to update".
 - GraphQL: a mutation answered with `errors` fails with GitHub's message

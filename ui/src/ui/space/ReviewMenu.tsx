@@ -71,9 +71,13 @@ export const ReviewMenu = observer(function ReviewMenu({
       });
       setSetting(store, 'user', REVIEW_AGENT_KEY, agent);
       setMenuOpen(false);
-      store.ephemeral.toast(`Reviewing with ${agent}…`, 'info', {
-        label: 'Open',
-        onAction: () => void openReview(store, ui, space),
+      store.notify({
+        kind: 'info',
+        title: `Reviewing with ${agent}…`,
+        action: {
+          label: 'Open',
+          onAction: () => void openReview(store, ui, space),
+        },
       });
     } catch {
       // toasted by api.ts
