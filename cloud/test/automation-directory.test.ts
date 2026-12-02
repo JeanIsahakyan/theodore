@@ -421,3 +421,25 @@ describe('automation connections', () => {
     expect(d.repos('org_2')).toEqual([]);
   });
 });
+
+describe('account deletion', () => {
+  it('purgeUser drops the user; purgeOrg drops everything of the org', async () => {
+    const { d } = await setup();
+    d.recordIdentity('github', '7', 'org_2', 'user_2', 'bob');
+    d.putRepo('org_2', 'bob/app', { enabled: true });
+
+    d.purgeUser(USER);
+    expect(d.status(ORG, USER).identities).toEqual([]);
+    // The org's connection stays: others in the org may use it.
+    expect(d.status(ORG, USER).connections).toHaveLength(1);
+
+    d.purgeOrg(ORG);
+    expect(d.status(ORG, USER).connections).toEqual([]);
+    expect(d.repos(ORG)).toEqual([]);
+    // Another org untouched.
+    expect(d.status('org_2', 'user_2').identities).toEqual([
+      { provider: 'github', login: 'bob' },
+    ]);
+    expect(d.repos('org_2')).toHaveLength(1);
+  });
+});

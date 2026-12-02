@@ -284,6 +284,19 @@ export class DirectoryStore {
     );
   }
 
+  /** An org deleted with its last member: everything it had here. */
+  purgeOrg(org: string): void {
+    for (const t of [
+      'connections',
+      'identities',
+      'repos',
+      'runs',
+      'schedules',
+    ]) {
+      this.run(`DELETE FROM ${t} WHERE org_id = ?`, org);
+    }
+  }
+
   /** A deleted account: its rows gone (connections it made stay the org's). */
   purgeUser(user: string): void {
     for (const t of ['identities', 'schedules', 'runs']) {

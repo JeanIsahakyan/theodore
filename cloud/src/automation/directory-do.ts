@@ -46,6 +46,7 @@ export const DIRECTORY_CALLS = [
   'runs',
   'stopRun',
   'purgeUser',
+  'purgeOrg',
 ] as const;
 
 export type DirectoryApi = Pick<Directory, (typeof DIRECTORY_CALLS)[number]>;

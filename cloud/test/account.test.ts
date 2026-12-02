@@ -385,6 +385,7 @@ describe('DELETE /v1/account', async () => {
     await grant(BOB, 'g3');
     await kv.put(`token:${BOB}:g3:t3`, '{}');
 
+    const automationCalls: string[] = [];
     const deps: Deps = {
       workos,
       clientId: CLIENT,
@@ -395,6 +396,16 @@ describe('DELETE /v1/account', async () => {
       oauthKv: kv as unknown as KVNamespace,
       blobs: r2 as unknown as R2Bucket,
       forgetPerson: o.forgetPerson,
+      automation: {
+        directory: {
+          purgeUser: async (u: string) => {
+            automationCalls.push(`purgeUser ${u}`);
+          },
+          purgeOrg: async (org: string) => {
+            automationCalls.push(`purgeOrg ${org}`);
+          },
+        },
+      } as unknown as Deps['automation'],
     };
     const call = (token?: string, init: RequestInit = {}) =>
       handle(
@@ -409,7 +420,19 @@ describe('DELETE /v1/account', async () => {
         () => deps,
         [WEB],
       );
-    return { workos, team, personal, solo, bobs, alice, bob, kv, r2, call };
+    return {
+      workos,
+      team,
+      personal,
+      solo,
+      bobs,
+      alice,
+      bob,
+      kv,
+      r2,
+      call,
+      automationCalls,
+    };
   }
 
   const code = async (r: Response) =>
@@ -470,6 +493,12 @@ describe('DELETE /v1/account', async () => {
       `deleteUser ${ALICE}`,
     ]);
     expect(s.workos.calls.at(-1)).toBe(`deleteUser ${ALICE}`);
+    // Automation: her identities, schedules and runs; all of the orgs that go.
+    expect(s.automationCalls).toEqual([
+      `purgeUser ${ALICE}`,
+      'purgeOrg org_personal',
+      'purgeOrg org_solo',
+    ]);
     expect(s.workos.orgs.map((o) => o.id)).toEqual(['org_team', 'org_bob']);
     expect(
       s.workos.memberships_.map((m) => [m.user_id, m.organization_id]),

@@ -1023,6 +1023,11 @@ export class Directory implements RunSink {
   purgeUser(user: string): void {
     this.store.purgeUser(user);
   }
+
+  /** An org deleted with the account (it had no one else). */
+  purgeOrg(org: string): void {
+    this.store.purgeOrg(org);
+  }
 }
 
 /** How a milestone moves a run; null: it changes nothing (stale). */

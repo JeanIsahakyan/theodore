@@ -142,6 +142,8 @@ DELETE /v1/account + Bearer <access JWT> ─▶ verify (401) ─▶ RL_USER
             no,  sole   ─▶ goes as the personal org does (3)
   3 ─▶ personal and sole orgs: OrgHub purge {scope: org} ─▶ every row
        ─▶ R2 every blob under blobs/<org>/ (+ owner marks)
+       ─▶ AutomationDirectory: the user's identities, schedules, runs;
+          every row of these orgs (connections and their sealed tokens too)
        ─▶ WorkOS DELETE /organizations/<org>                  (404 = done)
   4 ─▶ PostHog: the person (distinct_id = user id) and its events, if the
        Worker has a key (docs/telemetry.md "Account deletion"); a failure is
@@ -155,7 +157,7 @@ any step fails ─▶ the usual error (500 cloud.internal, 502 cloud.workos, …
 
 Logs: a failed step is one `cloud.account_delete <step> <error kind>` line
 (`user`, `mcp_grants`, `orgs`, `org_members`, `hubs`, `org_hubs`, `blobs`,
-`delete_org`, `posthog`, `workos_user`), never an id, an email or a token;
+`automation`, `delete_org`, `posthog`, `workos_user`), never an id, an email or a token;
 the route's own request line carries `error.code`.
 
 Purge in a hub, for the user:
