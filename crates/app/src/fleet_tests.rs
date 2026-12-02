@@ -135,6 +135,7 @@ fn summary(id: &str, key: &DeviceKey, name: &str, projects: Vec<ProjectRef>) -> 
             max_mode: FleetMode::Edit,
             agents: vec![],
             mcp_auto: vec![],
+            cloud: None,
         },
         online: true,
         last_seen_ms: 0,
@@ -344,6 +345,7 @@ fn start_with(
         parent: parent.map(str::to_string),
         depth,
         attachments: vec![],
+        machine: None,
     }
 }
 
@@ -1106,6 +1108,7 @@ async fn a_space_started_from_here_is_signed_and_tracked() {
             parent: None,
             depth: 0,
             attachments: vec![],
+            machine: None,
         }
     );
     // Not subscribed yet: the cloud only knows the space once the host
@@ -4071,6 +4074,7 @@ async fn remote_picks_are_checked_against_what_the_host_lists_then_applied() {
             parent: None,
             depth: 0,
             attachments: vec![],
+            machine: None,
         }
     };
     for (agent, model, effort, why) in [
@@ -4193,6 +4197,7 @@ async fn a_signed_out_agent_is_not_offered_and_a_pick_naming_it_says_why() {
         parent: None,
         depth: 0,
         attachments: vec![],
+        machine: None,
     };
     let (id, env) = sealed(&f, &origin, op, now(&f));
     deliver(&f, env);
@@ -4280,6 +4285,7 @@ async fn a_run_that_fails_signed_out_takes_its_agent_off_the_list() {
         parent: None,
         depth: 0,
         attachments: vec![],
+        machine: None,
     };
     let ok = run(&f, &origin, op).await;
     assert!(matches!(ok, ReplyOutcome::Ok { .. }), "{ok:?}");

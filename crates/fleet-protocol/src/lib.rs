@@ -33,7 +33,7 @@ pub use keys::{DeviceKey, KeyError, fingerprint, verify};
 
 /// Protocol version sent in `hello`; the cloud refuses others with
 /// `fleet.version`.
-pub const PROTOCOL_VERSION: u32 = 13;
+pub const PROTOCOL_VERSION: u32 = 14;
 /// The oldest protocol the cloud still accepts (it hides `mobile` / `web`
 /// devices from protocol-3 connections and `mcp` ones from protocol < 5,
 /// whose `DeviceKind` can't read them; `confirm` / `confirm_dismissed` and
@@ -118,12 +118,64 @@ pub enum DeviceKind {
     /// caps what it may do without a person (`FleetMode::Plan`); an Edit or
     /// Run from it waits for a yes on the host.
     Mcp,
+    /// Theodore Cloud (docs/cloud-spaces.md): one per (user, org), its key
+    /// made and kept wrapped in the cloud. A target like a computer, but
+    /// nobody sits there (a daemon's rules for prompts), and each space it
+    /// hosts runs in its own container, which connects as a shard of this
+    /// device (`ClientMessage::Hello::shard`). Protocol 14.
+    Cloud,
+}
+
+/// The container size a cloud space runs on (docs/cloud-spaces.md
+/// "Machines"). Protocol 14.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum MachineSize {
+    Small,
+    Standard,
+    Large,
+}
+
+/// One machine size as the cloud device offers it to this user now.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct CloudMachine {
+    pub size: MachineSize,
+    /// Thousandths of a vCPU (500 = half a vCPU).
+    pub cpu_millis: u32,
+    pub memory_mib: u32,
+    pub disk_gib: u32,
+    /// The user's plan allows this size.
+    pub allowed: bool,
+}
+
+/// What the cloud device says about running spaces there for this user
+/// (`DeviceInfo::cloud`, only on a `DeviceKind::Cloud` device): sizes and
+/// the plan's hours, for the pickers' cost hint. Unsigned by any computer:
+/// shown, never trusted for a decision (the cloud enforces its quota).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct CloudOffer {
+    pub machines: Vec<CloudMachine>,
+    /// `free`, `pro`, `team` (display only).
+    pub plan: String,
+    /// Container minutes used this billing period (the pool's, on Team).
+    pub minutes_used: u32,
+    /// Minutes the plan includes this period; 0 when unknown.
+    pub minutes_included: u32,
+    /// Cloud spaces that may run at once; and how many run now.
+    pub parallel_limit: u32,
+    pub running: u32,
+    /// Agents whose token the user stored in the cloud (`claude`, `codex`,
+    /// `gemini`): a start naming another is `fleet.agent_unavailable`.
+    pub agents_connected: Vec<String>,
 }
 
 impl DeviceKind {
     /// Whether requests may be addressed to it.
     pub fn hosts(self) -> bool {
-        matches!(self, DeviceKind::Desktop | DeviceKind::Daemon)
+        matches!(
+            self,
+            DeviceKind::Desktop | DeviceKind::Daemon | DeviceKind::Cloud
+        )
     }
 }
 
@@ -174,6 +226,10 @@ pub struct DeviceInfo {
     /// kinds and on hosts older than this field.
     #[serde(default)]
     pub mcp_auto: Vec<McpAutoState>,
+    /// Only on a `DeviceKind::Cloud` device (protocol 14): its sizes and
+    /// the user's plan hours. `None` everywhere else.
+    #[serde(default)]
+    pub cloud: Option<CloudOffer>,
 }
 
 /// Whether a host lets Claude via the cloud (`DeviceKind::Mcp`) edit or run
@@ -433,6 +489,10 @@ pub enum RemoteOp {
         /// written as `[]` when empty (an older peer ignores the field).
         #[serde(default)]
         attachments: Vec<BlobRef>,
+        /// The container size, for a start on a `DeviceKind::Cloud` target
+        /// (protocol 14); `None`: the plan's default. A computer ignores it.
+        #[serde(default)]
+        machine: Option<MachineSize>,
     },
     Send {
         space: RemoteSpaceId,
@@ -967,6 +1027,13 @@ pub mod codes {
     /// A slow op (`ask_space`'s answer) didn't finish on the target in
     /// time.
     pub const TIMEOUT: &str = "fleet.timeout";
+    /// A start on the cloud device the user's plan doesn't allow now: out of
+    /// hours, too many cloud spaces running, or a machine size above the
+    /// plan's (docs/cloud-spaces.md "Plans").
+    pub const QUOTA_EXCEEDED: &str = "fleet.quota_exceeded";
+    /// The cloud couldn't run the space: no GitHub App installation for the
+    /// repo, no token stored for the agent, or the container didn't start.
+    pub const CLOUD_UNAVAILABLE: &str = "fleet.cloud_unavailable";
     // the cloud's own
     pub const UNAUTHORIZED: &str = "fleet.unauthorized";
     pub const NO_ORG: &str = "fleet.no_org";
@@ -1019,6 +1086,8 @@ pub mod codes {
         ("INTERNAL", INTERNAL),
         ("DENIED", DENIED),
         ("TIMEOUT", TIMEOUT),
+        ("QUOTA_EXCEEDED", QUOTA_EXCEEDED),
+        ("CLOUD_UNAVAILABLE", CLOUD_UNAVAILABLE),
         ("UNAUTHORIZED", UNAUTHORIZED),
         ("NO_ORG", NO_ORG),
         ("VERSION", VERSION),
@@ -1271,6 +1340,12 @@ pub enum ClientMessage {
         info: DeviceInfo,
         /// Spaces this device hosts, with their last journaled seq.
         spaces: Vec<SpaceCursor>,
+        /// A cloud container (protocol 14): this connection is the shard
+        /// of the `DeviceKind::Cloud` device hosting exactly this one
+        /// space; requests and replies for it route here. `None` for
+        /// every other device.
+        #[serde(default)]
+        shard: Option<RemoteSpaceId>,
     },
     /// A fresh access token after the account refreshed.
     Reauth {

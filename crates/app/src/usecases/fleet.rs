@@ -157,6 +157,7 @@ pub(crate) fn kind_str(k: DeviceKind) -> &'static str {
         DeviceKind::Mobile => "mobile",
         DeviceKind::Web => "web",
         DeviceKind::Mcp => "mcp",
+        DeviceKind::Cloud => "cloud",
     }
 }
 
@@ -644,6 +645,7 @@ impl Core {
                 Vec::new()
             },
             mcp_auto: self.fleet_mcp_autos(s),
+            cloud: None,
         };
         info.fit_agents();
         info

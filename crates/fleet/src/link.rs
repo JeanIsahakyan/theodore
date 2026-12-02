@@ -355,6 +355,7 @@ impl Link {
                                 signature,
                                 info: self.info.clone(),
                                 spaces: self.spaces.clone(),
+                                shard: None,
                             };
                             s.info = Some(self.info.clone());
                             if let Err(end) = self.send(&mut ws, hello).await {

@@ -1032,6 +1032,7 @@ impl Core {
             parent,
             depth,
             attachments,
+            ..
         } = req.op.clone()
         else {
             return Err(refuse(codes::INTERNAL, "not a start"));

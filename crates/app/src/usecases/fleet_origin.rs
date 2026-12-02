@@ -445,6 +445,7 @@ impl Core {
                     parent,
                     depth,
                     attachments: vec![],
+                    machine: None,
                 },
                 true,
             )

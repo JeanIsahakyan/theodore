@@ -28,6 +28,7 @@ fn req(origin: &str) -> RemoteRequest {
             parent: None,
             depth: 0,
             attachments: vec![],
+            machine: None,
         },
     }
 }
@@ -162,7 +163,7 @@ fn adopt_frames_are_protocol_11() {
 
 #[test]
 fn hub_reset_frames_are_protocol_13() {
-    assert_eq!(PROTOCOL_VERSION, 13);
+    assert_eq!(PROTOCOL_VERSION, 14);
     let m = ClientMessage::Rehome {
         previous: "dev_old".into(),
         device: "dev_new".into(),
@@ -370,6 +371,7 @@ fn info_with(agents: Vec<FleetAgentInfo>) -> DeviceInfo {
         max_mode: FleetMode::Edit,
         agents,
         mcp_auto: vec![],
+        cloud: None,
     }
 }
 
@@ -618,7 +620,7 @@ fn ops_on_any_space_are_tagged_and_on_no_cloud_space() {
         .protocol(),
         10
     );
-    assert_eq!(PROTOCOL_VERSION, 13);
+    assert_eq!(PROTOCOL_VERSION, 14);
     assert!(
         !RemoteOp::Stop {
             space: "rs_1".into()
@@ -654,7 +656,7 @@ fn archive_ops_are_on_a_hosted_space_and_need_protocol_9() {
         assert_eq!(serde_json::to_value(&op).unwrap(), json);
         assert_eq!(serde_json::from_value::<RemoteOp>(json).unwrap(), op);
     }
-    assert_eq!(PROTOCOL_VERSION, 13);
+    assert_eq!(PROTOCOL_VERSION, 14);
     assert_eq!(
         RemoteOp::Stop {
             space: "rs_1".into()
@@ -1157,6 +1159,7 @@ mod blobs {
             parent: None,
             depth: 0,
             attachments: list,
+            machine: None,
         };
         let distinct = |n: usize| -> Vec<BlobRef> {
             (0..n)
@@ -1218,7 +1221,7 @@ mod blobs {
         assert_eq!(ok.validate_blobs(), Ok(()));
         let v = serde_json::to_value(ReadFileResult { blob: good() }).unwrap();
         assert_eq!(v["blob"]["name"], "notes.md");
-        assert_eq!(PROTOCOL_VERSION, 13);
+        assert_eq!(PROTOCOL_VERSION, 14);
         assert_eq!(codes::BLOB_NOT_FOUND, "fleet.blob_not_found");
         assert_eq!(codes::QUOTA, "fleet.quota");
     }
