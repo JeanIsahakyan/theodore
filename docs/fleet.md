@@ -778,6 +778,36 @@ confirm" while on and not yet). A delegation grants nothing on hosts: the
 phone's answer to a space hosted elsewhere runs there only if that host
 trusts the phone.
 
+### Theodore Cloud (kind `cloud`)
+
+The cloud device (docs/cloud-spaces.md, protocol 14) is listed like a
+computer: a cloud icon, "Theodore Cloud", "Runs spaces in Theodore's
+cloud", never shown offline (it wakes a container per space), never
+removable while listed, never a delegate. Its row and trust dialog say
+"Its key is held by the Theodore cloud. Trust it to run spaces there; it
+can't reach this computer's spaces."
+
+```
+FleetDevice.cloud ◀─ DeviceInfo.cloud (only for kind cloud; a computer's is dropped)
+New space ─▶ Run on: …computers… │ Theodore Cloud (once trusted)
+                                 │ Set up Theodore Cloud ─▶ Settings → Devices (not yet)
+  cloud picked ─▶ projects = its github: repos, agents = its listed ones
+               ─▶ Machine: Small │ Standard · Pro │ Large · Team (not allowed: disabled)
+               ─▶ "Uses cloud hours · 2.1 of 40.0 h used this month · 1 of 5 running"
+               ─▶ no agent ─▶ "Connect an agent" ─▶ Settings → Cloud
+  fleet_start_space{req, machine} ─▶ StartSpace.machine (a computer's op: None)
+refused fleet.quota_exceeded   ─▶ "Out of cloud hours, or too many cloud spaces running. See Settings → Cloud."
+refused fleet.cloud_unavailable ─▶ "The cloud couldn't start this space."
+```
+
+Settings → Cloud (listed with Devices) goes through the core, which holds
+the account's token: `cloud_secrets`, `cloud_secret_put`,
+`cloud_secret_remove` (`/v1/cloud/secrets[/{agent}]`), `cloud_github_link`
+(this computer's GitHub token sent once to `POST /v1/cloud/github`; the
+login is kept here, the cloud lists none back) and `cloud_github_unlink`.
+A value is sent once and never kept, shown back or logged; logs name the
+route, agent and error code only.
+
 ## Cloud
 
 `OrgHub` details, storage and limits: `docs/cloud.md` "Fleet". Where it
@@ -813,7 +843,7 @@ pins down what this doc leaves open:
   first, then their mirrors, else `error{fleet.busy}` and the host keeps
   the event in its journal). Only ring loss is a `space_gap`; seq holes
   from compaction or relayed `turn_step`s are not.
-- Protocols 3 to 13 are accepted. A protocol-3 connection never sees
+- Protocols 3 to 14 are accepted. A protocol-3 connection never sees
   `mobile` / `web` devices in `devices` nor gets `delegations`, one below 5
   never sees the `mcp` device ("MCP over the cloud"); a request to a
   `mobile` / `web` / `mcp` device is `refused{fleet.invalid}`; an op on
@@ -829,7 +859,10 @@ pins down what this doc leaves open:
   `delegations{list}`.
 - Phones get Expo pushes for a follower's question (when not looking at
   it) and for a followed space turning idle, failed or stopped; 30 a
-  minute per device. `POST /v1/fleet/request` routes a one-shot request
+  minute per device. Titled "<host> · <space>": the space's title as the
+  cloud keeps it (`space_titles`: the host's hello cursor, then its
+  `space` mirror's title, else the goal's first line), else its `started`
+  name, else its project, else "Theodore": never an id ("Hub reset"). `POST /v1/fleet/request` routes a one-shot request
   like a socket `request`; the reply comes later over the socket.
 - Cloud-only codes: `fleet.bad_message` (malformed or out-of-order frame),
   `fleet.too_many_devices` (20 per user), `fleet.too_many_connections` (10
@@ -949,6 +982,9 @@ host devices{list}, or a trust given here:
            ─▶ "Move these N spaces to <name>?" (desktop dialog)
               Move ─▶ the same, the pins stay   Not now ─▶ asked again
                                                  after a restart only
+host hello cursors also carry the space's title and project (unsigned,
+  display only): the cloud keeps them for its pushes, for rows this very
+  host hosts, then keeps the title current from the `space` mirror
 host welcome{resume}: a space archived here that the cloud still lists
   (0.1.45 announced archived ones too) ─▶ no replay, a fresh signed
   `status: stopped` (the next seq) once ─▶ the cloud's row is `stopped`

@@ -41,6 +41,9 @@ import type {
   FleetRemoteSpace,
   FleetSettingsRequest,
   FleetStartRequest,
+  FleetMachineSize,
+  CloudSecretPutRequest,
+  CloudSecretsStatus,
   FleetStatus,
   FleetTrustRequest,
   GetBlobRequest,
@@ -527,8 +530,12 @@ export const api = {
    *  (a delegation it signs), or stops. */
   fleetDelegate: (deviceId: string, on: boolean) =>
     call<FleetStatus>('fleet_delegate', { deviceId, on }),
-  fleetStartSpace: (req: FleetStartRequest) =>
-    call<FleetRemoteSpace>('fleet_start_space', { req }),
+  /** `machine`: the container size, for a start on Theodore Cloud
+   *  (`null`: the plan's default; a computer ignores it). */
+  fleetStartSpace: (
+    req: FleetStartRequest,
+    machine: FleetMachineSize | null = null,
+  ) => call<FleetRemoteSpace>('fleet_start_space', { req, machine }),
   fleetAnswer: (req: FleetAnswerRequest) => call<null>('fleet_answer', { req }),
   /** Requests from Claude via the cloud waiting for your yes here: quiet,
    *  with no fleet there are none. */
@@ -592,6 +599,19 @@ export const api = {
   /** Deletes the active account in the cloud, then signs it out here;
    *  the next account becomes active, none: the gate closes. */
   accountDelete: () => call<AccountStatus>('account_delete'),
+  /** Settings → Cloud (docs/cloud-spaces.md "Agent tokens: the vault"):
+   *  the page shows its own failures, so these are quiet. The core holds
+   *  the account's token; a value goes in once and is never read back. */
+  cloudSecrets: () =>
+    call<CloudSecretsStatus>('cloud_secrets', undefined, true),
+  cloudSecretPut: (req: CloudSecretPutRequest) =>
+    call<CloudSecretsStatus>('cloud_secret_put', { req }, true),
+  cloudSecretRemove: (agent: string) =>
+    call<CloudSecretsStatus>('cloud_secret_remove', { agent }, true),
+  cloudGithubLink: () =>
+    call<CloudSecretsStatus>('cloud_github_link', undefined, true),
+  cloudGithubUnlink: () =>
+    call<CloudSecretsStatus>('cloud_github_unlink', undefined, true),
   /** Brings the window forward after the browser hands the sign-in back.
    *  Cosmetic: a failure is ignored, never toasted. */
   focusWindow: (): Promise<null> =>

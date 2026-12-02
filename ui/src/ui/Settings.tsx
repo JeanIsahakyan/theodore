@@ -7,6 +7,7 @@ import {
   CircleInfo,
   Cpu,
   Cubes3,
+  Cloud,
   Display,
   Flask,
   Gear,
@@ -64,6 +65,7 @@ import { AccountCard } from './AccountCard';
 import { AgentAccounts } from './settings/AgentAccounts';
 import { SignInHint } from './AgentMenu';
 import { DevicesPage } from './fleet/DevicesPage';
+import { CloudSettingsPage } from './settings/CloudSettingsPage';
 import { buildLabel, buildReport, builtAtIso } from './buildStamp';
 import { DeviceLoginPanel } from './DeviceLoginPanel';
 import { IntegrationsPage } from './linear/IntegrationsPage';
@@ -96,6 +98,7 @@ const PAGES: { id: Page; title: string; icon: ReactNode }[] = [
   { id: 'appearance', title: 'Appearance', icon: <Palette /> },
   { id: 'agents', title: 'Agents', icon: <Cpu /> },
   { id: 'devices', title: 'Devices', icon: <Display /> },
+  { id: 'cloud', title: 'Cloud', icon: <Cloud /> },
   { id: 'integrations', title: 'Integrations', icon: <PlugConnection /> },
   { id: 'about', title: 'About & updates', icon: <CircleInfo /> },
   { id: 'sandbox', title: 'Sandbox', icon: <Cubes3 /> },
@@ -110,6 +113,8 @@ const SUB: Record<Page, string> = {
   agents: 'Agent CLIs on this computer, and which one handles each task.',
   devices:
     'Your computers running Theodore: start, steer and answer spaces across them.',
+  cloud:
+    'Spaces that run in Theodore’s cloud: the agents they run, the GitHub account they push as, and your hours.',
   integrations: 'Other tools Theodore can link PRs to.',
   updates: 'Version, release channel and updates.',
   about: 'Version, release channel and updates.',
@@ -155,7 +160,8 @@ export const SettingsNav = observer(function SettingsNav({
     (p) =>
       (p.id !== 'spaces' || labs) &&
       (p.id !== 'integrations' || linear) &&
-      (p.id !== 'devices' || fleet),
+      (p.id !== 'devices' || fleet) &&
+      (p.id !== 'cloud' || fleet),
   );
   return (
     <aside className="sidebar settings-nav flex w-64 shrink-0 flex-col overflow-hidden border-r border-separator bg-background">
@@ -1129,6 +1135,10 @@ export const SettingsPage = observer(function SettingsPage({
           <AgentsPage />
         ) : page === 'devices' ? (
           <DevicesPage />
+        ) : page === 'cloud' ? (
+          store.fleet.available ? (
+            <CloudSettingsPage />
+          ) : null
         ) : page === 'integrations' ? (
           isLinearOn(store) ? (
             <IntegrationsPage />

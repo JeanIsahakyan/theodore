@@ -571,6 +571,42 @@ export type ClientLog = {
 
 export type ClientLogLevel = "error" | "warn" | "info";
 
+/**  One agent with a token stored in the cloud; never its value. */
+export type CloudSecret = {
+	/**  `claude`, `codex` or `gemini`. */
+	agent: string,
+	kind: CloudSecretKind,
+	/**  Unix ms it was stored. */
+	updated_ms: number,
+};
+
+/**  What a stored agent token is. */
+export type CloudSecretKind =
+/**  A provider API key (`sk-ant-api…`, an OpenAI key, a Gemini key). */
+"api_key" |
+/**  Claude only: a subscription token from `claude setup-token`. */
+"oauth_token";
+
+/**
+ *  `cloud_secret_put`: stores (or replaces) one agent's token. The value
+ *  goes to the cloud once and is never kept, shown back or logged.
+ */
+export type CloudSecretPutRequest = {
+	agent: string,
+	kind: CloudSecretKind,
+	value: string,
+};
+
+export type CloudSecretsStatus = {
+	/**  The agents with a token stored; one missing is not connected. */
+	agents: CloudSecret[],
+	/**
+	 *  The GitHub login linked from this computer (`cloud_github_link`),
+	 *  as this computer last heard it; `None`: not linked from here.
+	 */
+	github_login: string | null,
+};
+
 export type CodeHover = {
 	/**  Markdown. */
 	text: string,
@@ -1261,6 +1297,36 @@ export type FleetAutoRequest = {
 	host_device?: string | null,
 };
 
+/**  One machine size as the cloud device offers it to this user now. */
+export type FleetCloudMachine = {
+	size: FleetMachineSize,
+	/**  Thousandths of a vCPU (500 = half a vCPU). */
+	cpu_millis: number,
+	memory_mib: number,
+	disk_gib: number,
+	/**  The user's plan allows this size; `false`: shown, disabled. */
+	allowed: boolean,
+};
+
+/**  What the cloud device says about running spaces there for this user. */
+export type FleetCloudOffer = {
+	machines: FleetCloudMachine[],
+	/**  `free`, `pro`, `team` (display only). */
+	plan: string,
+	/**  Container minutes used this billing period. */
+	minutes_used: number,
+	/**  Minutes the plan includes this period; 0 when unknown. */
+	minutes_included: number,
+	/**  Cloud spaces that may run at once, and how many run now. */
+	parallel_limit: number,
+	running: number,
+	/**
+	 *  Agents whose token is stored in the cloud (`claude`, `codex`,
+	 *  `gemini`).
+	 */
+	agents_connected: string[],
+};
+
 /**
  *  A request from a device whose key the cloud holds (kind `mcp`: Claude
  *  via the cloud) that would edit or run here: it waits for a person on
@@ -1372,11 +1438,23 @@ export type FleetDevice = {
 	 *  Changed with `fleet_set_auto { host_device }`.
 	 */
 	mcp_auto?: FleetMcpAuto[],
+	/**
+	 *  Only on the `cloud` device (Theodore Cloud, docs/cloud-spaces.md):
+	 *  its machine sizes and the plan's hours, for the pickers' cost hint.
+	 *  Shown, never trusted for a decision: the cloud enforces its quota.
+	 */
+	cloud?: FleetCloudOffer | null,
 };
 
 export type FleetLineKind = "started" | "status" | "turn" | "tool" | "reply" | "ended" | "question" | "gap" |
 /**  A sub-space the space started on its host: `<id> · <title> · <status>`. */
 "sub_space";
+
+/**
+ *  The container size a cloud space runs on (docs/cloud-spaces.md
+ *  "Machines and plans").
+ */
+export type FleetMachineSize = "small" | "standard" | "large";
 
 /**  A computer's auto mode for one Claude via cloud device, as it lists it. */
 export type FleetMcpAuto = {

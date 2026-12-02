@@ -79,16 +79,16 @@ async function setup(o: { phoneOnline?: boolean } = {}) {
 }
 
 describe('protocol versions', () => {
-  it('accepts 3 to 13, refuses others', async () => {
+  it('accepts 3 to 14, refuses others', async () => {
     const h = new Harness();
-    for (const protocol of [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]) {
+    for (const protocol of [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]) {
       const d = await h.device('user_1', `ok${protocol}`);
       d.protocol = protocol;
       await d.connect();
       // Within the user's 10 sockets.
       await d.disconnect();
     }
-    for (const protocol of [2, 14]) {
+    for (const protocol of [2, 15]) {
       const d = await h.device('user_1', `p${protocol}`);
       d.protocol = protocol;
       await expect(d.connect()).rejects.toThrow(/fleet.version/);
@@ -504,9 +504,9 @@ describe('pushes', () => {
       ],
     });
     const [p] = h.takePushes();
-    // Two questions: no buttons, no options; the space's id stands in for
-    // the name it never announced.
-    expect(p).toMatchObject({ title: 'mac · rs_p', body: 'Pick' });
+    // Two questions: no buttons, no options; a space that never said its
+    // name is "Theodore", never its id.
+    expect(p).toMatchObject({ title: 'mac · Theodore', body: 'Pick' });
     expect(p!.categoryId).toBeUndefined();
     expect(p!.data.options).toEqual([]);
   });

@@ -111,6 +111,10 @@ pub(crate) struct HostedData {
     pub project_name: String,
     pub name: String,
     pub branch: String,
+    /// The space's title as its list shows it (`space_label`), for the
+    /// hello's cursor: what a push says of it (docs/fleet.md "Hub reset").
+    #[serde(default)]
+    pub title: String,
     #[serde(default)]
     pub track: Track,
 }
@@ -577,6 +581,16 @@ impl Core {
                 }
                 if goal.trim().is_empty() {
                     return Err(refuse(codes::INVALID, "a remote space needs a goal"));
+                }
+                // A cloud container hosts the one space its shard is for
+                // (docs/cloud-spaces.md "Shards").
+                if let Some(only) = self.fleet_only_space()
+                    && *space != only
+                {
+                    return Err(refuse(
+                        codes::INVALID,
+                        "this cloud container hosts only its own space",
+                    ));
                 }
                 // Checked and reserved under one lock: starts that passed
                 // the gate count until they end, so concurrent ones can't
@@ -1059,9 +1073,11 @@ impl Core {
         // must already be a hosted space's.
         let core = self.clone();
         let origin = req.origin_device.clone();
+        let fleet_id = remote.clone();
         let mark: crate::usecases::spaces::OnSpaceCreated = Box::new(move |s: &Space| {
             core.fleet().hosting.insert(s.id.clone(), origin);
             core.fleet_stash_context(&s.id, files);
+            core.note_hosted_created(&s.id, &fleet_id, std::path::Path::new(&s.worktree));
         });
         let space = self
             .create_space_then(
@@ -1107,6 +1123,7 @@ impl Core {
             project_name,
             name: space.name.clone(),
             branch: space.branch.clone(),
+            title: space_label(&space).to_string(),
             track: Track::default(),
         };
         let row = FleetHostedRow {
@@ -1546,7 +1563,9 @@ impl Core {
             track.gone_told &= status == RemoteSpaceStatus::Stopped;
             events.push(RemoteSpaceEvent::Status { status });
         }
-        let renamed = space.name != data.name || space.branch != data.branch;
+        let renamed = space.name != data.name
+            || space.branch != data.branch
+            || space_label(&space) != data.title;
         let changed = !events.is_empty() || renamed;
         if !changed && track == data.track {
             return;
@@ -1569,6 +1588,7 @@ impl Core {
             };
             h.data.track = track;
             h.data.name = space.name.clone();
+            h.data.title = space_label(&space).to_string();
             h.data.branch = space.branch.clone();
             h.row.data = serde_json::to_value(&h.data).unwrap_or_default();
             let mut view = hosted_view(&h.row, &h.data, &me, &device_name);

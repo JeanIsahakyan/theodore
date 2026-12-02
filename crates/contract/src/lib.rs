@@ -43,6 +43,8 @@ mod account;
 pub use account::*;
 mod fleet;
 pub use fleet::*;
+mod cloud;
+pub use cloud::*;
 mod attachments;
 pub use attachments::*;
 mod reports;
@@ -1314,6 +1316,12 @@ pub fn types() -> specta::Types {
         .register::<AccountEntry>()
         .register::<AccountSwitchRequest>()
         .register::<FleetStatus>()
+        .register::<FleetMachineSize>()
+        .register::<FleetCloudOffer>()
+        .register::<CloudSecretKind>()
+        .register::<CloudSecret>()
+        .register::<CloudSecretsStatus>()
+        .register::<CloudSecretPutRequest>()
         .register::<FleetSettingsRequest>()
         .register::<FleetTrustRequest>()
         .register::<FleetStartRequest>()

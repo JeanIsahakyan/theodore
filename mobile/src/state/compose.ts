@@ -18,7 +18,7 @@
 import { create } from 'zustand';
 import { createDataStorage } from '../fleet/data';
 import type { FleetSnapshot } from '../fleet/types';
-import type { FleetMode } from '../gen/fleet';
+import type { FleetMode, MachineSize } from '../gen/fleet';
 import { NO_PICK, spaceOwn, type Pick as AgentPick } from '../ui/agents';
 import {
   NO_DRAFT,
@@ -64,6 +64,9 @@ export interface ComposeState {
   spaceModes: Record<string, SpaceModePick>;
   /** Bumped by "new space": Home clears its goal and focuses the field. */
   fresh: number;
+  /** Theodore Cloud's size picked for Home's next space (not kept across
+   *  restarts); `null`: the plan's first allowed. */
+  machine: MachineSize | null;
 }
 
 /** A mode picked for a space's next message, and the space's own mode when
@@ -81,6 +84,7 @@ const initial: ComposeState = {
   spacePicks: {},
   spaceModes: {},
   fresh: 0,
+  machine: null,
 };
 
 export const useCompose = create<ComposeState>(() => initial);
@@ -241,6 +245,11 @@ export function noteStarted(deviceId: string, projectId: string): void {
   }));
 }
 
+/** Home: the cloud's machine size for the next space. */
+export function setMachine(machine: MachineSize): void {
+  useCompose.setState({ machine });
+}
+
 /** "New space": Home's goal cleared, its composer focused. */
 export function requestNewSpace(): void {
   useCompose.setState((c) => ({ fresh: c.fresh + 1 }));
@@ -271,6 +280,7 @@ export async function restorePicks(
     recent: [],
     spacePicks: {},
     spaceModes: {},
+    machine: null,
   });
   if (scope === null) return;
   const last = await store.load(scope);

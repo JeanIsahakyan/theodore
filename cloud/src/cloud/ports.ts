@@ -11,6 +11,9 @@ import type {
   PlanOffer,
   StartVerdict,
 } from './contract';
+import type { SpacesEnv } from './env';
+import { createLauncher } from './launcher';
+import { createVault, type VaultEnv } from '../vault';
 
 /** Worker bindings and secrets cloud spaces read (all optional: off without them). */
 export interface CloudEnv {
@@ -85,7 +88,16 @@ export const freePlans: CloudPlans = {
   }),
 };
 
-/** The parts for this Worker's env. The integrating PR wires the real ones here. */
-export function cloudPorts(_env: CloudEnv): CloudPorts {
-  return { launcher: noLauncher, vault: noVault, plans: freePlans };
+/**
+ * The parts for this Worker's env: the real launcher when a container
+ * binding exists, the vault when `USER_VAULT` does. Plans stay `freePlans`
+ * until the plans work's `createPlans(env)` lands (it plugs in here).
+ */
+export function cloudPorts(env: SpacesEnv & VaultEnv): CloudPorts {
+  const containers = env.SPACE_SMALL || env.SPACE_STANDARD || env.SPACE_LARGE;
+  return {
+    launcher: containers ? createLauncher(env) : noLauncher,
+    vault: env.USER_VAULT ? createVault(env) : noVault,
+    plans: freePlans,
+  };
 }

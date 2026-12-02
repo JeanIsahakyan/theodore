@@ -4,7 +4,7 @@
  * carries types only); the rest are the cloud's own (docs/cloud.md "Fleet").
  */
 
-export const PROTOCOL_VERSION = 13;
+export const PROTOCOL_VERSION = 14;
 /**
  * The oldest protocol still accepted. Protocol-3 connections never see
  * `mobile` / `web` devices (their `DeviceKind` can't read them) nor
@@ -17,7 +17,8 @@ export const PROTOCOL_VERSION = 13;
  * hears of a device taking over an earlier id of its own); below 12, no
  * `my_spaces` (the cloud lists a device the spaces it may follow) and no
  * `list_my_spaces`; below 13, a hello's cursors make no rows (a host
- * announcing what it hosts after a hub reset) and no `rehome`.
+ * announcing what it hosts after a hub reset) and no `rehome`; below 14,
+ * never the `cloud` device (docs/cloud-spaces.md), and no `shard` hello.
  */
 export const MIN_PROTOCOL_VERSION = 3;
 /** Earlier device ids one `adopt` may name (`MAX_ADOPT_PREVIOUS`). */
@@ -74,8 +75,26 @@ export const MAX_ASKS_PER_SPACE = 20;
 export const MAX_ASKS_PER_USER = 100;
 /** Open confirms (a host's `RemoteConfirm`s) per user. */
 export const MAX_CONFIRMS_PER_USER = 20;
-/** Open sockets per user, said hello or not. */
+/** Open sockets per user, said hello or not (shard sockets not counted). */
 export const MAX_CONNS_PER_USER = 10;
+/**
+ * Shard sockets per user (docs/cloud-spaces.md "Shards"): one per cloud
+ * space container, counted apart from MAX_CONNS_PER_USER. A constant above
+ * any plan's parallel limit (Team: 10 a seat), so the plan decides how many
+ * run (`CloudPlans.canStart`), and this only bounds a misbehaving launcher.
+ */
+export const MAX_SHARDS_PER_USER = 20;
+/**
+ * A request to a cloud space whose container isn't connected waits this
+ * long for its shard (launch, clone, restore) instead of GRACE_MS.
+ */
+export const CLOUD_WAKE_MS = 90_000;
+/** `github:` repos the cloud device lists (`DeviceInfo.projects`). */
+export const MAX_CLOUD_PROJECTS = 50;
+/** `CloudOffer` bounds on the wire: sizes, plan name, agents connected. */
+export const MAX_CLOUD_MACHINES = 3;
+export const MAX_CLOUD_PLAN_CHARS = 16;
+export const MAX_CLOUD_AGENTS = 3;
 /** A space whose host has been offline this long is forgotten. */
 export const HOST_OFFLINE_PRUNE_MS = 30 * 24 * 3_600_000;
 /**
@@ -177,6 +196,12 @@ export const codes = {
   NOT_YOURS: 'fleet.not_yours',
   INVALID: 'fleet.invalid',
   STALE_REQUEST: 'fleet.stale_request',
+  UNKNOWN_PROJECT: 'fleet.unknown_project',
+  AGENT_UNAVAILABLE: 'fleet.agent_unavailable',
+  /** A cloud start (or wake) the user's plan doesn't allow now (protocol 14). */
+  QUOTA_EXCEEDED: 'fleet.quota_exceeded',
+  /** The cloud couldn't start a cloud space's container (protocol 14). */
+  CLOUD_UNAVAILABLE: 'fleet.cloud_unavailable',
   // the cloud's own, not in the Rust list
   BAD_MESSAGE: 'fleet.bad_message',
   TOO_MANY_DEVICES: 'fleet.too_many_devices',

@@ -6,6 +6,7 @@
  * DELETE /v1/account + Bearer <access JWT> ─▶ verify ─▶ RL_USER
  *   ─▶ WorkOS user still there? no (404) ─▶ 204   (a retry after the last step)
  *   1 ─▶ MCP OAuth grants and tokens of the user revoked (OAUTH_KV)
+ *   1b ─▶ the vault: agent tokens and GitHub identity (USER_VAULT), purged
  *   2 ─▶ memberships (any status) + personal org (external_id personal:<user>)
  *        ─▶ each other org: members besides the user?
  *             yes (shared) ─▶ OrgHub purge {scope: user}, R2 blobs the user uploaded
@@ -22,6 +23,7 @@
  * error kind only (`cloud.account_delete`), never an id or an email.
  */
 import type { Deps } from './index';
+import { purgeCloudState } from './cloud/state';
 import { purgeBlobs } from './fleet/blobs';
 import { purgeInHub } from './fleet/route';
 import { revokeUserGrants } from './mcp/oauth';
@@ -62,6 +64,9 @@ export async function deleteAccount(
   const kv = deps.oauthKv;
   if (kv)
     await step('mcp_grants', () => revokeUserGrants(kv, origin, userId, deps));
+
+  const vault = deps.vault;
+  if (vault) await step('vault', () => vault.purge(userId));
 
   const [memberships, personal] = await step('orgs', () =>
     Promise.all([
@@ -106,6 +111,16 @@ export async function deleteAccount(
         ...shared.map((org) => purgeBlobs(blobs, org, userId)),
         ...gone.map((org) => purgeBlobs(blobs, org, null)),
       ]),
+    );
+  }
+  const cloudState = deps.cloudState;
+  if (cloudState) {
+    await step('cloud_state', () =>
+      Promise.all(
+        [...shared, ...gone].map((org) =>
+          purgeCloudState(cloudState, org, userId),
+        ),
+      ),
     );
   }
   for (const org of gone) {

@@ -301,6 +301,74 @@ pub trait AccountPort: Send + Sync {
     /// sessions, organizations nobody else is in, fleet rows. Idempotent:
     /// an account already deleted answers `Ok`. No cloud: `Config`.
     async fn delete_account(&self, cfg: &AccountConfig, access_token: &str) -> AccountResult<()>;
+
+    /// The agents with a token in the cloud's vault (`GET
+    /// /v1/cloud/secrets`, docs/cloud-spaces.md "Agent tokens: the vault"):
+    /// never a value. No cloud: `Config`.
+    async fn cloud_secrets(
+        &self,
+        _cfg: &AccountConfig,
+        _access_token: &str,
+    ) -> AccountResult<Vec<CloudSecretEntry>> {
+        Err(AccountError::Unavailable)
+    }
+
+    /// Stores (or replaces) one agent's token (`PUT
+    /// /v1/cloud/secrets/{agent}`). `value` is a secret: never in an error
+    /// or a log.
+    async fn put_cloud_secret(
+        &self,
+        _cfg: &AccountConfig,
+        _access_token: &str,
+        _agent: &str,
+        _kind: &str,
+        _value: &str,
+    ) -> AccountResult<()> {
+        Err(AccountError::Unavailable)
+    }
+
+    /// Forgets one agent's token (`DELETE /v1/cloud/secrets/{agent}`);
+    /// none stored is `Ok`.
+    async fn delete_cloud_secret(
+        &self,
+        _cfg: &AccountConfig,
+        _access_token: &str,
+        _agent: &str,
+    ) -> AccountResult<()> {
+        Err(AccountError::Unavailable)
+    }
+
+    /// Links the user's GitHub account for cloud spaces (`POST
+    /// /v1/cloud/github`): the cloud uses `github_token` once to learn the
+    /// login and never keeps it. Returns the login.
+    async fn link_cloud_github(
+        &self,
+        _cfg: &AccountConfig,
+        _access_token: &str,
+        _github_token: &str,
+    ) -> AccountResult<String> {
+        Err(AccountError::Unavailable)
+    }
+
+    /// Forgets the linked GitHub account (`DELETE /v1/cloud/github`).
+    async fn unlink_cloud_github(
+        &self,
+        _cfg: &AccountConfig,
+        _access_token: &str,
+    ) -> AccountResult<()> {
+        Err(AccountError::Unavailable)
+    }
+}
+
+/// One agent with a token in the cloud's vault, as `GET /v1/cloud/secrets`
+/// lists it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CloudSecretEntry {
+    /// `claude`, `codex`, `gemini`.
+    pub agent: String,
+    /// `api_key` or `oauth_token`.
+    pub kind: String,
+    pub updated_ms: u64,
 }
 
 /// No provider: always signed out, the UI hides the account card. Used by

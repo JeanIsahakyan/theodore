@@ -16,9 +16,27 @@
  * a project  ─▶ applyWhere(): picked, closed
  * ```
  */
+import { router, type Href } from 'expo-router';
 import { useState } from 'react';
 import { Text, TextInput, View } from 'react-native';
-import { applyDevice, applyWhere, setHomeMode } from '../../state/compose';
+import {
+  applyDevice,
+  applyWhere,
+  setHomeMode,
+  setMachine,
+  useCompose,
+} from '../../state/compose';
+import { useFleetState } from '../../state/fleet';
+import {
+  MACHINE_LABEL,
+  SETUP_LABEL,
+  cloudEntry,
+  cloudHint,
+  isCloud,
+  machineOptions,
+  needsAgent,
+  resolveMachine,
+} from '../../ui/cloud';
 import { PROJECT_SEARCH_MIN } from '../../ui/homeDraft';
 import { MODE_LABEL, modeRows, modesUpTo } from '../../ui/logic';
 import { usePalette } from '../../ui/theme';
@@ -32,12 +50,54 @@ import {
 } from './sheet-rows';
 import { useDeviceRows, useHome, useProjectGroups } from './use-picker';
 
-type ComputerStep = 'main' | 'mode';
+type ComputerStep = 'main' | 'mode' | 'machine';
 
 export function ComputerPickerList({ onClose }: { onClose: () => void }) {
   const rows = useDeviceRows();
   const { device, mode } = useHome();
   const [step, setStep] = useState<ComputerStep>('main');
+  const devices = useFleetState((s) => s.devices);
+  const picked = useCompose((s) => s.machine);
+  const setup = cloudEntry(devices);
+  const cloud = device && isCloud(device.kind) ? device : null;
+  const offer = cloud?.cloud ?? null;
+  const machine = resolveMachine(offer, picked);
+  const go = (href: string) => {
+    onClose();
+    router.push(href as Href);
+  };
+
+  if (step === 'machine' && offer) {
+    return (
+      <View className="pb-6" testID="computer-picker-machine">
+        <SheetTitle
+          leading={
+            <SheetBack label="Computer" onPress={() => setStep('main')} />
+          }
+        >
+          Machine
+        </SheetTitle>
+        {machineOptions(offer, picked).map((o) => (
+          <SheetRow
+            key={o.size}
+            label={o.unlock ? `${o.label} · ${o.unlock}` : o.label}
+            detail={o.specs}
+            disabled={!o.enabled}
+            selected={o.selected}
+            accessibilityLabel={o.accessibilityLabel}
+            onPress={() => {
+              setMachine(o.size);
+              tick();
+              setStep('main');
+            }}
+          />
+        ))}
+        <Text className="px-5 pt-2 text-[13px] text-muted-foreground">
+          {cloudHint(offer)}
+        </Text>
+      </View>
+    );
+  }
 
   if (step === 'mode' && device) {
     return (
@@ -88,6 +148,41 @@ export function ComputerPickerList({ onClose }: { onClose: () => void }) {
           />
         );
       })}
+      {setup?.kind === 'setup' ? (
+        <SheetRow
+          label={SETUP_LABEL}
+          detail="Trust it in Devices to run spaces there"
+          chevron
+          accessibilityLabel={SETUP_LABEL}
+          onPress={() => go('/devices')}
+          testID="computer-picker-cloud-setup"
+        />
+      ) : null}
+      {cloud && offer ? (
+        <>
+          <SheetDivider />
+          <SheetRow
+            label="Machine"
+            value={machine ? MACHINE_LABEL[machine] : '—'}
+            chevron
+            accessibilityLabel={`Machine, ${machine ? MACHINE_LABEL[machine] : 'none'}`}
+            onPress={() => setStep('machine')}
+            testID="computer-picker-machine-row"
+          />
+          <Text className="px-5 pb-1 text-[13px] text-muted-foreground">
+            {cloudHint(offer)}
+          </Text>
+        </>
+      ) : null}
+      {cloud && needsAgent(cloud) ? (
+        <SheetRow
+          label="Connect an agent"
+          detail="Theodore Cloud runs your own Claude, Codex or Gemini"
+          chevron
+          onPress={() => go('/settings/cloud')}
+          testID="computer-picker-connect-agent"
+        />
+      ) : null}
       {device ? (
         <>
           <SheetDivider />

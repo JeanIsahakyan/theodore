@@ -62,6 +62,8 @@ pub(crate) struct Link {
     info: DeviceInfo,
     spaces: Vec<SpaceCursor>,
     outbox: VecDeque<ClientMessage>,
+    /// The space this link is the cloud device's shard for (`hello.shard`).
+    shard: Option<String>,
     /// Failed dials since the last welcome.
     attempt: u32,
     commands: mpsc::UnboundedReceiver<FleetCommand>,
@@ -96,10 +98,16 @@ impl Link {
             info: cfg.info,
             spaces: cfg.spaces,
             outbox: VecDeque::new(),
+            shard: None,
             attempt: 0,
             commands,
             events,
         }
+    }
+
+    pub(crate) fn with_shard(mut self, shard: Option<String>) -> Self {
+        self.shard = shard;
+        self
     }
 
     pub(crate) async fn run(mut self) {
@@ -348,7 +356,7 @@ impl Link {
                                 warn!("fleet: the challenge isn't a 32-byte nonce, dropped the socket");
                                 return End::Lost("the challenge isn't a 32-byte nonce".into());
                             };
-                            let hello = ClientMessage::Hello {
+                            let mut hello = ClientMessage::Hello {
                                 protocol: PROTOCOL_VERSION,
                                 device_id: self.device_id.clone(),
                                 public_key: self.key.public_key(),
@@ -357,6 +365,9 @@ impl Link {
                                 spaces: self.spaces.clone(),
                                 shard: None,
                             };
+                            if let ClientMessage::Hello { shard, .. } = &mut hello {
+                                shard.clone_from(&self.shard);
+                            }
                             s.info = Some(self.info.clone());
                             if let Err(end) = self.send(&mut ws, hello).await {
                                 return end;

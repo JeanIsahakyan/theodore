@@ -480,8 +480,14 @@ pub struct FleetState {
     pub(crate) changed: tokio::sync::Notify,
     /// Enabled and connected: the agent's fleet tools are listed.
     pub(crate) tools_on: AtomicBool,
-    /// `theodore daemon`: nobody sits at this device (`DeviceKind::Daemon`).
-    daemon: AtomicBool,
+    /// What this device is to the fleet (`Core::set_fleet_kind`); `None`:
+    /// a desktop.
+    kind: std::sync::Mutex<Option<DeviceKind>>,
+    /// A cloud container's shard credentials (`fleet_shard`).
+    pub(crate) shard: std::sync::Mutex<Option<crate::usecases::fleet_shard::FleetShard>>,
+    /// The headless host's hooks (`fleet_shard::HostHooks`); unset on a
+    /// desktop.
+    pub(crate) hooks: std::sync::OnceLock<Arc<dyn crate::usecases::fleet_shard::HostHooks>>,
     next_link: AtomicU64,
 }
 
@@ -503,16 +509,36 @@ impl Core {
     /// sits here, so a request that needs a person's yes is refused
     /// outright (`fleet.denied`). Set before the fleet connects.
     pub fn set_fleet_daemon(&self, daemon: bool) {
-        self.0.fleet.daemon.store(daemon, Ordering::SeqCst);
+        self.set_fleet_kind(if daemon {
+            DeviceKind::Daemon
+        } else {
+            DeviceKind::Desktop
+        });
+    }
+
+    /// What this core is to the fleet: `Desktop` (the default), `Daemon`
+    /// (`theodore daemon`) or `Cloud` (`theodore-host` in a cloud
+    /// container, docs/cloud-spaces.md). Only kinds that host spaces; set
+    /// before the fleet connects.
+    pub fn set_fleet_kind(&self, kind: DeviceKind) {
+        debug_assert!(kind.hosts(), "{kind:?} doesn't host spaces");
+        *self.0.fleet.kind.lock().unwrap_or_else(|p| p.into_inner()) = Some(kind);
     }
 
     /// What this device is to the fleet.
     pub(crate) fn fleet_kind(&self) -> DeviceKind {
-        if self.0.fleet.daemon.load(Ordering::SeqCst) {
-            DeviceKind::Daemon
-        } else {
-            DeviceKind::Desktop
-        }
+        self.0
+            .fleet
+            .kind
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .unwrap_or(DeviceKind::Desktop)
+    }
+
+    /// Nobody sits at this device (a daemon, a cloud container): a request
+    /// that needs a person's yes is refused outright (`fleet.denied`).
+    pub(crate) fn fleet_nobody_here(&self) -> bool {
+        matches!(self.fleet_kind(), DeviceKind::Daemon | DeviceKind::Cloud)
     }
 
     // ── settings ────────────────────────────────────────────────────────
@@ -662,6 +688,14 @@ impl Core {
                 // A cloud that lost its storage makes the row again from
                 // it; never an archived one's.
                 origin_device: (!h.data.track.archived()).then(|| h.row.origin_device.clone()),
+                // What a push calls it.
+                title: Some(&h.data.title)
+                    .filter(|t| !t.trim().is_empty())
+                    .or(Some(&h.data.name).filter(|n| !n.trim().is_empty()))
+                    .map(|t| t.chars().take(200).collect()),
+                project: Some(&h.data.project_name)
+                    .filter(|p| !p.trim().is_empty())
+                    .map(|p| p.chars().take(200).collect()),
             })
             .collect();
         out.sort_by(|a, b| a.space.cmp(&b.space));
@@ -1083,6 +1117,9 @@ impl Core {
 
     /// A cloud and an account are configured, and this build has a fleet.
     async fn fleet_available(&self) -> bool {
+        if self.fleet_shard().is_some() {
+            return self.0.deps.fleet.enabled();
+        }
         self.0.deps.fleet.enabled()
             && self
                 .account_config()
@@ -1184,6 +1221,10 @@ impl Core {
                 } else {
                     Vec::new()
                 },
+                cloud: (d.info.kind == DeviceKind::Cloud)
+                    .then_some(d.info.cloud.as_ref())
+                    .flatten()
+                    .map(crate::usecases::fleet_cloud::ui_cloud_offer),
             })
             .collect();
         let autos = s
@@ -1245,6 +1286,16 @@ impl Core {
     async fn fleet_wanted(&self) -> Option<Wanted> {
         if !self.0.deps.fleet.enabled() || !self.fleet_settings().await.enabled {
             return None;
+        }
+        // A cloud container: the shard token, never an account session.
+        if let Some(shard) = self.fleet_shard() {
+            return Some(Wanted {
+                user: shard.user,
+                org: shard.org,
+                cloud_url: shard.cloud_url,
+                token: shard.token,
+                generation: shard.generation,
+            });
         }
         let cloud_url = self.account_config().await?.cloud_url?;
         let session = self.account_session()?;

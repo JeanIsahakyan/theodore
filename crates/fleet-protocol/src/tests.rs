@@ -180,10 +180,12 @@ fn hub_reset_frames_are_protocol_13() {
         space: "rs_1".into(),
         seq: 3,
         origin_device: Some("dev_phone".into()),
+        title: None,
+        project: None,
     };
     assert_eq!(
         serde_json::to_value(&c).unwrap(),
-        serde_json::json!({"space": "rs_1", "seq": 3, "origin_device": "dev_phone"})
+        serde_json::json!({"space": "rs_1", "seq": 3, "origin_device": "dev_phone", "title": null, "project": null})
     );
     let e: ServerMessage = serde_json::from_value(
         serde_json::json!({"type": "error", "code": "fleet.not_yours", "message": "no such space"}),

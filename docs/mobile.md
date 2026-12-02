@@ -34,6 +34,12 @@ iPhone / Android / browser                     Theodore cloud            your co
 Questions and "space finished" arrive as push notifications; a question's
 options are notification buttons (one tap answers it, signed on the phone,
 sent over HTTPS). The web build has no push in v1: it shows them while open.
+A push is titled "<computer> · <space's title>"; the cloud never puts an
+id in one (no title known yet: the project's name, else "Theodore";
+docs/fleet.md "Hub reset"), and its tap opens the space by the id in its
+data. iOS shows a push as the cloud sent it (no notification service
+extension), so the phone's own title is used only for a notification it
+shows itself (an answer from a button that failed to send).
 A request from Claude via cloud waiting on one of your computers (when it
 sends its spaces' questions here) shows on Home as a card and arrives as a
 push with Deny / Allow buttons (docs/fleet.md "Requests from Claude via the
@@ -944,6 +950,38 @@ Devices (/devices)
   `trustPrompt()` (fingerprint in full, what trust allows).
 - The pages sit under the glass header on iOS 26+ (`SettingsScroll`:
   automatic insets) and pad the bottom safe area themselves.
+
+### Theodore Cloud on the phone
+
+The cloud device (docs/cloud-spaces.md) in Devices: its own "Cloud"
+group, a cloud symbol, "Runs spaces in Theodore's cloud", always online;
+the trust confirm says "Its key is held by the Theodore cloud. Trust it to
+run spaces there; it can't reach this computer's spaces." Never a
+delegate.
+
+```text
+Computer sheet   …computers…
+                 ☁ Theodore Cloud   1 repository        (trusted)
+                 Set up Theodore Cloud  ›                (listed, not trusted) ─▶ /devices
+                 ───
+                 Machine   Small  ›  ─▶ Small │ Standard · Pro │ Large · Team (disabled)
+                 Uses cloud hours · 2.1 of 40 h used this month · 1 of 5 running
+                 Connect an agent  ›  ─▶ /settings/cloud   (the cloud lists none)
+Start ─▶ start_space{…, machine}   (`null` for a computer, in Rust's field order)
+Settings ─▶ Cloud ─▶ /settings/cloud
+  Claude / Codex / Gemini   Connected · updated Dec 1, 2026 | Not connected
+    tap ─▶ kind (Claude: API key | Subscription token) + secure field ─▶ Connect / Replace, Remove
+  GitHub    "Link GitHub from the desktop app."
+  Usage this month   2.1 of 40 h used this month · Pro · 1 of 5 running
+```
+
+- Vault calls: `src/cloud/secrets.ts` (`GET /v1/cloud/secrets`, `PUT` /
+  `DELETE /v1/cloud/secrets/{agent}`) with the active account's token;
+  errors by code only, a value never in an error or a log.
+- Wording and rules are plain TS and tested: `src/ui/cloud.ts`.
+- The Android Compose computer sheet (`where-picker-sheet.android.tsx`)
+  lists the cloud row but has no Machine step yet: a start from it uses
+  the plan's default size.
 
 ### Styling: Uniwind (Tailwind v4)
 

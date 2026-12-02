@@ -74,11 +74,12 @@ export function modeRows(
 
 /** Devices a space can start on from here: not this one, a computer
  *  (desktop / daemon) you trust, online, taking remote spaces, with a
- *  project to offer. */
+ *  project to offer; then Theodore Cloud once trusted, with a repository
+ *  (docs/cloud-spaces.md "Desktop and phone"), never first. */
 export function startableDevices(
   devices: readonly FleetDeviceView[],
 ): FleetDeviceView[] {
-  return devices.filter(
+  const computers = devices.filter(
     (d) =>
       !d.thisDevice &&
       (d.kind === 'desktop' || d.kind === 'daemon') &&
@@ -87,6 +88,11 @@ export function startableDevices(
       d.acceptsRemote &&
       d.projects.length > 0,
   );
+  const cloud = devices.filter(
+    (d) =>
+      !d.thisDevice && d.kind === 'cloud' && d.trusted && d.projects.length > 0,
+  );
+  return [...computers, ...cloud];
 }
 
 /** Devices as listed: this one first, then online, then by name. */
@@ -265,6 +271,9 @@ const FLEET_HINTS: Record<string, string> = {
   'fleet.unknown_space': 'That space isn’t on that computer anymore.',
   'fleet.agent_unavailable':
     'That computer doesn’t offer this agent, model or effort any more. Pick another.',
+  'fleet.quota_exceeded':
+    'Out of cloud hours, or too many cloud spaces running. See Settings → Cloud.',
+  'fleet.cloud_unavailable': "The cloud couldn't start this space.",
 };
 
 /** The refusal code in a thrown value (`fleet.offline`), else `null`:
@@ -294,6 +303,7 @@ export const KIND_LABEL: Record<string, string> = {
   mobile: 'Phone',
   web: 'Browser',
   mcp: 'Claude via cloud',
+  cloud: 'Theodore Cloud',
 };
 
 export const kindLabel = (kind: string): string => KIND_LABEL[kind] ?? kind;
@@ -315,6 +325,7 @@ export const KIND_GLYPH: Record<string, string> = {
   daemon: '\u{1F5C4}',
   mobile: '\u{1F4F1}',
   web: '\u{1F310}',
+  cloud: '\u{2601}',
 };
 
 export const kindGlyph = (kind: string): string =>

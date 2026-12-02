@@ -60,6 +60,8 @@ export interface UsageRecord {
   machine: MachineSize;
   started_ms: number;
   stopped_ms: number;
+  /** The run's last segment (the container stopped): its slot is freed at once. */
+  final?: boolean;
 }
 
 export type QuotaReason = 'hours' | 'parallel' | 'machine';
@@ -86,6 +88,8 @@ export interface CloudPlans {
     machine: MachineSize;
     /** The user's cloud containers running now (this one not counted). */
     running: number;
+    /** The space this start is for: the plans reserve its slot per org and reuse it on a wake. */
+    space?: string;
   }): Promise<StartVerdict>;
   /**
    * A finished segment (on stop, and every `USAGE_SEGMENT_MS` while it

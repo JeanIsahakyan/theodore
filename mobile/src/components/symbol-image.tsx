@@ -32,6 +32,7 @@ import {
   Circle,
   CircleAlert,
   CircleX,
+  Cloud,
   CloudOff,
   Copy,
   Ellipsis,
@@ -141,6 +142,8 @@ export const SYMBOLS = {
   fingerprint: { sf: 'touchid', md: 'fingerprint', web: FingerprintPattern },
   trusted: { sf: 'checkmark.seal.fill', md: 'verified', web: BadgeCheck },
   offline: { sf: 'icloud.slash', md: 'cloud_off', web: CloudOff },
+  /** Theodore Cloud (docs/cloud-spaces.md). */
+  cloud: { sf: 'cloud', md: 'cloud', web: Cloud },
   // Privacy and diagnostics (docs/telemetry.md "Mobile").
   chart: { sf: 'chart.bar', md: 'bar_chart', web: ChartColumn },
   warning: { sf: 'ladybug', md: 'bug_report', web: Bug },

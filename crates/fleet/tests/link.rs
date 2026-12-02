@@ -236,6 +236,8 @@ fn start(cloud: &Cloud, timing: FleetTiming) -> (FleetLink, Arc<DeviceKey>) {
             space: "rs_1".into(),
             seq: 3,
             origin_device: None,
+            title: None,
+            project: None,
         }],
     });
     (link, key)
@@ -341,6 +343,8 @@ async fn handshake_signs_the_nonce_and_reports_resume() {
             space: "rs_1".into(),
             seq: 3,
             origin_device: None,
+            title: None,
+            project: None,
         }]
     );
     assert_eq!(connected(&mut link).await, ("dev_1".into(), 1, resume));
@@ -541,6 +545,8 @@ async fn update_is_announced_and_used_in_the_next_hello() {
         space: "rs_2".into(),
         seq: 9,
         origin_device: None,
+        title: None,
+        project: None,
     }];
     link.commands
         .send(FleetCommand::Update {

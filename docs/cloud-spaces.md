@@ -25,9 +25,11 @@ phone / desktop ─WSS─▶ Worker ─▶ OrgHub (one per org)
                                    └─ shard socket ◀── WSS, Bearer tcs1.… (one space only) ──┘
 ```
 
-Status: designed here; built in the slices under "Parts". Nothing is
-deployed: the Worker needs the secrets, buckets and image in "Turning it
-on" first, and `CLOUD_SPACES` is off by default.
+Status: built and tested against fakes (see "Parts", and "Not yet" for
+what's left). Nothing is deployed: the Worker needs the secrets, buckets
+and image in "Turning it on" first, and `CLOUD_SPACES` is off by default.
+How the container's host works: `docs/cloud-host.md`; the Worker's
+container, hub and vault routes: `docs/cloud.md`.
 
 ## The cloud device
 
@@ -146,9 +148,9 @@ there, as on any host.
   (none) ─────────▶ starting ───────────────────▶ connected ─────────────────▶ busy
                        │ 90 s, no hello                ▲  status idle / failed /  │
                        ▼                               │  waiting                 ▼
-                    failed (fleet.cloud_unavailable    └──── a request ◀──── idle (sleep timer)
-                    to waiting requests)                     (cancels timer)     │ CLOUD_IDLE_MS (10 min)
-                                                                                 │ waiting: CLOUD_WAIT_MS (30 min)
+                    failed (fleet.offline to the       └──── a request ◀──── idle (sleep timer)
+                    waiting requests, container        (cancels timer)     │ CLOUD_IDLE_MS (10 min)
+                    stopped as archived)                                         │ waiting: CLOUD_WAIT_MS (30 min)
                                                                                  ▼
   request for a sleeping space ─▶ launch (resume) ◀──────────────── stopped ◀── SIGTERM ─▶ host: checkpoint,
                                                                                  push ref, upload state, exit 0
@@ -340,6 +342,19 @@ Nothing below is done, and none of it is run by an agent:
 | Hub | `cloud/src/fleet/` (`cloud-device.ts`, hub routing for shards) | the cloud device, shard sockets, start / wake routing, protocol 14 |
 | Vault | `cloud/src/vault/` | secrets routes, envelope encryption, GitHub identity |
 | Clients | `ui/`, `crates/contract`, `crates/app` (origin side), `mobile/` | "Run in the cloud", sizes, cost hint, Settings → Cloud |
+
+## Not yet
+
+| What | Why / where |
+| --- | --- |
+| Real plans | `cloudPorts` still uses `freePlans`; the plans work's `createPlans(env)` (`cloud/src/plans/cloud-adapter.ts`, its PR) plugs in there with the `PLANS` binding. The contract already carries `space` on `canStart` and `final` on the last usage record |
+| Automation starts | the automation work's in-process device needs `ensureHost({org_id, user_id, trust})` and a trusted `{kind: 'mcp', auto: 'edit'}` entry in `LaunchSpec.trusted`; the hub's cloud device refuses an `mcp` Edit start until then |
+| Team audit | the host should mark itself `where: 'cloud'` once the team work's core flag exists |
+| Unarchive with a fresh store | the host restores the worktree from the ref only when a `start_space` for the space comes again; the hub doesn't resend one on unarchive yet |
+| Sub-spaces inside a cloud space | kept in the store, but only the top space's checkpoint ref is pushed: a child's worktree doesn't survive a sleep |
+| Android machine step | the Android computer sheet lists the cloud but starts on the plan's default size |
+| Image | not built end to end yet (it needs `theodore-host` from this PR); expected ~1.5 GB |
+| Shards per user | a constant 20 sockets; the plan caps what runs |
 
 ## Risks
 

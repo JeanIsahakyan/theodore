@@ -1,5 +1,6 @@
 /** Fleet fixtures for tests. */
 import type {
+  FleetCloudOffer,
   FleetConfirm,
   FleetDevice,
   FleetQuestion,
@@ -121,5 +122,41 @@ export const confirmRequest = (
   text: 'Fix the login bug',
   // Five minutes from now: a prompt out of time is not shown.
   expires_at_ms: Date.now() + 300_000,
+  ...over,
+});
+
+/** Theodore Cloud's offer: Free plan, small only. */
+export const offer = (
+  over: Partial<FleetCloudOffer> = {},
+): FleetCloudOffer => ({
+  machines: [
+    {
+      size: 'small',
+      cpu_millis: 500,
+      memory_mib: 4096,
+      disk_gib: 8,
+      allowed: true,
+    },
+    {
+      size: 'standard',
+      cpu_millis: 1000,
+      memory_mib: 6144,
+      disk_gib: 12,
+      allowed: false,
+    },
+    {
+      size: 'large',
+      cpu_millis: 4000,
+      memory_mib: 12288,
+      disk_gib: 20,
+      allowed: false,
+    },
+  ],
+  plan: 'free',
+  minutes_used: 126,
+  minutes_included: 180,
+  parallel_limit: 1,
+  running: 0,
+  agents_connected: ['claude'],
   ...over,
 });

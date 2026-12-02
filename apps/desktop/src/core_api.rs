@@ -722,6 +722,36 @@ pub trait CoreApi: Send + Sync {
     async fn account_delete(&self) -> Result<AccountStatus, CommandError> {
         Err(not_ready())
     }
+    /// Settings → Cloud: the agents with a token in the cloud's vault.
+    async fn cloud_secrets(&self) -> Result<theodore_contract::CloudSecretsStatus, CommandError> {
+        Err(not_ready())
+    }
+    /// Stores (or replaces) one agent's token in the cloud.
+    async fn cloud_secret_put(
+        &self,
+        _req: theodore_contract::CloudSecretPutRequest,
+    ) -> Result<theodore_contract::CloudSecretsStatus, CommandError> {
+        Err(not_ready())
+    }
+    /// Forgets one agent's token in the cloud.
+    async fn cloud_secret_remove(
+        &self,
+        _agent: String,
+    ) -> Result<theodore_contract::CloudSecretsStatus, CommandError> {
+        Err(not_ready())
+    }
+    /// Links this computer's GitHub account for cloud spaces.
+    async fn cloud_github_link(
+        &self,
+    ) -> Result<theodore_contract::CloudSecretsStatus, CommandError> {
+        Err(not_ready())
+    }
+    /// Forgets the linked GitHub account.
+    async fn cloud_github_unlink(
+        &self,
+    ) -> Result<theodore_contract::CloudSecretsStatus, CommandError> {
+        Err(not_ready())
+    }
     /// A `theodore://callback?…` sign-in redirect the OS opened the app
     /// with. Not a command: the shell's URL-scheme handler calls it. `true`
     /// when it belonged to the sign-in in progress (signed in or failed),
@@ -775,6 +805,7 @@ pub trait CoreApi: Send + Sync {
     async fn fleet_start_space(
         &self,
         _req: theodore_contract::FleetStartRequest,
+        _machine: Option<theodore_contract::FleetMachineSize>,
     ) -> Result<theodore_contract::FleetRemoteSpace, CommandError> {
         Err(not_ready())
     }

@@ -26,14 +26,24 @@
  * push_tokens  device_id ─ its Expo push token, this minute's push count
  * delegations  (origin, delegate) ─ the origin's latest signed delegation;
  *          a revocation stays as a tombstone for the 5 min freshness window
+ * space_titles  space ─ user, the title and project name a push shows
+ *          (the host's hello cursor, `started`, the `space` mirror)
  * forgotten  space ─ a space dropped on purpose (pruned, evicted, its start
  *          refused, its host removed), until `until_ms`
  *          (FORGOTTEN_SPACE_MS): a host's hello doesn't make it again
  * gone_users  user ─ a deleted account (DELETE /v1/account): refused until
  *          `until_ms` (GONE_USER_MS), so a token still valid can't bring
  *          its rows back
+ * cloud_devices  user ─ the user's cloud device (docs/cloud-spaces.md): its
+ *          id, public key and private key wrapped under CLOUD_KEY_WRAP
+ *          (never in plain), made the first time it is listed
+ * cloud_spaces  space ─ a cloud space: what launching its container again
+ *          needs (no secret: origin, project, size, agent), its shard's
+ *          generation and live connection, and how long a launch may take
+ *          to connect (`launching_until`)
  * meta     schema ─ SCHEMA_VERSION (7: pending.ttl_ms); on any other, every table but devices,
- *          conns, push_tokens, delegations and gone_users is dropped (older
+ *          conns, push_tokens, delegations, gone_users and the cloud tables
+ *          is dropped (older
  *          rows carry older signatures). A new table needs no bump (`IF NOT
  *          EXISTS`): confirms came at 7, gone_users and forgotten after
  * ```
@@ -60,6 +70,7 @@ const RESET = [
   'confirms',
   'subs',
   'forgotten',
+  'space_titles',
 ];
 
 const SCHEMA = [
@@ -182,10 +193,34 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS gone_users (
     user_id TEXT PRIMARY KEY,
     until_ms INTEGER NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS space_titles (
+    space TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    title TEXT,
+    project TEXT)`,
   `CREATE TABLE IF NOT EXISTS forgotten (
     space TEXT PRIMARY KEY,
     user_id TEXT NOT NULL,
     until_ms INTEGER NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS cloud_devices (
+    user_id TEXT PRIMARY KEY,
+    org_id TEXT NOT NULL,
+    device_id TEXT NOT NULL UNIQUE,
+    public_key TEXT NOT NULL,
+    wrapped_key TEXT NOT NULL,
+    created_ms INTEGER NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS cloud_spaces (
+    space TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    origin_device TEXT NOT NULL,
+    project_id TEXT NOT NULL,
+    machine TEXT NOT NULL,
+    agent TEXT,
+    generation INTEGER NOT NULL DEFAULT 0,
+    conn_id TEXT,
+    launching_until INTEGER,
+    created_ms INTEGER NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS cloud_spaces_user ON cloud_spaces (user_id)`,
 ];
 
 /** The hub's tables that hold users' data (all but `meta`, `gone_users`). */
@@ -203,7 +238,11 @@ export const DATA_TABLES = [
   'push_tokens',
   'delegations',
   'forgotten',
+  'space_titles',
 ];
+
+/** The cloud devices' tables (users' data too; emptied with the rest). */
+export const CLOUD_TABLES = ['cloud_devices', 'cloud_spaces'];
 
 export interface DeviceRow {
   device_id: string;
@@ -320,6 +359,34 @@ export interface DelegationRow {
   revoked: number;
 }
 
+/** A user's cloud device: the private key only wrapped. */
+export interface CloudDeviceRow {
+  user_id: string;
+  org_id: string;
+  device_id: string;
+  public_key: string;
+  /** `v1.<iv>.<ciphertext>` under CLOUD_KEY_WRAP (`cloud-device.ts`). */
+  wrapped_key: string;
+  created_ms: number;
+}
+
+/** A cloud space: its launch spec without secrets, and its shard. */
+export interface CloudSpaceRow {
+  space: string;
+  user_id: string;
+  origin_device: string;
+  project_id: string;
+  machine: string;
+  agent: string | null;
+  /** Bumps on every accepted shard hello; fences its claims. */
+  generation: number;
+  /** The shard's live connection; null while its container isn't connected. */
+  conn_id: string | null;
+  /** A launch's shard may connect until then (counts as running). */
+  launching_until: number | null;
+  created_ms: number;
+}
+
 /** Typed queries over [`Sql`]. */
 export class Store {
   constructor(readonly sql: Sql) {
@@ -372,6 +439,13 @@ export class Store {
 
   ask(id: string): AskRow | undefined {
     return this.one<AskRow>('SELECT * FROM asks WHERE ask_id = ?', id);
+  }
+
+  cloudSpace(id: string): CloudSpaceRow | undefined {
+    return this.one<CloudSpaceRow>(
+      'SELECT * FROM cloud_spaces WHERE space = ?',
+      id,
+    );
   }
 
   confirm(id: string): ConfirmRow | undefined {
@@ -567,6 +641,7 @@ export class Store {
       this.run('DELETE FROM events WHERE space = ?', sp);
       this.run('DELETE FROM mirrors WHERE space = ?', sp);
       this.run('DELETE FROM subs WHERE space = ?', sp);
+      this.run('DELETE FROM space_titles WHERE space = ?', sp);
       this.run('DELETE FROM spaces WHERE space = ?', sp);
     }
   }
