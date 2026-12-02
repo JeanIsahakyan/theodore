@@ -134,6 +134,16 @@ export class Plans implements DurableObject {
         if (result.overageMinutes > 0) await this.scheduleOverage(input.orgId);
         return ok(result);
       }
+      case `POST ${PLANS_PATHS.memberMinutes}`: {
+        const b = await this.body(request);
+        return ok({
+          minutes: await s.memberMinutes(
+            str(b, 'orgId'),
+            str(b, 'userId'),
+            int(b, 'nowMs'),
+          ),
+        });
+      }
       case `GET ${PLANS_PATHS.subscription}`: {
         const orgId = url.searchParams.get('orgId') ?? '';
         if (orgId === '') {

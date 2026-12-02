@@ -312,3 +312,30 @@ describe('Plans overage alarm', () => {
     expect(set).toBe(false);
   });
 });
+
+describe('memberMinutes', () => {
+  it('sums one member’s weighted minutes in the current period', async () => {
+    const { ns } = namespace();
+    const c = plansClient({ PLANS: ns }, 'org_1', { cacheMs: 0 });
+    await c.putSubscription(sub({ plan: 'team', seats: 2 }));
+    const run = (userId: string, spaceId: string, machine: 'small' | 'large') =>
+      c.usage({
+        orgId: 'org_1',
+        userId,
+        spaceId,
+        machine,
+        startedMs: MID_DEC - 30 * MIN,
+        stoppedMs: MID_DEC,
+        final: true,
+      });
+    await run('u1', 's1', 'small');
+    await run('u1', 's2', 'large');
+    await run('u2', 's3', 'small');
+    expect(await c.memberMinutes('org_1', 'u1', MID_DEC)).toBe(90);
+    expect(await c.memberMinutes('org_1', 'u2', MID_DEC)).toBe(30);
+    expect(await c.memberMinutes('org_1', 'nobody', MID_DEC)).toBe(0);
+    const mem = memoryPlans();
+    expect(await mem.memberMinutes('org_x', 'u1', MID_DEC)).toBe(0);
+    expect(await freePlans().memberMinutes('org_x', 'u1', MID_DEC)).toBe(0);
+  });
+});

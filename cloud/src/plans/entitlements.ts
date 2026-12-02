@@ -202,6 +202,21 @@ export class EntitlementsService implements PlansApi {
     };
   }
 
+  async memberMinutes(
+    orgId: string,
+    userId: string,
+    nowMs: number,
+  ): Promise<number> {
+    const { period } = await this.state(orgId, nowMs);
+    let sum = 0;
+    for (const r of await this.store.ledger()) {
+      if (r.userId === userId && r.periodStartMs === period.startMs) {
+        sum += r.weightedMinutes;
+      }
+    }
+    return sum;
+  }
+
   async canStart(input: CanStartInput): Promise<CanStartResult> {
     const { state, period } = await this.state(input.orgId, input.nowMs);
     const { limits } = state;

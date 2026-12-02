@@ -236,6 +236,8 @@ export interface PlansApi {
   entitlements(orgId: string, nowMs: number): Promise<Entitlements>;
   canStart(input: CanStartInput): Promise<CanStartResult>;
   usage(input: UsageInput): Promise<UsageResult>;
+  /** One member's weighted cloud minutes in the current period (Team caps). */
+  memberMinutes(orgId: string, userId: string, nowMs: number): Promise<number>;
 }
 
 /** What Stripe billing writes (the webhook); one row per org. */

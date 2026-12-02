@@ -106,6 +106,15 @@ export function plansClient(
       if (cacheMs > 0) cache.set(orgId, { atMs: nowMs, value });
       return value;
     },
+    async memberMinutes(o, userId, nowMs) {
+      same(o);
+      const r = await call<{ minutes: number }>(
+        'POST',
+        PLANS_PATHS.memberMinutes,
+        { orgId: o, userId, nowMs },
+      );
+      return r.minutes;
+    },
     async canStart(input) {
       same(input.orgId);
       return changed(await call('POST', PLANS_PATHS.canStart, input));
@@ -157,6 +166,9 @@ export function freePlans(): PlansClient {
         canManageBilling: false,
         upgradeUrl: PRICING_URL,
       };
+    },
+    async memberMinutes() {
+      return 0;
     },
     async canStart() {
       return {
@@ -222,6 +234,8 @@ export function memoryPlans(
     entitlements: (orgId, nowMs) => svc(orgId).entitlements(orgId, nowMs),
     canStart: (input) => svc(input.orgId).canStart(input),
     usage: (input) => svc(input.orgId).usage(input),
+    memberMinutes: (orgId, userId, nowMs) =>
+      svc(orgId).memberMinutes(orgId, userId, nowMs),
     subscription: (orgId) => store(orgId).subscription(orgId),
     putSubscription: (sub) => store(sub.orgId).putSubscription(sub),
     markEventSeen: (id, nowMs) => events.markEventSeen(id, nowMs),

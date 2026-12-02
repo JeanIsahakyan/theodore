@@ -20,6 +20,7 @@ export const PLANS_PATHS = {
   subscription: '/subscription',
   eventSeen: '/event-seen',
   overage: '/overage',
+  memberMinutes: '/member-minutes',
 } as const;
 
 /** A run longer than this is a bad record, not usage (a clock gone wrong). */
