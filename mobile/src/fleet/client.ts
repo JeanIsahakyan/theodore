@@ -99,6 +99,11 @@ import {
   validateBlobRef,
 } from './blob';
 import { createBlobStore, type BlobStore } from './blob-store';
+import {
+  computerRows,
+  nestedFleetSpaces,
+  type ComputerListing,
+} from './computers';
 import { FleetError } from './errors';
 import type { AuthClient, Session } from '../auth/types';
 import { wellFormedKey } from '../keys/ed25519';
@@ -484,6 +489,8 @@ export function createFleetClient(
   let dialedAt = 0;
   let welcomedAt = 0;
   let dialAttempt = 0;
+  /** Called at the next link's first devices list (`untilWelcomed`). */
+  let welcomeWaiters: (() => void)[] = [];
 
   const kindOf = (deviceId: string): string =>
     String(devices.find((d) => d.device_id === deviceId)?.info?.kind ?? '');
@@ -521,7 +528,9 @@ export function createFleetClient(
   };
 
   // ── publishing ──────────────────────────────────────────────────────────
-  const publishSpaces = () =>
+  const publishSpaces = () => {
+    const listings = computerListings();
+    const nested = nestedFleetSpaces(listings);
     set({
       // Archived ones stay tracked (Undo) but aren't listed.
       spaces: [...tracked.values()]
@@ -529,71 +538,34 @@ export function createFleetClient(
         .map((x) => ({
           ...x.view,
           activeAt: x.mirror.space?.updated_at || x.seenAt,
+          ...(nested.has(x.view.space) ? { nested: true } : {}),
         })),
-      computerSpaces: computerViews(),
+      computerSpaces: computerViews(listings),
     });
+  };
+  /** Each computer's last `list_spaces`, with whether it is online now. */
+  const computerListings = (): ComputerListing[] =>
+    [...computers].map(([hostDevice, c]) => ({
+      hostDevice,
+      hostName: c.hostName,
+      online: devices.find((d) => d.device_id === hostDevice)?.online === true,
+      spaces: c.spaces,
+    }));
   /**
-   * The computers' own spaces without those tracked here, sub-spaces under
-   * their top parent. A space this device started or follows is on its
-   * host under a local id: the host names its `rs_` id (`fleet_space`), an
-   * older host doesn't, and then its name for it (the signed `started`
-   * name, the mirrored row's) matches it. A sub-space of one tracked here
-   * is in that space's own tree already. A computer offline keeps its last
-   * rows, `online: false`.
+   * The computers' own top-level spaces without those tracked here
+   * (`src/fleet/computers.ts`); a computer offline keeps its last rows,
+   * `online: false`.
    */
-  const computerViews = (): ComputerSpaceView[] => {
-    const known = new Set<string>();
+  const computerViews = (
+    listings = computerListings(),
+  ): ComputerSpaceView[] => {
+    const names = new Set<string>();
     for (const x of tracked.values()) {
       const host = x.view.hostDevice;
       for (const n of [x.startedName, x.mirror.space?.name])
-        if (n) known.add(`${host}\n${n}`);
+        if (n) names.add(`${host}\n${n}`);
     }
-    const out: ComputerSpaceView[] = [];
-    for (const [hostDevice, c] of computers) {
-      const online =
-        devices.find((d) => d.device_id === hostDevice)?.online === true;
-      const byId = new Map(c.spaces.map((s) => [s.space, s]));
-      const followedHere = (s: ListedSpace) =>
-        (s.fleetSpace !== null && tracked.has(s.fleetSpace)) ||
-        (!!s.name && known.has(`${hostDevice}\n${s.name}`));
-      /** The top of its tree as listed (a parent not listed: itself). */
-      const topOf = (s: ListedSpace): ListedSpace => {
-        let at = s;
-        for (let i = 0; i < 10 && at.parent; i++) {
-          const up = byId.get(at.parent);
-          if (!up) break;
-          at = up;
-        }
-        return at;
-      };
-      const rows = new Map<string, ComputerSpaceView>();
-      for (const s of c.spaces) {
-        if (s.parent && byId.has(s.parent)) continue;
-        if (followedHere(s)) continue;
-        const { parent: _p, fleetSpace: _f, ...rest } = s;
-        rows.set(s.space, {
-          ...rest,
-          hostDevice,
-          hostName: c.hostName,
-          online,
-          subSpaces: [],
-        });
-      }
-      for (const s of c.spaces) {
-        if (!s.parent || !byId.has(s.parent)) continue;
-        const row = rows.get(topOf(s).space);
-        if (row)
-          row.subSpaces.push({
-            space: s.space,
-            title: s.title,
-            status: s.status,
-          });
-      }
-      out.push(...rows.values());
-    }
-    return out.sort(
-      (a, b) => Number(b.online) - Number(a.online) || b.activeAt - a.activeAt,
-    );
+    return computerRows(listings, { ids: new Set(tracked.keys()), names });
   };
   const publishLines = (space: string) => {
     const x = tracked.get(space);
@@ -1330,8 +1302,19 @@ export function createFleetClient(
         // Who is online changed: the computers' rows dim or light up.
         if (computers.size) publishSpaces();
         // The first list of this run: Home and the drawer leave their
-        // loading state (src/ui/load.ts).
-        if (!superseded) set({ welcomed: true });
+        // loading state (src/ui/load.ts). A "not connected" said by a pull
+        // while the link was down is true no more.
+        if (!superseded)
+          set((s) => ({
+            welcomed: true,
+            refreshError:
+              s.refreshError === REFRESH_OFFLINE_TEXT ? null : s.refreshError,
+          }));
+        if (welcomeWaiters.length) {
+          const waiting = welcomeWaiters;
+          welcomeWaiters = [];
+          for (const w of waiting) w();
+        }
         // Once per link: the trusted computers' own spaces.
         if (!l.listed) {
           l.listed = true;
@@ -1933,6 +1916,47 @@ export function createFleetClient(
     return me;
   };
 
+  /**
+   * `true` once the link is welcomed and its devices listed, within `ms`;
+   * `false` when it isn't by then, or can't be (stopped, refused for good).
+   * A link down is dialed now, not at the backoff's next try: a pull or
+   * an opened space is the user asking for it.
+   *
+   * ```text
+   * welcomed ─▶ true
+   * stopped / fatal ─▶ false
+   * else ─▶ dial now (no link, none dialing) ─▶ next devices list ─▶ true
+   *                                         └─ ms passed ─▶ false
+   * ```
+   */
+  const untilWelcomed = (ms: number): Promise<boolean> => {
+    if (link?.welcomed && me) return Promise.resolve(true);
+    if (!wanted || fatal || superseded) return Promise.resolve(false);
+    if (!link && !dialing && !(background && platform.closeInBackground)) {
+      if (redial) clearTimeout(redial);
+      redial = null;
+      attempt = 0;
+      heldOff = false;
+      void connect();
+    }
+    return new Promise((resolve) => {
+      let settled = false;
+      const waiter = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(true);
+      };
+      const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        welcomeWaiters = welcomeWaiters.filter((w) => w !== waiter);
+        resolve(false);
+      }, ms);
+      welcomeWaiters.push(waiter);
+    });
+  };
+
   /** Signs `op` for a pinned `target` and sends it; resolves with its answer. */
   const request = async (
     target: string,
@@ -2422,18 +2446,21 @@ export function createFleetClient(
     },
 
     async refreshSpaces(opts = {}) {
-      if (!link?.welcomed) {
-        // Said, not swallowed: the spinner ends with why nothing came.
-        if (!opts.quiet && !superseded)
-          set({ refreshError: REFRESH_OFFLINE_TEXT });
-        return;
-      }
       if (opts.quiet) {
-        await listComputers();
+        if (link?.welcomed) await listComputers();
         return;
       }
+      if (superseded) return;
       set({ refreshing: true, refreshError: null });
       try {
+        // A pull while the link is down dials it now and waits for it.
+        const bound = t.refreshMaxMs ?? REFRESH_MAX_MS;
+        if (!link?.welcomed && !(await untilWelcomed(bound))) {
+          // Said, not swallowed: the spinner ends with why nothing came.
+          // Cleared by the next welcome.
+          if (!superseded) set({ refreshError: REFRESH_OFFLINE_TEXT });
+          return;
+        }
         sendMsg({ type: 'list_my_spaces' });
         // Refused subscriptions (a hub reset) are tried again at once.
         retryRefused();
@@ -2505,6 +2532,9 @@ export function createFleetClient(
 
     async readSpace(hostDevice, space, messages = READ_MESSAGES_MAX) {
       const id = localSpaceId(space);
+      // Opened right after the app came back (the link redialing): read
+      // once it is up, not "not connected" at once.
+      await untilWelcomed(t.replyWaitMs);
       const value = await steerOn(hostDevice, {
         op: 'read_space',
         space: id,

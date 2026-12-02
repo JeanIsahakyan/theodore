@@ -70,6 +70,32 @@ export function subSpaceQuestion(
 export const subSpaceSendable = (status: string): boolean =>
   status !== 'archived' && status !== 'unknown';
 
+/**
+ * What the screen's body shows: the chat once a read landed (a later
+ * failing read keeps it, with the error in the dock), else a loading line,
+ * else the error with Retry. Never an empty screen.
+ *
+ * ```text
+ * read ─────────────────────▶ chat         (error, if any: one line in the dock)
+ * no read, no error ────────▶ loading      "Connecting…" / "Loading … from mac-A…"
+ * no read, error ───────────▶ failed       "Couldn't open this space" + why + Retry
+ * ```
+ */
+export function openView(input: {
+  read: SubSpaceRead | null;
+  error: string | null;
+}): 'chat' | 'loading' | 'failed' {
+  if (input.read) return 'chat';
+  return input.error ? 'failed' : 'loading';
+}
+
+/** The loading line: the link first, then the computer. */
+export function loadingText(hostName: string, connected: boolean): string {
+  return connected
+    ? `Loading its chat from ${hostName}…`
+    : 'Connecting to the Theodore cloud…';
+}
+
 /** "Can't reach mac-A" for a host offline, else the refusal as `errorText`
  *  says it. */
 export function readErrorText(hostName: string, text: string): string {
