@@ -247,21 +247,30 @@ impl Core {
                 .is_some_and(|s| s.agent == marker.agent),
             "resuming the turn paused for the restart"
         );
-        let sent = self
-            .space_send_as(
-                SpaceSendRequest {
-                    space: space_id.to_string(),
-                    text: continuation_text(&marker.reason),
-                    agent: Some(marker.agent),
-                    model: marker.model.clone(),
-                    mode: Some(marker.mode),
-                    attachments: None,
-                    effort: marker.effort.clone(),
-                    mentions: None,
-                },
-                None,
-            )
-            .await;
+        // A turn that ran for another device resumes with its limits
+        // (`space_hosted_turn`); unreadable, it doesn't resume.
+        let hosted = self.space_hosted_turn(space_id).await;
+        let sent = match hosted {
+            Err(e) => Err(e),
+            Ok(hosted) => {
+                self.space_send_inner(
+                    SpaceSendRequest {
+                        space: space_id.to_string(),
+                        text: continuation_text(&marker.reason),
+                        agent: Some(marker.agent),
+                        model: marker.model.clone(),
+                        mode: Some(marker.mode),
+                        attachments: None,
+                        effort: marker.effort.clone(),
+                        mentions: None,
+                    },
+                    None,
+                    None,
+                    hosted,
+                )
+                .await
+            }
+        };
         if let Err(e) = sent {
             tracing::warn!(
                 space = space_id,
@@ -341,18 +350,19 @@ impl Core {
 
     /// `theodore_update`: restarts into a downloaded update (the turns
     /// pause and resume), starts the download of an available one, or
-    /// says Theodore is up to date. For a space hosted here for another
-    /// device, only when that device is the user's own trusted phone, web
-    /// app or computer (someone drives this computer from it); never for
-    /// an `mcp` origin or a device not trusted here.
+    /// says Theodore is up to date. For a space acting for another device
+    /// (hosted here for it, or its turn runs for it), only when that
+    /// device is the user's own trusted phone, web app or computer
+    /// (someone drives this computer from it); never for an `mcp` origin or
+    /// a device not trusted here.
     pub async fn space_tool_theodore_update(
         &self,
         space: &str,
         run: &str,
     ) -> Result<UpdateStart, SpaceToolError> {
         let row = self.space_row(space).await.map_err(refusal)?;
-        if let Some(origin) = self.fleet_hosted_origin(&row.id).await
-            && !self.fleet_origin_is_person(&origin).await
+        if let Some(acting) = self.acting_for(&row.id).await
+            && !self.fleet_origin_is_person(&acting.origin).await
         {
             return Err(SpaceToolError::Unavailable(
                 "this space runs here for another device: Theodore is updated from this \

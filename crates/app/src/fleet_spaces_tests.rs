@@ -699,13 +699,16 @@ async fn a_hosted_mcp_space_starts_sub_spaces_with_a_persons_yes_mirrored_to_its
         .unwrap();
     assert!(h.core.fleet_confirms().is_empty());
 
-    // It doesn't steer this computer's own spaces.
+    // It steers this computer's own spaces too, auto mode covering the
+    // Edit here: that turn runs with its limits (more: "hosted ⇄ local").
     let own = own_space(&f, &h, "Mine", SpaceMode::Edit).await;
-    let r = h
-        .core
+    f.agents.push_script(done("on it"));
+    h.core
         .sub_space_send(&local, SpaceMode::Edit, &own.id, "x", None)
-        .await;
-    assert_eq!(tool_code(r), "sub_spaces.hosted");
+        .await
+        .unwrap();
+    turns(&f, &own.id, 2).await;
+    assert!(!f.agents.last_request().unwrap().user_mcp);
 }
 
 #[tokio::test]
@@ -996,4 +999,469 @@ async fn list_spaces_names_the_fleet_id_of_a_space_hosted_here() {
     assert_eq!(row(&local)["fleet_space"], "rs_h");
     // This computer's own: no such field at all.
     assert!(row(&own.id).get("fleet_space").is_none());
+}
+
+// ── hosted ⇄ local (space_hosted_turn) ──────────────────────────────────
+
+/// A space hosted here for `ORIGIN`, started in `mode`, its first turn
+/// over; its local id.
+async fn hosted_space(f: &Fixtures, h: &Host, rs: &str, mode: FleetMode) -> String {
+    f.agents.push_script(done("ok"));
+    let ok = run(f, &h.key, start_with(&h.project.id, rs, mode, None, 0)).await;
+    assert!(matches!(ok, ReplyOutcome::Ok { .. }), "{ok:?}");
+    let local = local_of(f, rs);
+    settled(f, &local).await;
+    local
+}
+
+/// `id` once `n` turns ran and none runs.
+async fn turns(f: &Fixtures, id: &str, n: u32) -> Space {
+    wait_until("the turns", || {
+        let s = space(f, id);
+        s.turns >= n && s.run.is_none() && s.status != SpaceStatus::Running
+    })
+    .await;
+    space(f, id)
+}
+
+/// The tools the latest turn of `space` was registered with.
+fn last_tools(f: &Fixtures, space: &str) -> crate::testkit::ToolRegistration {
+    f.tools
+        .registered()
+        .into_iter()
+        .rev()
+        .find(|r| r.space.as_deref() == Some(space))
+        .unwrap()
+}
+
+/// The agent request whose prompt says `text`, once it ran.
+async fn request_with(f: &Fixtures, text: &str) -> theodore_ports::AgentRequest {
+    wait_until("the run", || {
+        f.agents.requests().iter().any(|r| r.prompt.contains(text))
+    })
+    .await;
+    f.agents
+        .requests()
+        .into_iter()
+        .rev()
+        .find(|r| r.prompt.contains(text))
+        .unwrap()
+}
+
+async fn remote_requests(h: &Host, on: bool) {
+    h.core
+        .fleet_set_settings(FleetSettingsRequest {
+            enabled: None,
+            accept_remote: Some(on),
+            max_mode: None,
+            name: None,
+        })
+        .await
+        .unwrap();
+}
+
+async fn untrust(h: &Host) {
+    h.core
+        .fleet_trust_device(theodore_contract::FleetTrustRequest {
+            device_id: ORIGIN.into(),
+            trusted: false,
+            public_key: None,
+        })
+        .await
+        .unwrap();
+}
+
+fn may(r: Result<(), SpaceToolError>) -> bool {
+    r.is_ok()
+}
+
+#[tokio::test]
+async fn a_local_space_messages_a_hosted_one_which_keeps_its_own_limits() {
+    let f = fixtures();
+    let h = host(&f, DeviceKind::Desktop, SpaceMode::Run).await;
+    let hosted = hosted_space(&f, &h, "rs_h", FleetMode::Edit).await;
+    let own = own_space(&f, &h, "Mine", SpaceMode::Edit).await;
+    f.agents.push_script(done("on it"));
+    h.core
+        .sub_space_send(&own.id, SpaceMode::Edit, &hosted, "Use SQLite", None)
+        .await
+        .unwrap();
+    let row = turns(&f, &hosted, 2).await;
+    // Told as from the sending space's agent…
+    let sent = h
+        .core
+        .space_history(&row)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|m| m.text == "Use SQLite")
+        .unwrap();
+    assert_eq!(sent.from_space.unwrap().space, own.id);
+    // …and run with the hosted space's own limits.
+    let req = request_with(&f, "Use SQLite").await;
+    assert!(!req.user_mcp);
+    assert_eq!(req.mode, theodore_ports::AgentMode::Edit);
+    let tools = last_tools(&f, &hosted);
+    assert_eq!(tools.fleet, Some(crate::deps::FleetTools::Hosted));
+    assert!(!may(h
+        .core
+        .fleet_hosted_may(
+            &row,
+            HostedTool::Ship(theodore_ports::ShipToolAction::MergeLocally)
+        )
+        .await));
+    // The sender's own limits are its own: nothing changed for it.
+    assert!(!h.core.fleet_hosts_local(&own.id).await);
+    assert!(h.core.acting_for(&own.id).await.is_none());
+}
+
+#[tokio::test]
+async fn a_hosted_space_messages_a_local_one_whose_turn_runs_with_the_hosted_limits() {
+    let f = fixtures();
+    let h = host(&f, DeviceKind::Desktop, SpaceMode::Run).await;
+    let hosted = hosted_space(&f, &h, "rs_h", FleetMode::Edit).await;
+    // Run here: the hosted turn sends from Edit, so that turn runs in Edit.
+    let own = own_space(&f, &h, "Mine", SpaceMode::Run).await;
+    f.agents.hang_next_run();
+    h.core
+        .sub_space_send(&hosted, SpaceMode::Edit, &own.id, "Build it", None)
+        .await
+        .unwrap();
+    let req = request_with(&f, "Build it").await;
+    assert_eq!(
+        req.mode,
+        theodore_ports::AgentMode::Edit,
+        "min(turn, its own)"
+    );
+    assert!(!req.user_mcp, "none of the user's own MCP servers");
+    assert!(
+        req.prompt.contains("This turn runs for a space hosted"),
+        "{}",
+        req.prompt
+    );
+    assert!(req.prompt.contains("from the agent of another space"));
+    let tools = last_tools(&f, &own.id);
+    assert_eq!(tools.fleet, Some(crate::deps::FleetTools::Hosted));
+    assert_eq!(tools.mode, Some(SpaceMode::Edit));
+    let row = space(&f, &own.id);
+    assert_eq!(row.mode, SpaceMode::Run, "its stored mode is unchanged");
+
+    // In that turn: the hosted tool limits, in the turn's mode.
+    let ship = |a| HostedTool::Ship(a);
+    use theodore_ports::ShipToolAction as A;
+    assert!(!may(h
+        .core
+        .fleet_hosted_may(&row, ship(A::MergeLocally))
+        .await));
+    assert!(!may(h
+        .core
+        .fleet_hosted_may(&row, HostedTool::RunCheck)
+        .await));
+    assert!(may(h.core.fleet_hosted_may(&row, ship(A::OpenPr)).await));
+    let child = h
+        .core
+        .sub_space_start(&own.id, SpaceMode::Edit, goal("x"))
+        .await;
+    assert_eq!(
+        tool_code(child),
+        "sub_spaces.hosted",
+        "no sub-spaces of its own"
+    );
+    // It reaches only what the device does: not a space hosted for another.
+    f.agents.push_script(done("elsewhere"));
+    let other = own_space(&f, &h, "Elsewhere", SpaceMode::Edit).await;
+    h.core
+        .fleet()
+        .hosting
+        .insert(other.id.clone(), "dev_e".into());
+    let r = h
+        .core
+        .sub_space_send(&own.id, SpaceMode::Edit, &other.id, "x", None)
+        .await;
+    assert_eq!(tool_code(r), "sub_spaces.hosted");
+    h.core.space_stop(&own.id).await.unwrap();
+    turns(&f, &own.id, 2).await;
+
+    // The user's own next turn: its own limits again.
+    f.agents.push_script(done("mine"));
+    h.core
+        .space_send(crate::space_children_tests::send(&own.id, "My turn"))
+        .await
+        .unwrap();
+    let row = turns(&f, &own.id, 3).await;
+    let req = request_with(&f, "My turn").await;
+    assert!(req.user_mcp);
+    assert_eq!(req.mode, theodore_ports::AgentMode::Run);
+    assert!(!req.prompt.contains("This turn runs for a space hosted"));
+    assert_eq!(
+        last_tools(&f, &own.id).fleet,
+        Some(crate::deps::FleetTools::Steer)
+    );
+    assert!(may(h
+        .core
+        .fleet_hosted_may(&row, ship(A::MergeLocally))
+        .await));
+    assert!(h.core.acting_for(&own.id).await.is_none());
+}
+
+#[tokio::test]
+async fn an_mcp_origins_send_into_a_local_space_still_needs_a_person() {
+    let f = fixtures();
+    let h = host(&f, DeviceKind::Mcp, SpaceMode::Edit).await;
+    let hosted = hosted_space(&f, &h, "rs_h", FleetMode::Plan).await;
+    let own = own_space(&f, &h, "Mine", SpaceMode::Edit).await;
+    let sending = tokio::spawn({
+        let (core, hosted, own) = (h.core.clone(), hosted.clone(), own.id.clone());
+        async move {
+            core.sub_space_send(&hosted, SpaceMode::Edit, &own, "Build it", None)
+                .await
+        }
+    });
+    let p = the_prompt(&h.core).await;
+    assert_eq!(p.action, FleetConfirmAction::Send);
+    assert_eq!(p.mode, SpaceMode::Edit);
+    assert_eq!(p.space_name.as_deref(), Some("Mine"));
+    answer(&h.core, &p.id, false).await;
+    assert_eq!(tool_code(sending.await.unwrap()), "sub_spaces.denied");
+    assert_eq!(space(&f, &own.id).turns, own.turns, "nothing ran");
+
+    // A daemon has nobody to ask.
+    h.core.set_fleet_daemon(true);
+    let r = h
+        .core
+        .sub_space_send(&hosted, SpaceMode::Edit, &own.id, "Build it", None)
+        .await;
+    assert_eq!(tool_code(r), "sub_spaces.denied");
+    h.core.set_fleet_daemon(false);
+
+    // Allowed: it runs, with the hosted limits.
+    let sending = tokio::spawn({
+        let (core, hosted, own) = (h.core.clone(), hosted.clone(), own.id.clone());
+        async move {
+            core.sub_space_send(&hosted, SpaceMode::Edit, &own, "Build it", None)
+                .await
+        }
+    });
+    f.agents.push_script(done("built"));
+    answer(&h.core, &the_prompt(&h.core).await.id, true).await;
+    sending.await.unwrap().unwrap();
+    turns(&f, &own.id, own.turns + 1).await;
+    assert!(!request_with(&f, "Build it").await.user_mcp);
+}
+
+#[tokio::test]
+async fn a_device_no_longer_trusted_or_remote_requests_off_keeps_them_apart() {
+    let f = fixtures();
+    let h = host(&f, DeviceKind::Desktop, SpaceMode::Run).await;
+    let hosted = hosted_space(&f, &h, "rs_h", FleetMode::Edit).await;
+    let own = own_space(&f, &h, "Mine", SpaceMode::Edit).await;
+    let turn = SpaceMode::Edit;
+    let both = |h: &Host| {
+        let (core, hosted, own) = (h.core.clone(), hosted.clone(), own.id.clone());
+        async move {
+            let to_local = core.sub_space_send(&hosted, turn, &own, "x", None).await;
+            let to_hosted = core.sub_space_send(&own, turn, &hosted, "x", None).await;
+            let answer = core
+                .sub_space_answer(&hosted, turn, &own, "q", vec![])
+                .await;
+            let ask = core.sub_space_ask(&own, &hosted, "?").await;
+            [
+                tool_code(to_local),
+                tool_code(to_hosted),
+                tool_code(answer),
+                tool_code(ask),
+            ]
+        }
+    };
+    remote_requests(&h, false).await;
+    assert_eq!(both(&h).await, ["sub_spaces.hosted"; 4]);
+    remote_requests(&h, true).await;
+    untrust(&h).await;
+    assert_eq!(both(&h).await, ["sub_spaces.hosted"; 4]);
+    assert_eq!(space(&f, &own.id).turns, own.turns);
+    assert_eq!(space(&f, &hosted).turns, 1);
+}
+
+#[tokio::test]
+async fn a_queued_message_from_a_hosted_space_keeps_its_limits_when_it_runs() {
+    let f = fixtures();
+    let h = host(&f, DeviceKind::Desktop, SpaceMode::Run).await;
+    let hosted = hosted_space(&f, &h, "rs_h", FleetMode::Edit).await;
+    let own = own_space(&f, &h, "Mine", SpaceMode::Run).await;
+    let go = f.agents.pause_next_run();
+    h.core
+        .space_send(crate::space_children_tests::send(&own.id, "Mine first"))
+        .await
+        .unwrap();
+    wait_until("running", || {
+        space(&f, &own.id).status == SpaceStatus::Running
+    })
+    .await;
+    h.core
+        .sub_space_send(&hosted, SpaceMode::Edit, &own.id, "Then this", None)
+        .await
+        .unwrap();
+    let queued = h.core.queued_messages(&own.id).await.unwrap();
+    assert_eq!(queued.len(), 1, "waits for the running turn");
+    let message = queued[0].id.clone();
+    assert!(h.core.hosted_turn_of(&message).await.unwrap().is_some());
+
+    f.agents.push_script(done("then done"));
+    go.send(()).unwrap();
+    let row = turns(&f, &own.id, 3).await;
+    let req = request_with(&f, "Then this").await;
+    assert!(!req.user_mcp);
+    assert_eq!(req.mode, theodore_ports::AgentMode::Edit);
+    assert_eq!(
+        last_tools(&f, &own.id).fleet,
+        Some(crate::deps::FleetTools::Hosted)
+    );
+    assert_eq!(row.mode, SpaceMode::Run);
+    assert!(
+        h.core.hosted_turn_of(&message).await.unwrap().is_none(),
+        "the message's own record went with its turn"
+    );
+
+    // One that waits while the device stops being trusted is dropped.
+    let go = f.agents.pause_next_run();
+    h.core
+        .space_send(crate::space_children_tests::send(&own.id, "Again mine"))
+        .await
+        .unwrap();
+    wait_until("running", || {
+        space(&f, &own.id).status == SpaceStatus::Running
+    })
+    .await;
+    h.core
+        .sub_space_send(&hosted, SpaceMode::Edit, &own.id, "And this", None)
+        .await
+        .unwrap();
+    untrust(&h).await;
+    go.send(()).unwrap();
+    let row = turns(&f, &own.id, 4).await;
+    let dropped = |f: &Fixtures| -> Vec<(String, String)> {
+        f.store
+            .query(models::CHAT_MESSAGE, "pr", &format!("space:{}", own.id))
+            .unwrap()
+            .into_iter()
+            .filter_map(|r| serde_json::from_value::<theodore_contract::ChatMessage>(r.data).ok())
+            .filter_map(|m| match m.notice {
+                Some(theodore_contract::ChatNotice::RemoteDropped { from, reason }) => {
+                    Some((from, reason))
+                }
+                _ => None,
+            })
+            .collect()
+    };
+    wait_until("dropped, a notice saying why", || !dropped(&f).is_empty()).await;
+    let (from, reason) = dropped(&f).remove(0);
+    assert_eq!(from, "space \"Fix it\"");
+    assert!(reason.contains("isn't trusted here any more"), "{reason}");
+    assert!(
+        f.agents
+            .requests()
+            .iter()
+            .all(|r| !r.prompt.contains("And this"))
+    );
+    assert!(h.core.queued_messages(&own.id).await.unwrap().is_empty());
+    assert_eq!(row.turns, 4, "it never ran");
+}
+
+#[tokio::test]
+async fn a_hosted_turn_cut_off_by_a_usage_limit_continues_with_its_limits() {
+    use theodore_domain::{AgentId, AgentLimit, LimitStatus};
+    use theodore_ports::Clock;
+    let f = fixtures();
+    let h = host(&f, DeviceKind::Desktop, SpaceMode::Run).await;
+    let hosted = hosted_space(&f, &h, "rs_h", FleetMode::Edit).await;
+    let own = own_space(&f, &h, "Mine", SpaceMode::Run).await;
+    // Another account to go on on.
+    let work = h
+        .core
+        .add_agent_account(theodore_contract::AddAgentAccountRequest {
+            agent: AgentId::Claude,
+            label: "work".into(),
+        })
+        .await
+        .unwrap()
+        .account
+        .id;
+    f.agents
+        .set_account_signed_in(AgentId::Claude, &work, Some(true));
+    let resets = f.clock.now() + 3_600_000;
+    f.agents.push_script(vec![
+        AgentEvent::Limit {
+            limit: AgentLimit {
+                status: LimitStatus::Limited,
+                resets_at: Some(resets),
+                window: Some("five_hour".into()),
+                used_pct: Some(100.0),
+            },
+        },
+        AgentEvent::Error {
+            message: "You've hit your session limit".into(),
+            stderr_tail: String::new(),
+        },
+    ]);
+    f.agents.push_script(done("finished"));
+    h.core
+        .sub_space_send(&hosted, SpaceMode::Edit, &own.id, "Build it", None)
+        .await
+        .unwrap();
+    let continued = crate::usecases::space_limits::CONTINUE_TEXT;
+    let cont = request_with(&f, continued).await;
+    assert_eq!(cont.account.unwrap().id, work, "on the other account");
+    assert!(!cont.user_mcp, "still without the user's own MCP servers");
+    assert_eq!(cont.mode, theodore_ports::AgentMode::Edit);
+    assert!(cont.prompt.contains("This turn runs for a space hosted"));
+    let row = turns(&f, &own.id, own.turns + 2).await;
+    assert_eq!(
+        last_tools(&f, &own.id).fleet,
+        Some(crate::deps::FleetTools::Hosted)
+    );
+    assert_eq!(row.mode, SpaceMode::Run);
+}
+
+#[tokio::test]
+async fn a_kept_process_of_the_spaces_own_never_serves_a_hosted_turn() {
+    let f = fixtures();
+    let h = host(&f, DeviceKind::Desktop, SpaceMode::Run).await;
+    let hosted = hosted_space(&f, &h, "rs_h", FleetMode::Edit).await;
+    // Its own turn left its CLI kept (a background task).
+    let live = f.agents.push_live_run(vec![
+        AgentEvent::Lingering,
+        AgentEvent::Done {
+            final_text: "STARTED".into(),
+            usage: Default::default(),
+        },
+    ]);
+    let own = h
+        .core
+        .create_space(CreateSpaceRequest {
+            project: h.project.id.clone(),
+            goal: "Mine".into(),
+            name: None,
+            branch: None,
+            base: None,
+            agent: None,
+            model: None,
+            start_from: None,
+            effort: None,
+            mode: Some(SpaceMode::Edit),
+        })
+        .await
+        .unwrap();
+    wait_until("kept", || h.core.has_parked(&own.id)).await;
+    let before = f.agents.requests().len();
+
+    f.agents.push_script(done("built"));
+    h.core
+        .sub_space_send(&hosted, SpaceMode::Edit, &own.id, "Build it", None)
+        .await
+        .unwrap();
+    turns(&f, &own.id, 2).await;
+    assert!(live.was_killed(), "the process of its own ended first");
+    assert!(live.steered().is_empty(), "nothing went down its stdin");
+    assert_eq!(f.agents.requests().len(), before + 1, "a new process");
+    assert!(!f.agents.last_request().unwrap().user_mcp);
 }

@@ -237,7 +237,7 @@ here that trust this one, within their `max_mode` and its own turn's mode.
 | Tool | Does | Who gets it |
 | --- | --- | --- |
 | `fleet_devices` | other computers online, trusted here, that take remote spaces (never a phone or the web app): id, the name pinned here, project ids, `max_mode` | every space turn |
-| `fleet_start_space` | a space on `device` (id, or a pinned name only one trusted device has) in `project` (an id) with a `goal` and `mode` ≤ the turn's; returns its `rs_` id | a turn in Edit or Run, of a space not hosted for another device |
+| `fleet_start_space` | a space on `device` (id, or a pinned name only one trusted device has) in `project` (an id) with a `goal` and `mode` ≤ the turn's; returns its `rs_` id | a turn in Edit or Run, of a space not hosted for another device, nor run for one ("A turn for another device") |
 | `fleet_send` / `fleet_stop` | a message as its next turn, once the space settled (at most in the turn's mode, never above the space's own) / stop its turn | same as `fleet_start_space` |
 | `fleet_wait` | until each space is idle, waiting, stopped or failed (≤ 10 min) | every space turn |
 | `fleet_read` | status, last reply, question, history after `since` | every space turn |
@@ -274,7 +274,9 @@ Nothing an agent reads from these tools is unsigned free text:
 A space hosted here for another device runs on this machine with the
 origin's goal. Its own space tools are limited by the space's mode, in the
 core (`Core::fleet_hosted_may`, `space_tool_check` / `space_tool_start` /
-`space_tool_ship`), and by the MCP listing (`RunContext::hosted_allows`):
+`space_tool_ship`), and by the MCP listing (`RunContext::hosted_allows`).
+The same limits hold for a turn it starts in a space of this computer's
+own (below): there in that turn's mode.
 
 | Tool | Ask · Plan | Edit | Run |
 | --- | --- | --- | --- |
@@ -291,9 +293,14 @@ It has the sub-space tools too (docs/spaces.md "Sub-spaces"), within the
 origin's rights here (`Core::fleet_hosted_gate`):
 
 ```
-hosted space (origin D) ─▶ spaces_list / space_read / space_ask ─▶ any space here
-  ─▶ space_send / space_answer ─▶ only D's spaces here (its sub-spaces, other
-     spaces hosted for D), never this computer's own
+hosted space (origin D) ─▶ spaces_list / space_read ─▶ any space here
+  ─▶ space_ask / space_send / space_answer ─▶ D's spaces here (its sub-spaces,
+     other spaces hosted for D) and this computer's own; never a space hosted
+     for another device E ≠ D
+  ─▶ space_send to a space of this computer's own ─▶ that turn runs for D,
+     with D's limits ("A turn for another device" below)
+  ─▶ space_answer into a space of this computer's own ─▶ the gate below, in
+     that space's mode (an answer steers its turn)
   ─▶ space_start / space_send / space_merge in mode m
        accept_remote on, D still pinned, m ≤ max_mode   (else sub_spaces.hosted / .mode)
        start: a project offered to remote spaces, fleet depth + local depth ≤ 2
@@ -306,6 +313,58 @@ hosted space (origin D) ─▶ spaces_list / space_read / space_ask ─▶ any s
      limits above apply to it and its own children)
   ─▶ the origin sees it: mirror{sub_space, <child id>} on the hosted space
 ```
+
+#### A turn for another device
+
+A space hosted for D and this computer's own spaces message each other
+(`space_send`, `space_answer`, `space_ask`). Into a space of this
+computer's own, the turn the message starts runs with D's limits, for that
+turn only (`crates/app/src/usecases/space_hosted_turn.rs`):
+
+```
+hosted space H (origin D), or a turn already running for D
+  ─▶ space_send {L, a space of this computer's own}
+  ─▶ the gate above (accept_remote, D pinned, m ≤ max_mode; mcp + Edit/Run:
+     auto or a person's yes, a daemon refuses) ─▶ sub_spaces.hosted / .mode / .denied
+  ─▶ HostedTurn {D, D's pinned key, m = min(H's turn, L's own), person}
+     stored in the local kv (`space.hosted_turn:<message>`) before the message
+  ─▶ now, or queued behind L's running turn (a restart keeps it)
+L's turn starts (start_turn)
+  ─▶ the gate again, as it stands then (the same key; a person's yes stands,
+     auto must still cover it) ─▶ refused: not started; queued: dropped, a
+     notice in L's chat
+  ─▶ runs in min(m, L's own) ─▶ L's stored mode untouched
+  ─▶ kv `space.acting:<L>`: L's tool checks act for D (`Core::acting_for`)
+  ─▶ a kept CLI of L's own ends first (CliKey.on_behalf ≠); a new one
+     without user MCP servers, FleetTools::Hosted
+  ─▶ its prompt says so
+L's turn continues (usage limit on another account, a restart) ─▶ the same limits
+L's next own turn (yours, Fix CI, a plan you approve…) ─▶ on a process of its
+  own ─▶ `space.acting:<L>` cleared ─▶ L's own limits again
+```
+
+| In that turn | Limited to |
+| --- | --- |
+| mode | min(the sending turn's, L's own); L's mode never changes |
+| user MCP servers, `approve_tool` | off |
+| `run_check`, `start_app` | Run only |
+| `ship` | Edit or Run; never `merge_locally` |
+| `space_start` | refused (`sub_spaces.hosted`): a child would be this computer's own, without D's limits |
+| `space_send` / `space_answer` / `space_ask` | as H's: this computer's own and D's spaces; a send into this computer's own carries D's limits on |
+| `fleet_start_space` / `fleet_send` / `fleet_stop` | none (unlisted, and refused in the core) |
+| `theodore_update` | only when D is the user's own trusted phone, web app or computer |
+
+Why that is safe: same user, same machine, and the limits travel with the
+turn. Whatever H gets through L is what H has itself — D's mode cap and
+trust, no user connectors, no merge into the local folder — so a space of
+this computer's own is never a way around them. The other way, a space of
+this computer's own messaging H starts a turn in H with H's own limits,
+as any turn of H.
+
+| Sender ╲ target | this computer's own | hosted for D | hosted for E ≠ D |
+| --- | --- | --- | --- |
+| this computer's own | yes | while accept_remote is on and D is still pinned | the same, for E |
+| hosted for D (or a turn for D) | yes, with D's limits on its turn | yes | no: E's trust isn't D's, even when both are the user's devices |
 
 A child isn't a fleet space of its own: no `rs_` id, no journal. Its row is
 sent as a `sub_space` mirror of the hosted space at the top of its tree

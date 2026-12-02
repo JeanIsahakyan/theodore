@@ -223,6 +223,8 @@ async fn ask_refuses_itself_mirrors_hosted_and_archived_spaces() {
         .fleet()
         .hosting
         .insert(hosted.id.clone(), "dev_x".into());
+    // Out of reach while this computer takes no remote requests (it takes
+    // none here; reaching one otherwise: fleet_spaces_tests).
     let r = e.core.sub_space_ask(&a.id, &hosted.id, "?").await;
     assert_eq!(code(r), "sub_spaces.hosted");
     // A hosted space reads and asks this computer's own spaces, but not
@@ -575,6 +577,9 @@ async fn send_and_answer_refuse_itself_mirrors_and_hosted_spaces() {
         .fleet()
         .hosting
         .insert(hosted.id.clone(), "dev_x".into());
+    // A space hosted for another device, while this computer takes no
+    // remote requests (none here): out of reach both ways. (Reached while
+    // it does: fleet_spaces_tests "hosted ⇄ local".)
     let r = e
         .core
         .sub_space_send(&a.id, turn, &hosted.id, "x", None)
@@ -585,7 +590,6 @@ async fn send_and_answer_refuse_itself_mirrors_and_hosted_spaces() {
         .sub_space_answer(&a.id, turn, &hosted.id, "q", vec![])
         .await;
     assert_eq!(code(r), "sub_spaces.hosted");
-    // Nor does a hosted space steer this computer's own spaces.
     let r = e
         .core
         .sub_space_send(&hosted.id, turn, &a.id, "x", None)
