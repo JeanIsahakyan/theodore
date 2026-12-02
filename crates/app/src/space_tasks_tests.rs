@@ -352,6 +352,48 @@ async fn send_now_during_a_follow_up_steers_into_it() {
     assert_eq!(space(&f, &s.id).turn_log[1].steered.len(), 1);
 }
 
+/// The hang that kept two spaces running through every Stop: a background
+/// subagent streamed more than the event channel holds while the next turn
+/// waited for its message to be taken, and the runner, blocked sending into
+/// the full channel, never took it.
+#[tokio::test]
+async fn a_turn_on_a_kept_process_reads_its_events_while_handing_over() {
+    let f = fixtures();
+    let (core, _recv, project) = started(&f).await;
+    let (s, live) = parked(&f, &core, &project).await;
+    live.backlog_before_next_message(vec![AgentEvent::Stalled; 600]);
+
+    core.space_send(send(&s.id, "and another")).await.unwrap();
+    wait_until(|| !live.steered().is_empty()).await;
+    live.emit(AgentEvent::Lingering).await;
+    live.emit(done_event("second answer")).await;
+    wait_until(|| space(&f, &s.id).turns == 2).await;
+    assert_eq!(space(&f, &s.id).status, SpaceStatus::Idle);
+    assert_eq!(reply(&f, &s.id, 1).text, "second answer");
+}
+
+/// Stop while the kept process hasn't taken the turn's message yet: the
+/// turn ends as stopped instead of waiting for the write forever.
+#[tokio::test]
+async fn stop_while_a_kept_process_hasnt_taken_the_message_ends_the_turn() {
+    let f = fixtures();
+    let (core, _recv, project) = started(&f).await;
+    let (s, live) = parked(&f, &core, &project).await;
+    live.hold_next_message();
+    live.on_interrupt(vec![AgentEvent::Lingering, done_event("partial")]);
+
+    core.space_send(send(&s.id, "go on")).await.unwrap();
+    wait_until(|| space(&f, &s.id).status == SpaceStatus::Running).await;
+    // It is waiting on the write now.
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    core.space_stop(&s.id).await.unwrap();
+    wait_until(|| space(&f, &s.id).turns == 2).await;
+    let row = space(&f, &s.id);
+    assert_ne!(row.status, SpaceStatus::Running);
+    assert_eq!(row.run, None);
+    assert_eq!(reply(&f, &s.id, 1).failed.as_deref(), Some("stopped"));
+}
+
 #[tokio::test]
 async fn stop_during_a_follow_up_interrupts_it_and_leaves_the_tasks() {
     let f = fixtures();

@@ -3,7 +3,8 @@
 //! ```text
 //! spawn (cwd = worktree) ─▶ stream ─▶ Done
 //!    │                                      │
-//!    ├─ cancel ─▶ SIGTERM ─▶ 5 s ─▶ SIGKILL │
+//!    ├─ cancel ─▶ SIGTERM ─▶ 5 s ─▶ SIGKILL │  (its group and every group under it)
+//!    ├─ exits on its own (or killed from outside) ─▶ reaped, stdout drained ≤ 2 s
 //!    ├─ silent `stall_after_ms` ─▶ Stalled (keeps running)
 //!    │     └─ last word was "can't connect" ─▶ stop ─▶ Error agent.offline
 //!    └─ exit ≠ 0 ─▶ Error with stderr tail
@@ -344,6 +345,7 @@ fn spawn(
 
     let (tx, rx) = mpsc::channel(CHANNEL_CAPACITY);
     let cancel = CancellationToken::new();
+    let pgid = child.id();
 
     let run_deadline = (spec.max_runtime_ms > 0)
         .then(|| tokio::time::Instant::now() + Duration::from_millis(spec.max_runtime_ms));
@@ -353,6 +355,7 @@ fn spawn(
     tokio::spawn(tracing::Instrument::instrument(
         run_loop(
             child,
+            pgid,
             stdout,
             stderr,
             tx,
@@ -412,6 +415,7 @@ async fn sleep_until_or_pending(deadline: Option<tokio::time::Instant>) {
 #[allow(clippy::too_many_arguments)]
 async fn run_loop(
     mut child: Child,
+    pgid: Option<u32>,
     stdout: tokio::process::ChildStdout,
     mut stderr: tokio::process::ChildStderr,
     tx: mpsc::Sender<AgentEvent>,
@@ -425,7 +429,30 @@ async fn run_loop(
     log: RunLog,
     input: Option<(Feed, String)>,
 ) {
-    let mut reader = BufReader::new(stdout);
+    // Read on a task of its own: a line half read when another branch of
+    // the loop fires (the process exiting, a steered message, a timer) would
+    // be lost with the dropped read; a channel's `recv` loses nothing.
+    let (lines_tx, mut lines) = mpsc::channel::<std::io::Result<(String, bool)>>(64);
+    let reader_task = tokio::spawn(async move {
+        let mut reader = BufReader::new(stdout);
+        loop {
+            match read_line_capped(&mut reader, MAX_STDOUT_LINE_BYTES).await {
+                Ok(Some(line)) => {
+                    if lines_tx.send(Ok(line)).await.is_err() {
+                        return;
+                    }
+                }
+                Ok(None) => return,
+                Err(e) => {
+                    let _ = lines_tx.send(Err(e)).await;
+                    return;
+                }
+            }
+        }
+    });
+    // Ends the read once the loop is done, even on a stdout something the
+    // agent started still holds open.
+    let _reader_task = AbortOnDrop(reader_task);
     let fed = input.is_some();
     let mut timers = SessionTimers {
         session: Session::Turn,
@@ -437,10 +464,15 @@ async fn run_loop(
     // Written and not answered yet, by request id.
     let mut controls: HashMap<String, oneshot::Sender<Result<(), String>>> = HashMap::new();
     let mut next_control = 0u64;
+    // Stopped while a send or a write waited: the process is ended after
+    // the loop.
+    let mut cut = false;
     let mut feed = match input {
         Some((mut feed, first)) => {
-            if feed.write(&first).await {
-                parser.on_input();
+            match until_cancel(&cancel, feed.write(&first)).await {
+                Some(true) => parser.on_input(),
+                Some(false) => {}
+                None => cut = true,
             }
             feed
         }
@@ -460,6 +492,10 @@ async fn run_loop(
     let mut drained = false;
     let mut stalled_notified = false;
     let mut exit_success: Option<bool> = None;
+    // The process exited by itself (or was killed from outside) while
+    // something still holds its stdout: reaped, then stdout gets a moment.
+    let mut exited = false;
+    let mut exit_drain: Option<tokio::time::Instant> = None;
     // "It can't connect" signals, in ms since the run started (0 = never):
     // the last connection failure stderr showed, the last stdout transport
     // notice saying so, and the last real output. One newer than the last
@@ -491,7 +527,7 @@ async fn run_loop(
         })
     };
 
-    while !terminal_sent && !drained {
+    'run: while !terminal_sent && !drained && !cut {
         tokio::select! {
             _ = cancel.cancelled() => {
                 exit_success = Some(terminate(&mut child).await);
@@ -506,7 +542,7 @@ async fn run_loop(
                     max_linger_ms,
                     "a process kept for background tasks hit its cap and was stopped"
                 );
-                let _ = tx.send(AgentEvent::TasksCapped).await;
+                let _ = emit(&tx, AgentEvent::TasksCapped, &cancel).await;
                 exit_success = Some(terminate(&mut child).await);
                 break;
             }
@@ -531,11 +567,36 @@ async fn run_loop(
                     ),
                     stderr_tail: String::new(),
                 };
-                let _ = tx.send(ev).await;
+                let _ = emit(&tx, ev, &cancel).await;
                 break;
             }
-            line = read_line_capped(&mut reader, MAX_STDOUT_LINE_BYTES) => {
-                match line {
+            // Ended under us (killed from outside, crashed) while something
+            // it started still holds stdout open: reaped now, not a zombie.
+            status = child.wait(), if !exited => {
+                exited = true;
+                tracing::info!(
+                    agent = %log.agent,
+                    duration_ms = log.ms(),
+                    exit_code = status.as_ref().ok().and_then(|s| s.code()),
+                    "agent process exited"
+                );
+                exit_drain = Some(tokio::time::Instant::now() + STDERR_DRAIN_TIMEOUT);
+            }
+            _ = sleep_until_or_pending(exit_drain) => {
+                // What still holds stdout is what it left behind: gone too.
+                if let Some(pgid) = pgid {
+                    let _ = crate::signals::signal_group(pgid, crate::signals::Signal::Kill);
+                }
+                tracing::warn!(
+                    error.code = "agent.stdout_held",
+                    agent = %log.agent,
+                    duration_ms = log.ms(),
+                    "agent exited and its stdout stayed open; leftovers killed"
+                );
+                break;
+            }
+            line = lines.recv() => {
+                match line.transpose() {
                     Ok(Some((l, truncated))) => {
                         if truncated {
                             tracing::warn!(
@@ -576,15 +637,25 @@ async fn run_loop(
                             }
                             terminal_sent |= terminal && !keep;
                             let limit = limit_before(&ev, &log.agent, "", &mut limited_sent);
-                            if let Some(limit) = limit
-                                && tx.send(limit).await.is_err()
-                            {
-                                return;
+                            if let Some(limit) = limit {
+                                match emit(&tx, limit, &cancel).await {
+                                    Emit::Sent => {}
+                                    Emit::Gone => return,
+                                    Emit::Cut => {
+                                        cut = true;
+                                        break 'run;
+                                    }
+                                }
                             }
                             let (ev, failure) = classify_failure(ev, &log.agent, "");
                             log_terminal(&log, &ev, None, failure);
-                            if tx.send(ev).await.is_err() {
-                                return;
+                            match emit(&tx, ev, &cancel).await {
+                                Emit::Sent => {}
+                                Emit::Gone => return,
+                                Emit::Cut => {
+                                    cut = true;
+                                    break 'run;
+                                }
                             }
                         }
                         // Every task gone and none of our requests unanswered.
@@ -598,10 +669,17 @@ async fn run_loop(
                 match msg {
                     Some(SteerMessage::Text { text, delivered }) => {
                         let line = (feed.encode)(&text);
-                        if feed.write(&line).await {
-                            parser.on_input();
-                            timers.update(parser.session(), &mut run_deadline);
-                            let _ = delivered.send(());
+                        match until_cancel(&cancel, feed.write(&line)).await {
+                            Some(true) => {
+                                parser.on_input();
+                                timers.update(parser.session(), &mut run_deadline);
+                                let _ = delivered.send(());
+                            }
+                            Some(false) => {}
+                            None => {
+                                cut = true;
+                                break 'run;
+                            }
                         }
                         // Not written: dropping `delivered` tells the sender.
                     }
@@ -609,10 +687,18 @@ async fn run_loop(
                         next_control += 1;
                         let id = format!("theodore-{next_control}");
                         let line = (feed.encode_control)(&request, &id);
-                        if feed.write(&line).await {
-                            controls.insert(id, reply);
-                        } else {
-                            let _ = reply.send(Err(theodore_ports::agent::RUN_GONE.to_string()));
+                        match until_cancel(&cancel, feed.write(&line)).await {
+                            Some(true) => {
+                                controls.insert(id, reply);
+                            }
+                            Some(false) => {
+                                let _ = reply.send(Err(theodore_ports::agent::RUN_GONE.to_string()));
+                            }
+                            None => {
+                                let _ = reply.send(Err(theodore_ports::agent::RUN_GONE.to_string()));
+                                cut = true;
+                                break 'run;
+                            }
                         }
                     }
                     None => {
@@ -645,7 +731,7 @@ async fn run_loop(
                         stderr_tail: String::new(),
                     };
                     log_terminal(&log, &ev, None, Failure::Offline);
-                    let _ = tx.send(ev).await;
+                    let _ = emit(&tx, ev, &cancel).await;
                     break;
                 }
                 if stalled_notified {
@@ -660,11 +746,23 @@ async fn run_loop(
                     silent_ms = stall_after.as_millis() as u64,
                     "agent went quiet"
                 );
-                if tx.send(AgentEvent::Stalled).await.is_err() {
-                    return;
+                match emit(&tx, AgentEvent::Stalled, &cancel).await {
+                    Emit::Sent => {}
+                    Emit::Gone => return,
+                    Emit::Cut => {
+                        cut = true;
+                        break 'run;
+                    }
                 }
             }
         }
+    }
+
+    if cut {
+        // Stopped while a send to a full channel or a write to a stdin
+        // nobody reads waited: what the cancel branch does.
+        exit_success = Some(terminate(&mut child).await);
+        tracing::info!(agent = %log.agent, duration_ms = log.ms(), "agent run cancelled");
     }
 
     if fed {
@@ -699,14 +797,56 @@ async fn run_loop(
             (ev, Failure::Crash)
         } else {
             if let Some(limit) = limit_before(&ev, &log.agent, &tail_str, &mut limited_sent) {
-                let _ = tx.send(limit).await;
+                let _ = emit(&tx, limit, &cancel).await;
             }
             classify_failure(ev, &log.agent, &tail_str)
         };
         if !cancelled {
             log_terminal(&log, &ev, Some((code, &tail_str)), failure);
         }
-        let _ = tx.send(ev).await;
+        let _ = emit(&tx, ev, &cancel).await;
+    }
+}
+
+/// Aborts a task when dropped.
+struct AbortOnDrop(tokio::task::JoinHandle<()>);
+
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+/// How a send to the run's watcher went.
+#[derive(Debug, PartialEq, Eq)]
+enum Emit {
+    Sent,
+    /// Nobody listens any more.
+    Gone,
+    /// Cancelled while the channel was full: a watcher that stopped reading
+    /// must not keep a stopped run (and its process) alive.
+    Cut,
+}
+
+/// Sends `ev`, unless the run is cancelled while the channel is full.
+async fn emit(tx: &mpsc::Sender<AgentEvent>, ev: AgentEvent, cancel: &CancellationToken) -> Emit {
+    tokio::select! {
+        biased;
+        sent = tx.send(ev) => if sent.is_ok() { Emit::Sent } else { Emit::Gone },
+        _ = cancel.cancelled() => Emit::Cut,
+    }
+}
+
+/// `fut`, or `None` once the run is cancelled: a write into a stdin the CLI
+/// stopped reading never holds up a stop.
+async fn until_cancel<T>(
+    cancel: &CancellationToken,
+    fut: impl std::future::Future<Output = T>,
+) -> Option<T> {
+    tokio::select! {
+        biased;
+        out = fut => Some(out),
+        _ = cancel.cancelled() => None,
     }
 }
 
@@ -949,21 +1089,36 @@ fn tail_of(s: &str, max: usize) -> &str {
 /// SIGTERM, then up to `GRACE_PERIOD` for a clean exit, else SIGKILL. Signals
 /// the whole process group (`process_group(0)` at spawn made the child its
 /// own group leader), so a shell command the agent spawned and didn't wait on
-/// dies with it instead of lingering as an orphan.
+/// dies with it instead of lingering as an orphan — and every group under
+/// it: Claude Code runs each shell tool call in a session of its own, which
+/// the agent's group signal misses (a `while true; do …; sleep …; done` held
+/// a stopped turn forever). The tree is read before anything dies: an
+/// orphan no longer says whose it was.
 async fn terminate(child: &mut Child) -> bool {
-    if let Some(pid) = child.id() {
-        let _ = crate::signals::signal_group(pid, crate::signals::Signal::Term);
+    use crate::signals::{Signal, descendant_groups, signal_group};
+    let Some(pid) = child.id() else {
+        // Already reaped.
+        return child.wait().await.map(|s| s.success()).unwrap_or(false);
+    };
+    let groups = descendant_groups(pid).await;
+    let _ = signal_group(pid, Signal::Term);
+    for g in &groups {
+        let _ = signal_group(*g, Signal::Term);
     }
-    match tokio::time::timeout(GRACE_PERIOD, child.wait()).await {
+    let ok = match tokio::time::timeout(GRACE_PERIOD, child.wait()).await {
         Ok(status) => status.map(|s| s.success()).unwrap_or(false),
         Err(_) => {
-            if let Some(pid) = child.id() {
-                let _ = crate::signals::signal_group(pid, crate::signals::Signal::Kill);
-            }
+            let _ = signal_group(pid, Signal::Kill);
             let _ = child.start_kill();
             child.wait().await.map(|s| s.success()).unwrap_or(false)
         }
+    };
+    // Whatever ignored SIGTERM, in its own group or the agent's.
+    let _ = signal_group(pid, Signal::Kill);
+    for g in &groups {
+        let _ = signal_group(*g, Signal::Kill);
     }
+    ok
 }
 
 /// Appends `chunk` to `tail`, keeping at most `max` trailing bytes —

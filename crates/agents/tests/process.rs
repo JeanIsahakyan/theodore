@@ -215,6 +215,150 @@ async fn cancel_kills_a_hanging_process_well_before_its_own_sleep() {
     );
 }
 
+/// A fresh directory for a fake agent's pid files.
+fn pid_dir(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("theodore-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn spec_in(mode: &str, dir: &std::path::Path) -> SpawnSpec {
+    let mut s = spec(mode, 60_000);
+    s.args.push(dir.display().to_string());
+    s
+}
+
+/// The pid the fake wrote to `dir/name`, once it has.
+async fn pid_in(dir: &std::path::Path, name: &str) -> u32 {
+    for _ in 0..200 {
+        if let Some(pid) = std::fs::read_to_string(dir.join(name))
+            .ok()
+            .and_then(|s| s.trim().parse().ok())
+        {
+            return pid;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    panic!("no pid in {}", dir.join(name).display());
+}
+
+/// `ps`'s state of `pid`: `None` once it is gone (reaped), `Some("Z…")` for
+/// a zombie.
+fn state(pid: u32) -> Option<String> {
+    let out = std::process::Command::new("ps")
+        .args(["-o", "stat=", "-p", &pid.to_string()])
+        .output()
+        .unwrap();
+    let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    (!s.is_empty()).then_some(s)
+}
+
+/// Waits up to `secs` for `pid` to be gone: reaped, not a zombie.
+async fn gone_within(pid: u32, secs: u64) -> bool {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(secs);
+    while tokio::time::Instant::now() < deadline {
+        if state(pid).is_none() {
+            return true;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    false
+}
+
+fn kill(pid: u32) {
+    let _ = std::process::Command::new("kill")
+        .args(["-KILL", &pid.to_string()])
+        .stderr(std::process::Stdio::null())
+        .status();
+}
+
+/// The hang a stopped space kept: the watcher stopped reading, the runner
+/// waited to send into the full channel and never saw the cancel.
+#[tokio::test]
+async fn cancel_ends_a_run_whose_events_nobody_reads() {
+    let dir = pid_dir("flood");
+    let run = spawn_and_stream(spec_in("flood", &dir), Box::new(EchoParser)).unwrap();
+    let agent = pid_in(&dir, "agent").await;
+    // Far more than the channel holds, none of it read.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    run.cancel.cancel();
+    let ended = gone_within(agent, 10).await;
+    if !ended {
+        kill(agent);
+    }
+    drop(run);
+    assert!(ended, "the process outlived its cancel: {:?}", state(agent));
+}
+
+/// Stop on an agent that ignores the first signal, blocked on a tool shell
+/// that sits in a session of its own and ignores SIGTERM too (a `while true;
+/// do gh run view …; sleep …; done`): both are gone, and the run ends.
+#[tokio::test]
+async fn cancel_kills_the_agent_and_a_tool_shell_in_its_own_group() {
+    let dir = pid_dir("stubborn");
+    let mut run = spawn_and_stream(spec_in("stubborn", &dir), Box::new(EchoParser)).unwrap();
+    let agent = pid_in(&dir, "agent").await;
+    let tool = pid_in(&dir, "tool").await;
+    assert!(matches!(
+        run.events.recv().await,
+        Some(AgentEvent::Text { .. })
+    ));
+    run.cancel.cancel();
+    let ended = tokio::time::timeout(Duration::from_secs(15), async {
+        while run.events.recv().await.is_some() {}
+    })
+    .await
+    .is_ok();
+    let agent_gone = gone_within(agent, 5).await;
+    let tool_gone = gone_within(tool, 5).await;
+    kill(tool);
+    kill(agent);
+    assert!(ended, "the run's events never ended");
+    assert!(
+        agent_gone,
+        "the agent outlived the stop: {:?}",
+        state(agent)
+    );
+    assert!(
+        tool_gone,
+        "the tool shell outlived the stop: {:?}",
+        state(tool)
+    );
+}
+
+/// The agent killed from outside while something it started keeps stdout
+/// open: reaped (no zombie), what it left killed, and the run ends failed.
+#[tokio::test]
+async fn an_agent_killed_from_outside_is_reaped_and_its_run_ends() {
+    let dir = pid_dir("leaky");
+    let mut run = spawn_and_stream(spec_in("leaky", &dir), Box::new(EchoParser)).unwrap();
+    let agent = pid_in(&dir, "agent").await;
+    let tool = pid_in(&dir, "tool").await;
+    assert!(matches!(
+        run.events.recv().await,
+        Some(AgentEvent::Text { .. })
+    ));
+    let _ = std::process::Command::new("kill")
+        .args(["-TERM", &agent.to_string()])
+        .status();
+    let last = tokio::time::timeout(Duration::from_secs(10), async {
+        let mut last = None;
+        while let Some(ev) = run.events.recv().await {
+            last = Some(ev);
+        }
+        last
+    })
+    .await;
+    let agent_gone = gone_within(agent, 5).await;
+    let tool_gone = gone_within(tool, 5).await;
+    kill(tool);
+    let last = last.expect("the run kept going on a dead agent");
+    assert!(matches!(last, Some(AgentEvent::Error { .. })), "{last:?}");
+    assert!(agent_gone, "the agent stayed a zombie: {:?}", state(agent));
+    assert!(tool_gone, "what it left kept running: {:?}", state(tool));
+}
+
 #[tokio::test]
 async fn exactly_one_terminal_event_even_with_extra_output_after() {
     // Regression guard: terminal-event dedup lives in the run loop, not in

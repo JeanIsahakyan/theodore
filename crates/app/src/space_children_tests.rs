@@ -292,7 +292,7 @@ pub(crate) fn send(space: &str, text: &str) -> SpaceSendRequest {
 }
 
 #[tokio::test]
-async fn only_own_children_are_stopped_and_waited_for() {
+async fn only_spaces_under_this_one_are_stopped_and_own_children_waited_for() {
     let e = start_env(true).await;
     let p = parent(&e).await;
     e.f.agents.push_script(done("ok"));
@@ -314,7 +314,8 @@ async fn only_own_children_are_stopped_and_waited_for() {
         ),
         not_child
     );
-    // A grandchild isn't the grandparent's to steer either.
+    // A grandchild is the grandparent's to stop (as to archive), not to
+    // wait for.
     let c = e
         .core
         .sub_space_start(&p.id, turn, goal("child"))
@@ -327,10 +328,45 @@ async fn only_own_children_are_stopped_and_waited_for() {
         .await
         .unwrap();
     settle(&e, &g.space).await;
+    e.core
+        .sub_space_stop(&p.id, turn, &g.space)
+        .await
+        .expect("a grandchild is stopped from its grandparent");
     assert_eq!(
-        code(e.core.sub_space_stop(&p.id, turn, &g.space).await),
+        code(
+            e.core
+                .sub_space_wait(&p.id, std::slice::from_ref(&g.space), 10)
+                .await
+        ),
         not_child
     );
+    assert_eq!(
+        code(e.core.sub_space_stop(&g.space, turn, &p.id).await),
+        not_child,
+        "not upwards"
+    );
+}
+
+/// A grandchild hung in a long tool call: its grandparent stops it.
+#[tokio::test]
+async fn a_hung_grandchild_is_stopped_from_its_grandparent() {
+    let e = start_env(true).await;
+    let p = parent(&e).await;
+    let c = child_at(&e, &p, "child1").await;
+    e.f.agents.hang_next_run();
+    let g = e
+        .core
+        .sub_space_start(&c.id, SpaceMode::Edit, goal("Watch CI"))
+        .await
+        .unwrap();
+    e.until(&g.space, |s| s.status == SpaceStatus::Running)
+        .await;
+    e.core
+        .sub_space_stop(&p.id, SpaceMode::Edit, &g.space)
+        .await
+        .unwrap();
+    e.until(&g.space, |s| s.status != SpaceStatus::Running)
+        .await;
 }
 
 #[tokio::test]
@@ -892,7 +928,7 @@ async fn an_unmerged_child_frees_the_slot_once_archived() {
 }
 
 #[tokio::test]
-async fn a_running_child_is_not_archived() {
+async fn a_running_child_is_stopped_first_then_force_waits_for_it() {
     let e = start_env(true).await;
     let p = parent(&e).await;
     e.f.agents.hang_next_run();
@@ -901,9 +937,11 @@ async fn a_running_child_is_not_archived() {
         .sub_space_start(&p.id, SpaceMode::Edit, goal("Port it"))
         .await
         .unwrap();
+    e.until(&c.space, |s| s.status == SpaceStatus::Running)
+        .await;
     let r = e
         .core
-        .sub_space_archive(&p.id, SpaceMode::Edit, &c.space, true)
+        .sub_space_archive(&p.id, SpaceMode::Edit, &c.space, false)
         .await;
     match r {
         Err(SpaceToolError::Unavailable(m)) => {
@@ -913,12 +951,25 @@ async fn a_running_child_is_not_archived() {
         other => panic!("not refused: {other:?}"),
     }
     assert!(e.f.git.removed_spaces().is_empty());
+    // Forced, with nobody having stopped it: still a stop first.
+    let r = e
+        .core
+        .sub_space_archive(&p.id, SpaceMode::Edit, &c.space, true)
+        .await;
+    assert_eq!(code(r), "sub_spaces.running");
+    // Stopped: forced waits for the turn to end, then archives it — no
+    // deadlock between "stop it first" and a turn still ending.
     e.core
         .sub_space_stop(&p.id, SpaceMode::Edit, &c.space)
         .await
         .unwrap();
-    e.until(&c.space, |s| s.status != SpaceStatus::Running)
-        .await;
+    let archived = e
+        .core
+        .sub_space_archive(&p.id, SpaceMode::Edit, &c.space, true)
+        .await
+        .unwrap();
+    assert_eq!(archived.status, "archived");
+    assert_eq!(e.space(&c.space).status, SpaceStatus::Archived);
 }
 
 #[tokio::test]
