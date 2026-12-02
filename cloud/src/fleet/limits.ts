@@ -4,7 +4,7 @@
  * carries types only); the rest are the cloud's own (docs/cloud.md "Fleet").
  */
 
-export const PROTOCOL_VERSION = 13;
+export const PROTOCOL_VERSION = 14;
 /**
  * The oldest protocol still accepted. Protocol-3 connections never see
  * `mobile` / `web` devices (their `DeviceKind` can't read them) nor
@@ -17,13 +17,33 @@ export const PROTOCOL_VERSION = 13;
  * hears of a device taking over an earlier id of its own); below 12, no
  * `my_spaces` (the cloud lists a device the spaces it may follow) and no
  * `list_my_spaces`; below 13, a hello's cursors make no rows (a host
- * announcing what it hosts after a hub reset) and no `rehome`.
+ * announcing what it hosts after a hub reset) and no `rehome`; below 14,
+ * no `drafts` and no `draft_put` / `drafts_sync` (docs/fleet.md "Drafts").
  */
 export const MIN_PROTOCOL_VERSION = 3;
 /** Earlier device ids one `adopt` may name (`MAX_ADOPT_PREVIOUS`). */
 export const MAX_ADOPT_PREVIOUS = 10;
 /** Spaces one `my_spaces` lists, the most recently active first (`MAX_MY_SPACES`). */
 export const MAX_MY_SPACES = 200;
+/**
+ * Composer drafts (protocol 14, `crates/fleet-protocol/src/draft.rs`): a
+ * signed record's JSON (the envelope), at most; larger is `fleet.too_large`.
+ */
+export const MAX_DRAFT_ENVELOPE_BYTES = 48 * 1024;
+/** A draft key: `[A-Za-z0-9_.:/-]`, 1 to this many. */
+export const MAX_DRAFT_KEY_CHARS = 160;
+/** The JSON of a draft's content, at most (its ciphertext adds a 16-byte tag). */
+export const MAX_DRAFT_CONTENT_BYTES = 24 * 1024;
+/** Devices one draft is sealed for, at most. */
+export const MAX_DRAFT_RECIPIENTS = 20;
+/** A draft (or its clearing) not written for this long is dropped. */
+export const DRAFT_TTL_MS = 30 * 24 * 3_600_000;
+/** Drafts kept per user, at most (the oldest go first). */
+export const MAX_DRAFTS_PER_USER = 500;
+/** How far ahead of the cloud's clock a draft's `updated_ms` may be. */
+export const DRAFT_FUTURE_SKEW_MS = 5 * 60_000;
+/** Records in one `drafts` frame, at most. */
+export const MAX_DRAFTS_PER_FRAME = 4;
 /** A signed request or delegation older or newer than this is stale. */
 export const REQUEST_WINDOW_MS = 5 * 60_000;
 /** The challenge nonce; a hello signs exactly this many bytes. */
@@ -95,6 +115,18 @@ export const GONE_USER_MS = 24 * 3_600_000;
  */
 export const RATE_PER_SECOND = 50;
 export const RATE_BURST = 500;
+/**
+ * Drafts per connection (`draft_put` and `drafts_sync` alike): a burst a
+ * device's unsynced records fit in after a reconnect, then 20 per 10 s (a
+ * device puts at most once a second per space).
+ */
+export const DRAFT_RATE_PER_SECOND = 2;
+export const DRAFT_RATE_BURST = 60;
+/**
+ * The alarm drops old drafts and those past the per-user cap at most this
+ * often (a scan of the table; nothing on the put path).
+ */
+export const DRAFT_SWEEP_MS = 3_600_000;
 /** 20 devices × this stays under one frame for the `devices` list. */
 export const MAX_INFO_BYTES = 8 * 1024;
 /** One stored space event (reply texts are ≤ 8000 chars). */

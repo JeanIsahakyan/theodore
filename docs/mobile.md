@@ -189,7 +189,7 @@ pull-to-refresh ─▶ list_my_spaces + the computers again (`refreshSpaces`)
 | `ServerMessage::Delegations{list}` | the delegations naming this device (as origin or delegate) |
 | `POST /v1/fleet/request` | Bearer JWT + `{device_id, envelope}`: a one-shot signed request (a notification action, no socket). Answers `{accepted}` or `refused{code}`; the reply comes later as push or over the socket |
 
-The app speaks protocol 12. Since v4 it also reads (and sends):
+The app speaks protocol 14. Since v4 it also reads (and sends):
 
 | Addition | What the app does |
 | --- | --- |
@@ -199,6 +199,7 @@ The app speaks protocol 12. Since v4 it also reads (and sends):
 | `RemoteOp::Confirm{confirm_id, allow}` (v6) | the card's or the push's Allow / Deny, to the host; a late one (`fleet.invalid`) just drops the card |
 | `RemoteOp::ArchiveSpace{space}` / `UnarchiveSpace{space}` (v9) | Archive from a drawer row's long-press menu ("Archive" below), routed like a stop; a host below 9 ─▶ `fleet.upgrade_required` from the cloud |
 | `ServerMessage::MySpaces{list}`, `ClientMessage::ListMySpaces` (v12) | after every welcome, and on pull-to-refresh or after an adopt: the spaces the cloud says this device may follow, merged into the list ("The list comes from the cloud" above) |
+| `ClientMessage::DraftPut{envelope}`, `DraftsSync{since_ms}`, `ServerMessage::Drafts{list}` (v14) | the composers' drafts across your devices, end-to-end encrypted ("Drafts" below, docs/fleet.md "Drafts") |
 | `ClientMessage::Adopt{previous}` (v11) | sent right after a welcome that gives this device another id than it had (or than its saved set names): the cloud moves the same user's spaces to the new id ("Kept across restarts" above, docs/fleet.md "A device id changes") |
 
 ## Cloud (cloud/)
@@ -838,6 +839,46 @@ start   ─▶ /space/pending_<n> at once: the goal as your bubble, "Starting on
   never matches, nor a refused bubble; one that timed out still does.
 - Push notification actions answer without a card: nothing optimistic there.
 - Sign-out, an org switch or an account switch clears the store.
+
+### Drafts
+
+What you type in a composer stays per space: switching spaces, leaving
+the app or a restart keeps it, and it shows on your other devices (the
+spec: docs/fleet.md "Drafts").
+
+```text
+type ─▶ src/state/drafts.ts records[key] {text, updatedMs, deviceId, synced: false}
+          saved 300 ms later (and when the app goes to the background), per <user>.<org>
+     ─▶ the fleet client: draft_put 1 s after the last keystroke, sealed for this
+        device + every pinned one (src/fleet/draft.ts, as draft.rs)
+send / archive from here ─▶ emptied ─▶ the clearing put at once
+welcome (or the drafts read back after it) ─▶ drafts_sync{since_ms} ─▶ unsynced put
+drafts{list} ─▶ writer pinned (own key for own) ─▶ opened ─▶ newer (updated_ms, device_id)?
+     composer not focused ─▶ the text replaced
+     focused, another text ─▶ "Newer draft from <pin name> · Use" over the field;
+                              Use replaces it, the blur takes it if still newer
+```
+
+| Key | |
+| --- | --- |
+| a followed space | its `rs_` id |
+| a computer's space (sub-space screen) | its `rs_` id when the computer names one (`fleet_space`), else `<computer id>/<local id>` |
+| Home's goal | `#home`: kept here only, never synced |
+
+- Where: `theodore.fleet.drafts.<user>.<org>` in the data storage (as
+  `saved.ts`); at most 500 records, none older than 30 days; removed when
+  the account leaves the device.
+- A local edit stamps `max(now, newest stamp seen + 1)`: an edit after a
+  draft came wins over it whatever the clocks say.
+- Over 16 KB a draft stays on this device. Attachments stay here too:
+  per composer in memory (`src/state/attachments.ts`), kept across
+  switching spaces.
+- Web with a WebCrypto key has no X25519 key (as for files): it sends its
+  drafts and takes clearings, but can't read another device's text.
+- Pieces: crypto `src/fleet/draft.ts`, rules and storage
+  `src/fleet/drafts.ts`, store `src/state/drafts.ts`, field
+  `src/components/chat/use-draft.ts`, hint `draft-hint.tsx`, sync in
+  `src/fleet/client.ts`.
 
 ### New space: where chips, the model chip and the sheets
 

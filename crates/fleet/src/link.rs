@@ -521,6 +521,8 @@ fn kind(msg: &ClientMessage) -> &'static str {
         ClientMessage::Adopt { .. } => "adopt",
         ClientMessage::ListMySpaces => "list_my_spaces",
         ClientMessage::Rehome { .. } => "rehome",
+        ClientMessage::DraftPut { .. } => "draft_put",
+        ClientMessage::DraftsSync { .. } => "drafts_sync",
     }
 }
 
@@ -543,5 +545,6 @@ fn server_kind(msg: &ServerMessage) -> &'static str {
         ServerMessage::ConfirmDismissed { .. } => "confirm_dismissed",
         ServerMessage::DeviceAdopted { .. } => "device_adopted",
         ServerMessage::MySpaces { .. } => "my_spaces",
+        ServerMessage::Drafts { .. } => "drafts",
     }
 }

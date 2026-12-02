@@ -13,7 +13,8 @@
  * sign-out            ─▶ the active account leaves: push off in its orgs, its saved
  *                        sets and picks removed; the next account's session takes over,
  *                        or the sign-in screen when none is left
- * account / org       ─▶ Home's last picks read back (src/state/compose.ts)
+ * account / org       ─▶ Home's last picks read back (src/state/compose.ts), the
+ *                        composers' drafts too (src/state/drafts.ts)
  * telemetry           ─▶ startTelemetry(auth) first; the account id follows
  *                        the session (src/telemetry/log.ts setAccount);
  *                        app_started, signed_in / out, org_switched; the
@@ -39,6 +40,12 @@ import { createFleetClient } from '../fleet/client';
 import { savedScope } from '../fleet/saved';
 import { setSwitching, useAccountSwitch } from '../state/accounts';
 import { persistPicks, picksStore, restorePicks } from '../state/compose';
+import {
+  draftsStorage,
+  flushDrafts,
+  persistDrafts,
+  restoreDrafts,
+} from '../state/drafts';
 import { useFleetState } from '../state/fleet';
 import { resetPending } from '../state/pending';
 import { resetAttachments } from '../state/attachments';
@@ -142,7 +149,11 @@ export function AppProviders({ children }: { children: ReactNode }) {
       log.info('app started', { cold, uptime_ms: telemetry.uptime() });
     });
     const sub = AppState.addEventListener('change', (s) => {
-      if (s !== 'active') void telemetry.flush();
+      if (s !== 'active') {
+        void telemetry.flush();
+        // iOS may kill the app from here on: the drafts are saved now.
+        flushDrafts();
+      }
     });
     return () => sub.remove();
   }, [auth]);
@@ -241,6 +252,7 @@ export function AppProviders({ children }: { children: ReactNode }) {
     ? savedScope(session.userId, session.organizationId)
     : null;
   useEffect(() => persistPicks(picksStore()), []);
+  useEffect(() => persistDrafts(draftsStorage()), []);
   const lastScope = useRef<string | null>(null);
   useEffect(() => {
     const prev = lastScope.current;
@@ -255,10 +267,21 @@ export function AppProviders({ children }: { children: ReactNode }) {
     }
     // The last account signed out: its picks go (an account leaving while
     // another stays is the accounts client's hook).
-    if (prev && !scope && status === 'signed_out')
+    if (prev && !scope && status === 'signed_out') {
       void picksStore()
         .clear(prev)
         .catch(() => {});
+      void draftsStorage()
+        .clear(prev)
+        .catch(() => {});
+    }
+    // The composers' drafts of this account and org (docs/mobile.md "Drafts").
+    void restoreDrafts(draftsStorage(), scope).catch((e: unknown) => {
+      log.warn('drafts not read', {
+        'error.code': 'drafts.load_failed',
+        error: e instanceof Error ? e.message : String(e),
+      });
+    });
     void restorePicks(picksStore(), scope).catch((e: unknown) => {
       console.warn('[shell] last picks not read', e);
       log.warn('last picks not read', {

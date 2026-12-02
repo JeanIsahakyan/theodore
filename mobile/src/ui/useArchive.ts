@@ -7,8 +7,10 @@
  * redialed as it on a switch): a space of another account isn't listed here.
  */
 import { useCallback } from 'react';
+import { spaceDraftKey } from '../fleet/drafts';
 import type { SpaceView } from '../fleet/types';
 import { useServices } from '../services';
+import { clearDraft } from '../state/drafts';
 import { useFleetState } from '../state/fleet';
 import { showToast } from '../state/toast';
 import { track } from '../telemetry/log';
@@ -34,7 +36,11 @@ export function useArchive(
         },
         surface,
         space,
-      ),
+      ).then((ok) => {
+        // Archived from here: its draft goes, here and on your other devices.
+        if (ok) clearDraft(spaceDraftKey(space.space));
+        return ok;
+      }),
     [fleet, surface],
   );
 }
