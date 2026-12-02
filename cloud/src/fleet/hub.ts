@@ -28,6 +28,9 @@
  *      those earlier ids are the sender's ─▶ device_adopted to its hosts on 11
  *   welcome on 12 ─▶ my_spaces{list}: the spaces it may follow (its own and
  *      its delegators'), newest first, ≤ 200; list_my_spaces ─▶ the same again
+ *   ─▶ draft_put (writer-signed, protocol 14) ─▶ newer than the user's row
+ *      for its space? upsert ─▶ drafts{[it]} to the user's other devices on
+ *      14 │ else drafts{[the row]} back; drafts_sync{since_ms} ─▶ drafts{…}
  * POST /v1/fleet/request ─▶ routed like a socket request
  * ```
  *
@@ -67,6 +70,10 @@ import {
   close,
   closeCodeFor,
   codes,
+  DRAFT_FUTURE_SKEW_MS,
+  DRAFT_RATE_BURST,
+  DRAFT_RATE_PER_SECOND,
+  DRAFT_SWEEP_MS,
   ESCALATE_MS,
   GONE_USER_MS,
   GRACE_MS,
@@ -80,6 +87,8 @@ import {
   MAX_CONNS_PER_USER,
   MAX_DEPTH,
   MAX_DEVICES_PER_USER,
+  MAX_DRAFT_ENVELOPE_BYTES,
+  MAX_DRAFTS_PER_FRAME,
   MAX_FRAME_BYTES,
   MAX_MY_SPACES,
   MAX_PENDING_PER_USER,
@@ -128,6 +137,7 @@ import {
   peekAsk,
   peekConfirm,
   peekDelegation,
+  peekDraft,
   peekEvent,
   peekReply,
   peekRequest,
@@ -140,6 +150,7 @@ import {
   V11,
   V12,
   V13,
+  V14,
   verifyEnvelope,
   verifyHello,
 } from './wire';
@@ -265,6 +276,10 @@ export class Hub {
     string,
     { tokens: number; at: number; warned: number }
   >();
+  /** Per connection: its `draft_put` / `drafts_sync` bucket. */
+  private draftBuckets = new Map<string, { tokens: number; at: number }>();
+  /** When the alarm last swept the drafts (in memory: a wake sweeps once). */
+  private draftsSweptAt: number | null = null;
 
   constructor(private env: HubEnv) {
     this.store = new Store(env.sql);
@@ -418,6 +433,10 @@ export class Hub {
           return this.sendMySpaces(r.conn, r.state);
         case 'rehome':
           return this.rehome(r, msg.previous, msg.device);
+        case 'draft_put':
+          return this.draftPut(r, msg.envelope);
+        case 'drafts_sync':
+          return this.draftsSync(r, msg.since_ms);
       }
     });
   }
@@ -428,6 +447,7 @@ export class Hub {
       const s = stateOf(conn);
       if (!s) return; // never opened: nothing of it anywhere
       this.buckets.delete(s.id);
+      this.draftBuckets.delete(s.id);
       this.store.run('DELETE FROM conns WHERE conn_id = ?', s.id);
       // `closed`: replaced, or failed (cleaned up then: logged there).
       if (s.phase !== 'closed') {
@@ -517,6 +537,7 @@ export class Hub {
         'pending',
         'push_tokens',
         'forgotten',
+        'drafts',
       ]) {
         this.store.run(`DELETE FROM ${t} WHERE user_id = ?`, user);
       }
@@ -566,6 +587,7 @@ export class Hub {
       const s = stateOf(conn);
       if (s) {
         this.buckets.delete(s.id);
+        this.draftBuckets.delete(s.id);
         this.store.run('DELETE FROM conns WHERE conn_id = ?', s.id);
         // `closed`: its close handler then cleans nothing up (no `gone`).
         s.phase = 'closed';
@@ -683,6 +705,14 @@ export class Hub {
       this.attempt('forget forgotten spaces', () =>
         this.store.run('DELETE FROM forgotten WHERE until_ms <= ?', now),
       );
+      // Not a due term: a sweep rides on alarms that run anyway.
+      if (
+        this.draftsSweptAt === null ||
+        now - this.draftsSweptAt >= DRAFT_SWEEP_MS
+      ) {
+        this.draftsSweptAt = now;
+        this.attempt('prune drafts', () => this.store.pruneDrafts(now));
+      }
       const stuck = this.dueTerms().filter((t) => t.at <= now);
       if (stuck.length === 0) {
         this.alarmRetryAt = null;
@@ -1512,6 +1542,19 @@ export class Hub {
       );
     } else if (mirror?.model === 'space' && mirror.id === sp.space) {
       this.setTitle(sp, mirrorTitle(mirror.data), null);
+    }
+    // Archived on its host: the user's draft for it goes (docs/fleet.md
+    // "Drafts").
+    if (
+      ev.kind === 'status' &&
+      ev.status === 'stopped' &&
+      sp.status !== 'stopped'
+    ) {
+      this.store.run(
+        'DELETE FROM drafts WHERE user_id = ? AND space = ?',
+        sp.user_id,
+        sp.space,
+      );
     }
     // A turn that ended (not a status repeated): one push to its followers.
     if (
@@ -2735,6 +2778,124 @@ export class Hub {
     );
   }
 
+  // ── drafts (protocol 14) ───────────────────────────────────────────────
+
+  /**
+   * A composer draft from its writer: checked (size, writer, shape, clock,
+   * signature), then kept if newer than the user's row for its space and
+   * passed to the user's other devices on 14; else the row goes back to
+   * the writer. Nothing is stored on a refusal; the sealed part is never
+   * read.
+   */
+  private async draftPut(r: Ready, envelope: SignedEnvelope) {
+    if (!this.allowDraft(r)) return;
+    const env = forwardOf(envelope);
+    const text = JSON.stringify(env);
+    if (new TextEncoder().encode(text).byteLength > MAX_DRAFT_ENVELOPE_BYTES) {
+      return this.error(r.conn, codes.TOO_LARGE, 'draft too large');
+    }
+    let body;
+    try {
+      body = peekDraft(env.body);
+    } catch (e) {
+      if (!(e instanceof BadMessage)) throw e;
+      return this.error(r.conn, e.code, e.message);
+    }
+    if (env.device_id !== r.state.device || body.device_id !== r.state.device) {
+      return this.error(
+        r.conn,
+        codes.INVALID,
+        'a draft is put by its writer',
+        body.space,
+      );
+    }
+    if (body.updated_ms > this.env.now() + DRAFT_FUTURE_SKEW_MS) {
+      return this.error(
+        r.conn,
+        codes.INVALID,
+        'draft time ahead of the cloud clock',
+        body.space,
+      );
+    }
+    if (!(await this.signedBySender(r, env, 'draft'))) {
+      return this.error(
+        r.conn,
+        codes.BAD_SIGNATURE,
+        'draft not signed by its writer',
+        body.space,
+      );
+    }
+    if (!r.conn.open) return;
+    const user = r.state.user;
+    const row = this.store.draft(user, body.space);
+    if (
+      row &&
+      !draftNewer(
+        body.updated_ms,
+        body.device_id,
+        row.updated_ms,
+        row.device_id,
+      )
+    ) {
+      return this.send(r.conn, {
+        type: 'drafts',
+        list: [JSON.parse(row.envelope) as SignedEnvelope],
+      });
+    }
+    this.store.putDraft({
+      user_id: user,
+      space: body.space,
+      updated_ms: body.updated_ms,
+      device_id: body.device_id,
+      envelope: text,
+    });
+    for (const c of this.ready(user, r.state.id)) {
+      if (protocolOf(c.state) < V14 || c.state.internal) continue;
+      this.send(c.conn, { type: 'drafts', list: [env] });
+    }
+  }
+
+  /**
+   * The user's drafts written after `sinceMs` (and within 30 days), newest
+   * first, ≤ 500, in frames of ≤ 4; none: one empty frame.
+   */
+  private draftsSync(r: Ready, sinceMs: number) {
+    if (!this.allowDraft(r)) return;
+    const rows = this.store.draftsSince(r.state.user, sinceMs, this.env.now());
+    if (rows.length === 0) {
+      return this.send(r.conn, { type: 'drafts', list: [] });
+    }
+    for (let i = 0; i < rows.length; i += MAX_DRAFTS_PER_FRAME) {
+      this.send(r.conn, {
+        type: 'drafts',
+        list: rows
+          .slice(i, i + MAX_DRAFTS_PER_FRAME)
+          .map((e) => JSON.parse(e) as SignedEnvelope),
+      });
+    }
+  }
+
+  /** The connection's draft bucket; over it, `fleet.rate_limited`. */
+  private allowDraft(r: Ready): boolean {
+    const now = this.env.now();
+    const b = this.draftBuckets.get(r.state.id) ?? {
+      tokens: DRAFT_RATE_BURST,
+      at: now,
+    };
+    b.tokens = Math.min(
+      DRAFT_RATE_BURST,
+      b.tokens + ((now - b.at) / 1000) * DRAFT_RATE_PER_SECOND,
+    );
+    b.at = now;
+    this.draftBuckets.set(r.state.id, b);
+    if (b.tokens >= 1) {
+      b.tokens -= 1;
+      return true;
+    }
+    this.error(r.conn, codes.RATE_LIMITED, 'too many drafts');
+    return false;
+  }
+
   /** Whether `env` is signed for `domain` by the sending device's pinned key. */
   private async signedBySender(
     r: Ready,
@@ -3015,6 +3176,19 @@ function askPush(title: string, ask: RemoteAsk): Omit<PushMessage, 'to'> {
 /** A socket's state; none before `open` saved it (a fresh DO socket). */
 function stateOf(conn: Conn): ConnState | null {
   return (conn.state() as ConnState | null | undefined) ?? null;
+}
+
+/**
+ * Last writer wins (`draft_newer`): `a` is newer than `b` when its time is
+ * later, or equal with a greater device id.
+ */
+function draftNewer(
+  aMs: number,
+  aDevice: string,
+  bMs: number,
+  bDevice: string,
+): boolean {
+  return aMs !== bMs ? aMs > bMs : aDevice > bDevice;
 }
 
 /** An envelope as received: its three fields, the body's bytes untouched. */

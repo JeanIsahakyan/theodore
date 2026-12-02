@@ -811,6 +811,14 @@ pub trait CoreApi: Send + Sync {
     ) -> Result<(), CommandError> {
         Err(not_ready())
     }
+    /// A space's composer draft for the user's other devices
+    /// (docs/fleet.md "Drafts"); `false`: not sent, the UI tries again.
+    async fn fleet_draft_put(
+        &self,
+        _req: theodore_contract::FleetDraftPut,
+    ) -> Result<bool, CommandError> {
+        Ok(false)
+    }
     /// Requests from Claude via the cloud waiting for Allow / Deny here.
     async fn fleet_confirms(&self) -> Result<Vec<theodore_contract::FleetConfirm>, CommandError> {
         Err(not_ready())

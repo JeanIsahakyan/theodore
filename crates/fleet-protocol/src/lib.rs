@@ -8,11 +8,11 @@
 //!                                   claim, reply, space_event, ask, ask_resolved,
 //!                                   subscribe, unsubscribe, confirm,
 //!                                   confirm_resolved, adopt, list_my_spaces,
-//!                                   rehome
+//!                                   rehome, draft_put, drafts_sync
 //! cloud  ─▶ device  ServerMessage   challenge, welcome, devices, request,
 //!                                   claim_result, reply, space_event, ask,
 //!                                   dismiss, error, confirm, confirm_dismissed,
-//!                                   device_adopted, my_spaces
+//!                                   device_adopted, my_spaces, drafts
 //! ```
 //!
 //! Requests are signed by the origin device ([`SignedEnvelope`]); the cloud
@@ -26,14 +26,19 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 
 pub mod blob;
+pub mod draft;
 pub mod keys;
 
 pub use blob::{BlobError, SealParams, open_blob, safe_attachment_name, seal_blob};
+pub use draft::{
+    DraftBody, DraftContent, DraftError, DraftKeyWrap, SealedDraft, draft_key_ok, draft_newer,
+    local_draft_key, open_draft, seal_draft,
+};
 pub use keys::{DeviceKey, KeyError, fingerprint, verify};
 
 /// Protocol version sent in `hello`; the cloud refuses others with
 /// `fleet.version`.
-pub const PROTOCOL_VERSION: u32 = 13;
+pub const PROTOCOL_VERSION: u32 = 14;
 /// The oldest protocol the cloud still accepts (it hides `mobile` / `web`
 /// devices from protocol-3 connections and `mcp` ones from protocol < 5,
 /// whose `DeviceKind` can't read them; `confirm` / `confirm_dismissed` and
@@ -46,7 +51,9 @@ pub const PROTOCOL_VERSION: u32 = 13;
 /// `my_spaces` / `list_my_spaces` (the cloud lists a device the spaces it
 /// may follow) need protocol 12; a hello's [`SpaceCursor::origin_device`]
 /// (a host announcing what it hosts again after the cloud lost it),
-/// `rehome` and the `space` of an `error` need protocol 13).
+/// `rehome` and the `space` of an `error` need protocol 13; drafts
+/// (`draft_put`, `drafts_sync`, `drafts`, docs/fleet.md "Drafts") need
+/// protocol 14).
 pub const MIN_PROTOCOL_VERSION: u32 = 3;
 /// Most earlier device ids one `adopt` may name.
 pub const MAX_ADOPT_PREVIOUS: usize = 10;
@@ -749,6 +756,8 @@ pub enum Domain {
     Delegate,
     /// A [`RemoteConfirm`] from the host the request waits on.
     Confirm,
+    /// A [`DraftBody`] from its writer (protocol 14).
+    Draft,
 }
 
 impl Domain {
@@ -761,6 +770,7 @@ impl Domain {
             Domain::Reply => b"theodore-fleet-reply-v3\0",
             Domain::Delegate => b"theodore-fleet-delegate-v3\0",
             Domain::Confirm => b"theodore-fleet-confirm-v3\0",
+            Domain::Draft => b"theodore-fleet-draft-v3\0",
         }
     }
 
@@ -1367,6 +1377,19 @@ pub enum ClientMessage {
         previous: DeviceId,
         device: DeviceId,
     },
+    /// A composer draft this device wrote: a [`DraftBody`] signed by it
+    /// ([`Domain::Draft`]), at most [`draft::MAX_DRAFT_ENVELOPE_BYTES`]
+    /// (protocol 14, docs/fleet.md "Drafts"). The cloud keeps it unless it
+    /// holds a newer one for the space (then it sends that one back in
+    /// `drafts`), and passes it to the user's other devices.
+    DraftPut {
+        envelope: SignedEnvelope,
+    },
+    /// Asks for the user's drafts written after `since_ms` (0: all it
+    /// keeps); the cloud answers with `drafts` frames.
+    DraftsSync {
+        since_ms: u64,
+    },
 }
 
 /// Device ⇄ cloud, cloud side.
@@ -1458,6 +1481,13 @@ pub enum ServerMessage {
     /// (protocol 12). Unsigned and informational: a device lists and
     /// subscribes from it, and shows nothing of it as a host's word.
     MySpaces { list: Vec<MySpace> },
+    /// Composer drafts of this user, each as its writer signed it (protocol
+    /// 14, docs/fleet.md "Drafts"): another device's `draft_put` as it
+    /// lands, the answer to `drafts_sync` (newest first, at most
+    /// [`draft::MAX_DRAFTS_PER_FRAME`] a frame), or the newer record a put
+    /// lost to. A device verifies each against the writer's pin and keeps
+    /// it only if it is newer than its own ([`draft_newer`]).
+    Drafts { list: Vec<SignedEnvelope> },
 }
 
 /// Every type the Worker needs, for the TS export.
@@ -1475,7 +1505,9 @@ pub fn types() -> specta::Types {
         .register::<MirroredSubSpace>()
         .register::<MySpace>()
         .register::<BlobRef>()
-        .register::<ReadFileResult>();
+        .register::<ReadFileResult>()
+        .register::<DraftBody>()
+        .register::<DraftContent>();
     // JS numbers: seqs, generations and unix-ms timestamps stay far below
     // 2^53 (same call as the contract crate).
     use specta::datatype::Primitive as P;

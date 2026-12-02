@@ -62,6 +62,13 @@ import { useGlassHeaderInset } from '../../src/shell/glassHeader';
 import { spaceHref } from '../../src/shell/navigate';
 import { HOME_COMPOSER } from '../../src/state/attachments';
 import {
+  HOME_DRAFT,
+  clearDraft,
+  selectDraftText,
+  setDraftText,
+  useDrafts,
+} from '../../src/state/drafts';
+import {
   noteStarted,
   requestNewSpace,
   useCompose,
@@ -99,6 +106,8 @@ const PLACEHOLDER = 'What should the agent work on?';
 const HINT = 'It runs on your computer; follow it from here.';
 const web = process.env.EXPO_OS === 'web';
 
+const setGoal = (text: string) => setDraftText(HOME_DRAFT, text);
+
 export default function NewSpaceScreen() {
   const { fleet } = useServices();
   const p = usePalette();
@@ -106,7 +115,8 @@ export default function NewSpaceScreen() {
   const { device, project, mode, pick, startable } = useHome();
   const fresh = useCompose((s) => s.fresh);
   const load = useHomeLoadState(startable.length > 0);
-  const [goal, setGoal] = useState('');
+  // The goal is kept on this device (docs/mobile.md "Drafts"), never synced.
+  const goal = useDrafts(selectDraftText(HOME_DRAFT));
   const [error, setError] = useState<string | null>(null);
   const input = useRef<TextInputInstance>(null);
   // Files for the space's .context/, sealed for the picked computer and
@@ -133,7 +143,7 @@ export default function NewSpaceScreen() {
   useEffect(() => {
     if (fresh === handled.current) return;
     handled.current = fresh;
-    setGoal('');
+    clearDraft(HOME_DRAFT);
     setError(null);
     // After the pop back to Home and the drawer's close.
     const t = setTimeout(() => input.current?.focus(), web ? 0 : 300);
@@ -153,7 +163,7 @@ export default function NewSpaceScreen() {
     const picks = startPicks(device.agents, pick);
     const { refs, files } = attach.take();
     setError(null);
-    setGoal('');
+    clearDraft(HOME_DRAFT);
     const id = addStart({
       deviceId: device.deviceId,
       hostName: device.name,

@@ -243,6 +243,8 @@ export interface ComputerSpaceView {
   hostName: string;
   /** Its local id on that computer. */
   space: string;
+  /** Its fleet id when the computer names one (`fleet_space`): its draft key. */
+  fleetSpace?: string | null;
   /** The space's name there (its branch-like slug). */
   name: string;
   title: string;

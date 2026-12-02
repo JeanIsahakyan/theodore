@@ -42,6 +42,11 @@ export interface PromptInputProps {
   trailing?: ReactNode;
   /** A line over the composer (why the last send failed). */
   error?: string | null;
+  /** A quiet line over the composer (a newer draft from another device). */
+  hint?: ReactNode;
+  /** The field took the keyboard / let it go (the draft's focus). */
+  onFocus?: () => void;
+  onBlur?: () => void;
   autoFocus?: boolean;
   /** Default 20 000. */
   maxLength?: number;

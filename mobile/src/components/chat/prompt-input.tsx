@@ -150,6 +150,9 @@ export function PromptInput({
   leading,
   trailing,
   error,
+  hint,
+  onFocus,
+  onBlur,
   autoFocus,
   maxLength = 20_000,
   submitLabel = 'Send',
@@ -184,6 +187,7 @@ export function PromptInput({
   return (
     <View testID={testID}>
       {error ? <PromptInputError message={error} /> : null}
+      {hint ? <View className="px-1 pb-2">{hint}</View> : null}
       <Surface>
         {above}
         <TextInput
@@ -191,6 +195,8 @@ export function PromptInput({
           nativeID="composer"
           value={value}
           onChangeText={onChangeText}
+          onFocus={onFocus}
+          onBlur={onBlur}
           placeholder={placeholder}
           placeholderTextColor={p.muted}
           accessibilityLabel={placeholder}

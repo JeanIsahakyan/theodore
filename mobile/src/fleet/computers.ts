@@ -107,7 +107,7 @@ export function computerRows(
     for (const s of c.spaces) {
       if (s.parent) continue;
       if (followedHere(s)) continue;
-      const { parent: _p, fleetSpace: _f, ...rest } = s;
+      const { parent: _p, ...rest } = s;
       out.push({
         ...rest,
         hostDevice: c.hostDevice,

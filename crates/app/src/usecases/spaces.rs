@@ -1143,6 +1143,10 @@ impl Core {
             })),
         }])
         .await?;
+        // docs/fleet.md "Drafts": the archiving device clears its draft.
+        let core = self.clone();
+        let id = space.id.clone();
+        tokio::spawn(async move { core.fleet_draft_archived(&id).await });
         Ok(())
     }
 

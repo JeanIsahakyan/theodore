@@ -105,6 +105,37 @@
       "x25519_secret_b64": "gPkNkoHHib3m53p+QFxm3iVj22J1RDmMQfS7iTbHT0Y="
     }
   },
+  "drafts": {
+    "cleared": {
+      "body": "{\"space\":\"rs_00000000-0000-4000-8000-0000000000aa\",\"device_id\":\"dev_00000000-0000-4000-8000-000000000001\",\"updated_ms\":1700000000124,\"sealed\":null}",
+      "device_id": "dev_00000000-0000-4000-8000-000000000001",
+      "signature": "c6ABpgZFwaDIr31gZoBaNraMSE5KMIGm4JTAhEJnCKv8k+SFmyjhpQTugY6L2D1ZrrIXRZcBHbYfSM9VptpWCA=="
+    },
+    "content_aad_hex": "72735f30303030303030302d303030302d343030302d383030302d303030303030303030306161006465765f30303030303030302d303030302d343030302d383030302d303030303030303030303031000000018bcfe5687b",
+    "content_key_b64": "QUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUE=",
+    "envelope": {
+      "body": "{\"space\":\"rs_00000000-0000-4000-8000-0000000000aa\",\"device_id\":\"dev_00000000-0000-4000-8000-000000000001\",\"updated_ms\":1700000000123,\"sealed\":{\"eph_pk\":\"EyxEK+AQ+9V+cmAzKKp25x/MwVA6riGTJ9FNnJmT9HI=\",\"nonce\":\"Q0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0ND\",\"ciphertext\":\"pfth8UraR3FnFalGigPAesW76pAGGyJpG/FdwHdbF0opZ0p1seVE4gfXMf6mUMvQBlGnaD9X/fr9PS7F/jWo7fYiLsvJIBGEZgROaA==\",\"keys\":[{\"device_id\":\"dev_00000000-0000-4000-8000-000000000001\",\"wrapped\":\"BicnneIRPM3iBB91Sw5QwSi+yen4l+C4XEns9H8fdZalK5B16e8FHARqm+layN24\"},{\"device_id\":\"dev_00000000-0000-4000-8000-000000000002\",\"wrapped\":\"CEc4cSN36gueatjgFA6YaXwDWW272EpIY8cefcg0PnDzSrGhaodConEAlvrblztq\"}]}}",
+      "device_id": "dev_00000000-0000-4000-8000-000000000001",
+      "signature": "YZwyT4pFiehuIDw0AkTrJnEkxs577gGOlJZspsxJXAmRjuLLqM+FZTfVTh7jeG02YU6+bYRUtDkFT+bMwzf7BQ=="
+    },
+    "eph_secret_b64": "QkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkI=",
+    "info": "theodore-draft-v1",
+    "key_aad": "theodore-draft-key",
+    "nonce_b64": "Q0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0ND",
+    "reader": {
+      "device_id": "dev_00000000-0000-4000-8000-000000000002",
+      "public_key": "Zr5+Myx6RTMyvZ0Kf32wVfXF7xoGraZtmLOftoEMRzo=",
+      "seed_b64": "CwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCws="
+    },
+    "space": "rs_00000000-0000-4000-8000-0000000000aa",
+    "text": "Fix the login flow — ünïcode ✓\nsecond line",
+    "updated_ms": 1700000000123,
+    "writer": {
+      "device_id": "dev_00000000-0000-4000-8000-000000000001",
+      "public_key": "6kpsY+KcUgq+9VB7Ey7F+ZVHdq6+vnuSQh7qaRRG0iw=",
+      "seed_b64": "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc="
+    }
+  },
   "hello": {
     "nonce_b64": "CQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQk=",
     "signature": "WiT3YZ0bdSx3C40cIKSzxSJiuq824KHNX3Itg0Ffws0lGMEw0/5e+DNS0TYC7tUWF0QBUJiaN/Xk0ojUu7GVAQ=="
@@ -119,6 +150,7 @@
     "ask": "theodore-fleet-ask-v3\u0000",
     "confirm": "theodore-fleet-confirm-v3\u0000",
     "delegate": "theodore-fleet-delegate-v3\u0000",
+    "draft": "theodore-fleet-draft-v3\u0000",
     "event": "theodore-fleet-event-v3\u0000",
     "hello": "theodore-fleet-hello-v3\u0000",
     "reply": "theodore-fleet-reply-v3\u0000",

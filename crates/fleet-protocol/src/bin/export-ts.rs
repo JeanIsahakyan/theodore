@@ -84,8 +84,10 @@ fn vectors_json() -> String {
             "reply": String::from_utf8_lossy(Domain::Reply.tag()),
             "delegate": String::from_utf8_lossy(Domain::Delegate.tag()),
             "confirm": String::from_utf8_lossy(Domain::Confirm.tag()),
+            "draft": String::from_utf8_lossy(Domain::Draft.tag()),
         },
         "blobs": blob_vectors(),
+        "drafts": draft_vectors(),
     });
     serde_json::to_string_pretty(&v).expect("vectors serialize") + "\n"
 }
@@ -173,5 +175,71 @@ fn blob_vectors() -> serde_json::Value {
             "x25519_secret_b64": b64(&recipient_x_sk),
         },
         "cases": list,
+    })
+}
+
+/// Draft crypto vectors (docs/fleet.md "Drafts"): the writer is the
+/// signing vector's key (seed 7s), the reader the blob vectors' recipient
+/// (seed 11s); content key, ephemeral secret and nonce fixed. A client
+/// seals the same inputs to the very same envelope, and opens it.
+fn draft_vectors() -> serde_json::Value {
+    use theodore_fleet_protocol::draft::{
+        DraftParams, INFO, KEY_AAD, content_aad, seal_draft_with,
+    };
+    use theodore_fleet_protocol::{DeviceKey, DraftContent, b64};
+
+    let writer = DeviceKey::from_seed_for_vectors(&[7u8; 32]).expect("seed key");
+    let reader_seed = [11u8; 32];
+    let reader = DeviceKey::from_seed_for_vectors(&reader_seed).expect("seed key");
+    let writer_id = "dev_00000000-0000-4000-8000-000000000001";
+    let reader_id = "dev_00000000-0000-4000-8000-000000000002";
+    let space = "rs_00000000-0000-4000-8000-0000000000aa";
+    let updated_ms = 1_700_000_000_123u64;
+    let params = DraftParams {
+        content_key: [0x41; 32],
+        eph_sk: [0x42; 32],
+        nonce: [0x43; 24],
+    };
+    let recipients = vec![
+        (writer_id.to_string(), writer.public_key()),
+        (reader_id.to_string(), reader.public_key()),
+    ];
+    let content = DraftContent {
+        text: "Fix the login flow — ünïcode ✓\nsecond line".into(),
+    };
+    let env = seal_draft_with(
+        &params,
+        &writer,
+        space,
+        writer_id,
+        updated_ms,
+        Some(&content),
+        &recipients,
+    )
+    .expect("seal draft");
+    let cleared = seal_draft_with(
+        &params,
+        &writer,
+        space,
+        writer_id,
+        updated_ms + 1,
+        None,
+        &[],
+    )
+    .expect("seal clearing");
+    serde_json::json!({
+        "info": String::from_utf8_lossy(INFO),
+        "key_aad": String::from_utf8_lossy(KEY_AAD),
+        "writer": { "device_id": writer_id, "seed_b64": b64(&[7u8; 32]), "public_key": writer.public_key() },
+        "reader": { "device_id": reader_id, "seed_b64": b64(&reader_seed), "public_key": reader.public_key() },
+        "space": space,
+        "updated_ms": updated_ms,
+        "content_key_b64": b64(&params.content_key),
+        "eph_secret_b64": b64(&params.eph_sk),
+        "nonce_b64": b64(&params.nonce),
+        "content_aad_hex": hex::encode(content_aad(space, writer_id, updated_ms)),
+        "text": content.text,
+        "envelope": env,
+        "cleared": cleared,
     })
 }

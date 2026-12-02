@@ -6,10 +6,10 @@
 //! Commands: `fleet_status`, `fleet_set_settings`, `fleet_trust_device`,
 //! `fleet_remove_device`, `fleet_delegate`, `fleet_start_space`, `fleet_send`, `fleet_stop`, `fleet_answer`,
 //! `fleet_spaces`, `fleet_space_lines`, `fleet_presence`, `fleet_confirms`,
-//! `fleet_confirm`, `fleet_set_auto`.
+//! `fleet_confirm`, `fleet_set_auto`, `fleet_draft_put`.
 //! Ephemerals: `fleet_status`, `fleet_space`, `fleet_space_line`,
 //! `fleet_ask`, `fleet_ask_dismissed`, `fleet_trust_needed`,
-//! `fleet_confirm`, `fleet_confirm_done`.
+//! `fleet_confirm`, `fleet_confirm_done`, `fleet_draft`.
 
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -252,6 +252,34 @@ pub struct FleetAnswerRequest {
     pub ask_id: String,
     /// One entry per question: the chosen options, or one free text.
     pub answers: Vec<Vec<String>>,
+}
+
+/// A space's composer draft, as the UI wrote it (docs/fleet.md "Drafts"):
+/// sealed for this device and every device it pins, then put on the hub.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct FleetDraftPut {
+    /// The UI's space id: a local id, or the `rs_` id of a mirrored space.
+    pub space: String,
+    /// `None` (or empty): the draft was sent or emptied.
+    #[serde(default)]
+    pub text: Option<String>,
+    /// Unix ms of the edit: `max(now, the newest stamp seen + 1)`.
+    pub updated_ms: u64,
+}
+
+/// A newer-looking draft from the hub, verified and opened here: the UI
+/// keeps it only if `(updated_ms, device_id)` is newer than its own.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct FleetDraft {
+    /// The UI's space id (a local id, or the `rs_` id of a mirrored space).
+    pub space: String,
+    /// `None`: cleared (sent, emptied or archived).
+    pub text: Option<String>,
+    pub updated_ms: u64,
+    /// The writer.
+    pub device_id: String,
+    /// The writer's name as pinned here, or "this Mac" for this device.
+    pub device_name: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
