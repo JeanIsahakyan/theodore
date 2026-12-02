@@ -5,7 +5,7 @@ import { setTransport } from '../../core/transport';
 import { RootStore } from '../../stores/RootStore';
 import { RootStoreProvider } from '../../stores/context';
 import { FakeTransport } from '../../test/fakeTransport';
-import { Island } from './Island';
+import { HOVER_CLOSE_MS, HOVER_OPEN_MS, Island } from './Island';
 import {
   RESTART_POLL_MS,
   pauseWarning,
@@ -268,5 +268,82 @@ describe('the island', () => {
     await click(m!.host.querySelector('.island-open'));
     expect(store.ui.route).toEqual({ name: 'space', id: 's9' });
     expect(store.island.items).toHaveLength(0);
+  });
+
+  it('hover opens after a beat and closes after a grace', async () => {
+    setUpdate(store, false);
+    await mountIsland();
+    await act(async () => {
+      store.notify({ kind: 'error', title: 'boom' });
+      store.notify({ kind: 'error', title: 'bang' });
+    });
+    vi.useFakeTimers();
+    const over = (type: 'mouseover' | 'mouseout') =>
+      act(async () => {
+        region()!.dispatchEvent(
+          new MouseEvent(type, { bubbles: true, relatedTarget: document.body }),
+        );
+      });
+    await over('mouseover');
+    expect(region()?.hasAttribute('data-open')).toBe(false);
+    await act(async () => {
+      vi.advanceTimersByTime(HOVER_OPEN_MS);
+    });
+    expect(region()?.hasAttribute('data-open')).toBe(true);
+    await over('mouseout');
+    await act(async () => {
+      vi.advanceTimersByTime(HOVER_CLOSE_MS - 1);
+    });
+    // Still open: time to reach the card.
+    expect(region()?.hasAttribute('data-open')).toBe(true);
+    await act(async () => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(region()?.hasAttribute('data-open')).toBe(false);
+  });
+
+  it('a click pins the card until a click outside', async () => {
+    setUpdate(store, false);
+    await mountIsland();
+    await act(async () => {
+      store.notify({ kind: 'error', title: 'boom' });
+      store.notify({ kind: 'error', title: 'bang' });
+    });
+    await click(pill());
+    expect(region()?.hasAttribute('data-open')).toBe(true);
+    // A click inside the card keeps it.
+    await act(async () => {
+      m!.host
+        .querySelector('.island-row')!
+        .dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+    });
+    expect(region()?.hasAttribute('data-open')).toBe(true);
+    (document.activeElement as HTMLElement | null)?.blur();
+    await act(async () => {
+      document.body.dispatchEvent(
+        new MouseEvent('pointerdown', { bubbles: true }),
+      );
+    });
+    expect(region()?.hasAttribute('data-open')).toBe(false);
+  });
+
+  it('a single item shows its whole text in the card', async () => {
+    setUpdate(store, false);
+    await mountIsland();
+    const detail = 'Should the changelog live under /docs or under /blog?';
+    await act(async () => {
+      store.notify({
+        kind: 'question',
+        space: 'c',
+        title: 'Docs site needs an answer',
+        detail,
+      });
+    });
+    expect(pill()?.textContent).not.toContain(detail);
+    await click(pill());
+    const card = m!.host.querySelector('.island-pop')!;
+    expect(card.getAttribute('aria-hidden')).toBe('false');
+    expect(card.textContent).toContain('Docs site needs an answer');
+    expect(card.textContent).toContain(detail);
   });
 });

@@ -844,14 +844,27 @@ is no other toast or snackbar; callers use
 one item   ╭──────────────────────────────────╮
            │ ✓ Mobile picker · changes ready ›│
            ╰──────────────────────────────────╯
-several    ╭──────────────────────────────────╮
+several    ╭──────────────────────────────────────────╮
            │ ? 1 needs an answer · 3 spaces finished ⌄ │
-           ╰──────────────────────────────────╯
-hover / focus / click expands it downward; Esc collapses
+           ╰────────────────────┬─────────────────────╯
+card                            ▲  floats over the page, no layout shift
+           ╭────────────────────┴─────────────────────╮
            │ ? Docs site needs an answer   [Answer] × │
+           │   Should the changelog live under /docs?  │
            │ ✓ Mobile picker · changes ready [Open] × │
            │                               Clear all  │
+           ╰──────────────────────────────────────────╯
 ```
+
+| Opens | Closes |
+| --- | --- |
+| hover, after 150 ms | leaving, after a 300 ms grace (time to reach the card) |
+| keyboard focus | focus leaving the island |
+| click / Enter on the pill: pinned | click outside, Esc, or another click on the pill |
+
+The pill truncates; the card shows each item in full (title and detail),
+with its action and a ×. It grows out of the pill (scale and fade, off
+under `prefers-reduced-motion`).
 
 | Rule | Behaviour |
 | --- | --- |

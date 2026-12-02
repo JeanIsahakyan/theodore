@@ -388,15 +388,6 @@ body.cmd .lines .src span:hover {
     border-radius 220ms ease,
     box-shadow 220ms ease;
 }
-.island[data-open] {
-  width: min(440px, calc(100vw - 2rem));
-}
-.island[data-open] .island-card {
-  border-radius: 16px;
-  box-shadow:
-    0 18px 40px -14px rgb(0 0 0 / 0.45),
-    0 2px 8px -2px rgb(0 0 0 / 0.14);
-}
 .island-pill {
   display: flex;
   min-height: 32px;
@@ -443,31 +434,58 @@ body.cmd .lines .src span:hover {
   align-items: center;
   justify-content: center;
 }
-.island-body {
-  /* The hidden list never widens the collapsed pill. */
-  contain: inline-size;
-  display: grid;
-  grid-template-rows: 0fr;
+/* The card: anchored under the pill, over the page. Its transparent top
+ * padding bridges the gap, so the pointer can cross into it. */
+.island-pop {
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  width: min(400px, calc(100vw - 2rem));
+  padding-top: 10px;
+  transform: translateX(-50%);
   opacity: 0;
-  transition:
-    grid-template-rows 240ms cubic-bezier(0.2, 0.8, 0.2, 1),
-    opacity 180ms ease;
+  pointer-events: none;
+  transition: opacity 160ms ease;
 }
-.island[data-open] .island-body {
-  grid-template-rows: 1fr;
+.island[data-open] .island-pop {
   opacity: 1;
+  pointer-events: auto;
 }
-.island-clip {
-  min-height: 0;
-  overflow: hidden;
+.island-pop-card {
+  position: relative;
+  border: 1px solid var(--separator);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow:
+    0 18px 40px -14px rgb(0 0 0 / 0.45),
+    0 2px 8px -2px rgb(0 0 0 / 0.14);
+  /* Grows out of the pill. */
+  transform: translateY(-8px) scale(0.94);
+  transform-origin: top center;
+  transition: transform 220ms cubic-bezier(0.2, 0.9, 0.3, 1.15);
+}
+.island[data-open] .island-pop-card {
+  transform: none;
+}
+.island-nub {
+  position: absolute;
+  top: -6px;
+  left: 50%;
+  width: 11px;
+  height: 11px;
+  transform: translateX(-50%) rotate(45deg);
+  border-top: 1px solid var(--separator);
+  border-left: 1px solid var(--separator);
+  border-top-left-radius: 2px;
+  background: var(--surface);
 }
 .island-list {
+  position: relative;
   display: flex;
   max-height: 60vh;
   flex-direction: column;
   gap: 2px;
   overflow-y: auto;
-  border-top: 1px solid var(--separator);
   padding: 4px;
 }
 .island-row {
@@ -554,7 +572,8 @@ body.cmd .lines .src span:hover {
     animation: none;
   }
   .island-card,
-  .island-body,
+  .island-pop,
+  .island-pop-card,
   .island-chevron {
     transition: none;
   }

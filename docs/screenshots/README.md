@@ -29,11 +29,12 @@ the page (`document.documentElement.dataset.build`, and the store's
 ## Notification island
 
 The island's states (`ui/src/ui/shell/Island.tsx`), rendered from the real
-component with seeded notices, 760×420 at 2×, light and dark.
+component with seeded notices, 760×460 at 2×, light and dark.
 
 | | Light | Dark |
 | --- | --- | --- |
 | One item, its action inline | ![](island-one-light.png) | ![](island-one-dark.png) |
 | Several, grouped | ![](island-grouped-light.png) | ![](island-grouped-dark.png) |
-| Expanded (hover / focus / click) | ![](island-expanded-light.png) | ![](island-expanded-dark.png) |
+| The card (hover / focus / click) | ![](island-expanded-light.png) | ![](island-expanded-dark.png) |
+| One item's whole text in the card | ![](island-single-light.png) | ![](island-single-dark.png) |
 | The installed update, alone | ![](island-update-light.png) | ![](island-update-dark.png) |

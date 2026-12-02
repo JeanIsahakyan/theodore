@@ -6,10 +6,13 @@
  * collapsed  ╭──────────────────────────────────╮
  *            │ ● Mobile picker · changes ready ›│   the most important item,
  *            ╰──────────────────────────────────╯   or a count per kind
- * expanded   hover / focus / click; Esc collapses
- *            │ ? Docs site needs an answer [Answer] × │
- *            │ ✓ Mobile picker · PR #312   [Open]   × │
+ * card       hover (150 ms) / focus / click; floats under the pill
+ *                         ▲                 hover leaves: 300 ms grace
+ *            ╭────────────┴─────────────────────────╮   click / Enter pins
+ *            │ ? Docs site needs an answer [Answer] × │ until click outside
+ *            │ ✓ Mobile picker · PR #312   [Open]   × │ or Esc
  *            │                             Clear all  │
+ *            ╰────────────────────────────────────────╯
  * ```
  */
 import {
@@ -40,6 +43,10 @@ import {
 
 /** How long a row that left stays to fade out. */
 export const LEAVE_MS = 180;
+/** Hover opens the card after this… */
+export const HOVER_OPEN_MS = 150;
+/** …and leaving closes it after this, time to reach the card. */
+export const HOVER_CLOSE_MS = 300;
 
 const KIND_LABEL: Record<NoticeKind, string> = {
   question: 'Question',
@@ -127,7 +134,7 @@ const Row = observer(function Row({
   const island = useRootStore().island;
   const times = item.count > 1 ? ` ×${item.count}` : '';
   const title = (
-    <span className="island-title block truncate">
+    <span className="island-title block">
       {item.title}
       {times && <span className="text-muted">{times}</span>}
     </span>
@@ -153,7 +160,7 @@ const Row = observer(function Row({
           title
         )}
         {item.detail && (
-          <span className="island-detail line-clamp-2 text-xs text-muted">
+          <span className="island-detail block text-xs text-muted">
             {item.detail}
           </span>
         )}
@@ -188,6 +195,39 @@ const Row = observer(function Row({
   );
 });
 
+/** Hover opens after a beat and closes after a grace, so the pointer can
+ *  cross from the pill into the card. */
+function useHoverIntent(openMs: number, closeMs: number) {
+  const [hover, setHover] = useState(false);
+  const [inside, setInside] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clear = () => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+  };
+  useEffect(() => clear, []);
+  return {
+    hover,
+    /** The pointer is over the island right now (no delay). */
+    inside,
+    enter: () => {
+      clear();
+      setInside(true);
+      timer.current = setTimeout(() => setHover(true), openMs);
+    },
+    leave: () => {
+      clear();
+      setInside(false);
+      timer.current = setTimeout(() => setHover(false), closeMs);
+    },
+    reset: () => {
+      clear();
+      setHover(false);
+      setInside(false);
+    },
+  };
+}
+
 export const Island = observer(function Island() {
   const store = useRootStore();
   const island = store.island;
@@ -197,8 +237,8 @@ export const Island = observer(function Island() {
   const listId = useId();
   const root = useRef<HTMLDivElement>(null);
   const [pinned, setPinned] = useState(false);
-  const [hover, setHover] = useState(false);
   const [focused, setFocused] = useState(false);
+  const pointer = useHoverIntent(HOVER_OPEN_MS, HOVER_CLOSE_MS);
 
   const items = island.ordered;
   // The update is an info that stays; it sorts last among its kind.
@@ -208,25 +248,37 @@ export const Island = observer(function Island() {
   const sum = summary(entries);
   const onlyUpdate = !!update && items.length === 0;
   const open =
-    !onlyUpdate && entries.length > 0 && (pinned || hover || focused);
+    !onlyUpdate && entries.length > 0 && (pinned || pointer.hover || focused);
 
-  // Hovered or opened: nothing leaves under the pointer.
+  // Under the pointer or open: nothing leaves meanwhile.
   useEffect(() => {
-    island.hold(hover || open);
+    island.hold(pointer.inside || open);
     // Gone (the sign-in gave way to the app): never left holding.
     return () => island.hold(false);
-  }, [island, hover, open]);
+  }, [island, pointer.inside, open]);
   useEffect(() => {
     if (entries.length === 0) setPinned(false);
   }, [entries.length]);
+  // Pinned: a click anywhere else lets go.
+  useEffect(() => {
+    if (!pinned) return;
+    const onDown = (e: PointerEvent) => {
+      if (!root.current?.contains(e.target as Node | null)) {
+        setPinned(false);
+        pointer.reset();
+      }
+    };
+    document.addEventListener('pointerdown', onDown);
+    return () => document.removeEventListener('pointerdown', onDown);
+  }, [pinned, pointer]);
   const rows = useLeaving(items);
 
   if (!sum && rows.length === 0) return null;
 
   const collapse = () => {
     setPinned(false);
-    setHover(false);
     setFocused(false);
+    pointer.reset();
     const el = document.activeElement;
     if (el instanceof HTMLElement && root.current?.contains(el)) el.blur();
   };
@@ -239,8 +291,8 @@ export const Island = observer(function Island() {
       data-open={open || undefined}
       role="region"
       aria-label="Notifications"
-      onMouseEnter={() => setHover(true)}
-      onMouseLeave={() => setHover(false)}
+      onMouseEnter={pointer.enter}
+      onMouseLeave={pointer.leave}
       onFocus={() => setFocused(true)}
       onBlur={(e) => {
         if (!root.current?.contains(e.relatedTarget as Node | null)) {
@@ -268,6 +320,7 @@ export const Island = observer(function Island() {
                 className="island-summary"
                 aria-expanded={open}
                 aria-controls={listId}
+                aria-haspopup="dialog"
                 onClick={() => setPinned((p) => !p)}
               >
                 <KindIcon
@@ -282,11 +335,11 @@ export const Island = observer(function Island() {
                 >
                   {sum.text}
                 </span>
-                {!(single?.action && !open) && (
+                {!single?.action && (
                   <ChevronDown className="island-chevron size-3.5 shrink-0 text-muted" />
                 )}
               </button>
-              {single?.action && !open && (
+              {single?.action && (
                 <Btn
                   tone={single.kind === 'question' ? 'primary' : 'tertiary'}
                   className="island-action h-7 shrink-0 rounded-full"
@@ -298,8 +351,19 @@ export const Island = observer(function Island() {
             </div>
           )
         )}
-        <div className="island-body" id={listId} aria-hidden={!open}>
-          <div className="island-clip" inert={!open}>
+      </div>
+      {!onlyUpdate && (
+        // Floats under the pill, over the page: nothing moves when it opens.
+        <div
+          className="island-pop"
+          id={listId}
+          role="dialog"
+          aria-label="Notifications"
+          aria-hidden={!open}
+          inert={!open}
+        >
+          <div className="island-pop-card">
+            <span className="island-nub" aria-hidden />
             <ul className="island-list">
               {rows.map(({ item, leaving }) => (
                 <Row key={item.id} item={item} leaving={leaving} />
@@ -328,7 +392,7 @@ export const Island = observer(function Island() {
             )}
           </div>
         </div>
-      </div>
+      )}
     </div>
   );
 });
