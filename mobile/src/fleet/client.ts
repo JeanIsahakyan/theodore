@@ -6,7 +6,7 @@
  *
  * ```text
  * start ─▶ session + org ─▶ WSS <cloud>/v1/fleet/ws (Bearer header | bearer.<token> subprotocol)
- *   challenge{nonce: 32 bytes} ─▶ hello{protocol 12, kind mobile|web, accepts_remote false,
+ *   challenge{nonce: 32 bytes} ─▶ hello{protocol 14, kind mobile|web, accepts_remote false,
  *                                       max_mode ask, projects [], spaces []}
  *   welcome ─▶ device id kept per org ─▶ reauth if the token changed meanwhile,
  *              another id than the one kept or the saved set's ─▶ adopt{previous}
@@ -71,6 +71,17 @@
  * subscribed from 0. Everything shown of it is still checked against the
  * host's pin; a delegation only decides what to subscribe to.
  *
+ * Drafts (protocol 14, docs/fleet.md "Drafts"; kept by src/state/drafts.ts):
+ *
+ * ```text
+ * welcome (or the scope's drafts read back later) ─▶ drafts_sync{since_ms: newest taken}
+ *   ─▶ every unsynced record put
+ * typed ─▶ draft_put 1 s after the last change of that key   send ─▶ the clearing at once
+ *   sealed for this device + every pinned one, signed (Draft); over 16 KB: stays here
+ * drafts{list} ─▶ writer: this device ─▶ own key; else its pin (none: dropped)
+ *   ─▶ opened with this device's X25519 key (not for it: dropped) ─▶ merged (LWW)
+ * ```
+ *
  * Heartbeat: a JS socket can't see pongs, so there's no silence timer after
  * the welcome. Native sends a ping frame every 15 s (keeps NAT and the
  * cloud's idle timer happy; a dead socket errors and closes); the
@@ -110,6 +121,16 @@ import { initialFleet, useFleetState } from '../state/fleet';
 import { log, track } from '../telemetry/log';
 import { open, peek, seal, signHello } from './crypto';
 import type { DataStorage } from './data';
+import {
+  DraftError,
+  MAX_DRAFT_RECIPIENTS,
+  MAX_DRAFT_TEXT_BYTES,
+  draftKeyOk,
+  openDraft,
+  sealDraft,
+} from './draft';
+import { appDraftSync, type DraftSync } from '../state/drafts';
+import { utf8 } from '../keys/base64';
 import {
   applyMirror,
   emptyMirror,
@@ -162,7 +183,7 @@ import type {
 
 export { FleetError } from './errors';
 
-export const PROTOCOL_VERSION = 13;
+export const PROTOCOL_VERSION = 14;
 /**
  * A subscription the cloud refused (`fleet.not_yours` naming the space: it
  * lost the space, or it is hosted for this device's earlier id) is tried
@@ -281,6 +302,13 @@ export interface FleetDeps {
   randomBytes: (n: number) => Uint8Array;
   /** The cloud's blob store (defaults to one over `fetch` and `cloudUrl`). */
   blobs?: BlobStore;
+  /**
+   * The composers' drafts this client syncs (defaults to the app's, unless
+   * `store` is a throwaway one: a short-lived client syncs none).
+   */
+  drafts: DraftSync | null;
+  /** A draft is put this long after its last change. */
+  draftPutDelayMs: number;
 }
 
 /** The part of the zustand store the client writes. */
@@ -409,6 +437,13 @@ export function createFleetClient(
     store: overrides.store ?? useFleetState,
     randomBytes: overrides.randomBytes ?? randomBytes,
     blobs: overrides.blobs,
+    drafts:
+      overrides.drafts !== undefined
+        ? overrides.drafts
+        : overrides.store
+          ? null
+          : appDraftSync,
+    draftPutDelayMs: overrides.draftPutDelayMs ?? 1000,
   };
   const t = deps.timing;
   const pins: PinStore = pinStore(deps.storage);
@@ -484,6 +519,10 @@ export function createFleetClient(
   let dialedAt = 0;
   let welcomedAt = 0;
   let dialAttempt = 0;
+  /** Drafts waiting for their put, by key. */
+  const draftTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  /** The link whose drafts were synced (`drafts_sync` sent once per link). */
+  let draftsSyncedOn: Link | null = null;
 
   const kindOf = (deviceId: string): string =>
     String(devices.find((d) => d.device_id === deviceId)?.info?.kind ?? '');
@@ -570,7 +609,7 @@ export function createFleetClient(
       for (const s of c.spaces) {
         if (s.parent && byId.has(s.parent)) continue;
         if (followedHere(s)) continue;
-        const { parent: _p, fleetSpace: _f, ...rest } = s;
+        const { parent: _p, ...rest } = s;
         rows.set(s.space, {
           ...rest,
           hostDevice,
@@ -1312,6 +1351,7 @@ export function createFleetClient(
         if (x.subscribed)
           sendMsg({ type: 'subscribe', space, since: x.lastSeq });
       }
+      syncDrafts();
       void publishDevices();
       return;
     }
@@ -1365,12 +1405,137 @@ export function createFleetClient(
         return;
       case 'my_spaces':
         return onMySpaces(msg.list);
+      case 'drafts':
+        return onDrafts(msg.list);
       default:
         // `request` / `claim_result`, or a type this build doesn't know:
         // never a target, nothing to run.
         return;
     }
   };
+
+  // ── drafts ──────────────────────────────────────────────────────────────
+  const drafts = deps.drafts;
+  /** The drafts are this link's account and org, and the link is up. */
+  const draftsLive = (): boolean =>
+    !!drafts &&
+    !!link?.welcomed &&
+    !!me &&
+    scope !== null &&
+    drafts.scope() === scope;
+
+  /** Once per link: what came after the newest taken, then what is only here. */
+  const syncDrafts = () => {
+    if (!drafts || !draftsLive() || draftsSyncedOn === link) return;
+    draftsSyncedOn = link;
+    sendMsg({ type: 'drafts_sync', since_ms: drafts.sinceMs() });
+    for (const k of drafts.unsynced()) void putDraft(k);
+  };
+
+  /** Seals `k`'s record for this device and every pinned one, and puts it. */
+  const putDraft = async (k: string) => {
+    const t = draftTimers.get(k);
+    if (t) clearTimeout(t);
+    draftTimers.delete(k);
+    if (!drafts || !draftsLive() || !draftKeyOk(k)) return;
+    const rec = drafts.get(k);
+    if (!rec || rec.synced) return;
+    // A long draft stays on this device.
+    if (utf8(rec.text).length > MAX_DRAFT_TEXT_BYTES) return;
+    const writer = me!;
+    const l = link;
+    try {
+      const key = await keys.deviceKey();
+      const pinned = (await pins.list()).slice(0, MAX_DRAFT_RECIPIENTS - 1);
+      const envelope = await sealDraft(
+        key,
+        k,
+        writer,
+        rec.updatedMs,
+        rec.text === '' ? null : { text: rec.text },
+        [
+          { deviceId: writer, publicKey: key.publicKey },
+          ...pinned
+            .filter((p) => p.deviceId !== writer)
+            .map((p) => ({ deviceId: p.deviceId, publicKey: p.publicKey })),
+        ],
+      );
+      if (link !== l || me !== writer) return;
+      if (drafts.get(k)?.updatedMs !== rec.updatedMs) return;
+      if (sendMsg({ type: 'draft_put', envelope }))
+        drafts.synced(k, rec.updatedMs, writer);
+    } catch (e) {
+      log.debug('draft not put', {
+        'error.code':
+          e instanceof DraftError ? `draft.${e.kind}` : 'draft.put_failed',
+      });
+    }
+  };
+
+  /** Drafts from the cloud: verified, opened, merged (last writer wins). */
+  const onDrafts = async (list: unknown) => {
+    if (!drafts || !draftsLive() || !Array.isArray(list)) return;
+    const own = me!;
+    const key = await keys.deviceKey();
+    for (const env of list.slice(0, 50) as unknown[]) {
+      if (!isObj(env) || typeof env.device_id !== 'string') continue;
+      const writer = env.device_id;
+      let signer: string;
+      let from: string;
+      if (writer === own) {
+        signer = key.publicKey;
+        from = platform.name;
+      } else {
+        // Only a device this one trusts writes into a composer.
+        const pin = await pins.get(writer);
+        if (!pin) continue;
+        signer = pin.publicKey;
+        from = pin.name;
+      }
+      try {
+        const o = openDraft(
+          env as unknown as SignedEnvelope,
+          signer,
+          own,
+          key.blobOpener,
+        );
+        drafts.remote(o.body.space, {
+          text: o.text,
+          updatedMs: o.body.updated_ms,
+          deviceId: writer,
+          from,
+        });
+      } catch (e) {
+        // Signed by its writer but not readable here (no key for this
+        // device): taken, so the next sync doesn't bring it again.
+        if (e instanceof DraftError && e.kind === 'not_for_me') {
+          const at = peek(env as unknown as SignedEnvelope)?.updated_ms;
+          if (typeof at === 'number') drafts.taken(at);
+        }
+      }
+    }
+  };
+
+  const offDrafts =
+    drafts?.onLocal((k, now) => {
+      if (k === null) {
+        // The scope's drafts were read back after the welcome.
+        syncDrafts();
+        return;
+      }
+      if (!draftsLive()) return;
+      const t = draftTimers.get(k);
+      if (t) clearTimeout(t);
+      if (now) {
+        draftTimers.delete(k);
+        void putDraft(k);
+        return;
+      }
+      draftTimers.set(
+        k,
+        setTimeout(() => void putDraft(k), deps.draftPutDelayMs),
+      );
+    }) ?? (() => {});
 
   // ── inbound ─────────────────────────────────────────────────────────────
   const onReply = (envelope: SignedEnvelope) => {
@@ -2733,6 +2898,9 @@ export function createFleetClient(
       liveLinks.delete(liveProbe);
       offAuth();
       offActive();
+      offDrafts();
+      for (const t of draftTimers.values()) clearTimeout(t);
+      draftTimers.clear();
     },
   };
 }

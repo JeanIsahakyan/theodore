@@ -431,6 +431,10 @@ pub(crate) struct FleetMem {
     /// (`fleet.not_yours`): subscribed again once `my_spaces` lists them
     /// (a host moved them to this device after a hub reset).
     pub refused_subs: HashSet<String>,
+    /// Draft key → the newest `updated_ms` seen for it, put from here or
+    /// taken from the hub (`fleet_drafts`): an archive's clearing stamps
+    /// past it.
+    pub drafts_seen: HashMap<String, u64>,
 }
 
 impl FleetMem {
@@ -1343,6 +1347,7 @@ impl Core {
         mem.delegations.clear();
         mem.delegations_due = false;
         mem.revoked.clear();
+        mem.drafts_seen.clear();
         mem.error = None;
         self.0.fleet.tools_on.store(false, Ordering::SeqCst);
     }
@@ -1461,6 +1466,7 @@ impl Core {
                 let _ = tokio::task::spawn_blocking(move || store.kv_set(&key, &value)).await;
                 tracing::info!(device = %device_id, "fleet connected");
                 self.fleet_on_connected(resume);
+                self.fleet_drafts_sync(org).await;
                 self.fleet_emit_status().await;
             }
             FleetInbound::Disconnected { reason, .. } => {
@@ -1549,6 +1555,7 @@ impl Core {
             ServerMessage::DeviceAdopted { device, previous } => {
                 self.fleet_on_device_adopted(&device, &previous).await
             }
+            ServerMessage::Drafts { list } => self.fleet_on_drafts(list).await,
             // Challenge and welcome are the adapter's.
             ServerMessage::Challenge { .. } | ServerMessage::Welcome { .. } => {}
             // The phone's list (protocol 12): a computer keeps its own

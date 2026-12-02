@@ -24,6 +24,7 @@ import { initialFleet } from '../state/fleet';
 import type { FleetClient, FleetSnapshot } from '../fleet/types';
 import { registerPushIn, type SweepFleet } from '../push/sweep';
 import { picksStore } from '../state/compose';
+import { draftsStorage } from '../state/drafts';
 import { create } from 'zustand';
 
 /** A sweep (every org of one account) gives up after this long. */
@@ -130,10 +131,14 @@ export function accountHooks(deps: AccountHookDeps): MultiHooks & {
         .fleet()
         .forgetSaved(scopes)
         .catch((e: unknown) => warn(`saved spaces not removed: ${String(e)}`));
-      for (const scope of scopes)
+      for (const scope of scopes) {
         void picksStore()
           .clear(scope)
           .catch(() => {});
+        void draftsStorage()
+          .clear(scope)
+          .catch(() => {});
+      }
     },
 
     async sweepInactive(accounts) {

@@ -105,7 +105,20 @@ idle_ms: number } |
  *  a person here chose (protocol 13, docs/fleet.md "Hub reset"). The
  *  cloud moves only this host's rows of this user.
  */
-{ type: "rehome"; previous: string; device: string };
+{ type: "rehome"; previous: string; device: string } |
+/**
+ *  A composer draft this device wrote: a [`DraftBody`] signed by it
+ *  ([`Domain::Draft`]), at most [`draft::MAX_DRAFT_ENVELOPE_BYTES`]
+ *  (protocol 14, docs/fleet.md "Drafts"). The cloud keeps it unless it
+ *  holds a newer one for the space (then it sends that one back in
+ *  `drafts`), and passes it to the user's other devices.
+ */
+{ type: "draft_put"; envelope: SignedEnvelope } |
+/**
+ *  Asks for the user's drafts written after `since_ms` (0: all it
+ *  keeps); the cloud answers with `drafts` frames.
+ */
+{ type: "drafts_sync"; since_ms: number };
 
 /**  What a request waiting for a person would do (`RemoteConfirm::action`). */
 export type ConfirmAction =
@@ -207,6 +220,39 @@ export type DeviceSummary = {
 };
 
 export type DismissReason = "answered_elsewhere" | "moved" | "resolved";
+
+/**  One space's draft as its last writer signed it ([`Domain::Draft`]). */
+export type DraftBody = {
+	/**
+	 *  The draft key ([`draft_key_ok`]): the space's `rs_` id when it has
+	 *  one, else `<host device id>/<local space id>`.
+	 */
+	space: string,
+	/**  The writer. */
+	device_id: string,
+	/**
+	 *  Unix ms of the edit at the writer: with `device_id`, the record's
+	 *  order (last writer wins, [`draft_newer`]).
+	 */
+	updated_ms: number,
+	/**  `None`: the draft was cleared (sent, or emptied). */
+	sealed?: SealedDraft | null,
+};
+
+/**
+ *  What a draft says, as JSON inside the ciphertext. Only the text crosses
+ *  devices: attachments stay on the device that picked them.
+ */
+export type DraftContent = {
+	text: string,
+};
+
+/**  One device's copy of the content key. */
+export type DraftKeyWrap = {
+	device_id: string,
+	/**  Base64 of the 32-byte content key and its 16-byte tag. */
+	wrapped: string,
+};
 
 /**
  *  One agent a host runs for remote spaces (docs/fleet.md "Agent, model
@@ -566,6 +612,18 @@ export type ReplyBody = {
 
 export type ReplyOutcome = { outcome: "ok"; value: unknown } | { outcome: "err"; code: string; message: string };
 
+/**  The encrypted part of a draft record. */
+export type SealedDraft = {
+	/**  Base64, 32 bytes. */
+	eph_pk: string,
+	/**  Base64, 24 bytes. */
+	nonce: string,
+	/**  Base64 of the content's JSON and its 16-byte tag. */
+	ciphertext: string,
+	/**  One per recipient, the writer included. */
+	keys: DraftKeyWrap[],
+};
+
 /**  Device ⇄ cloud, cloud side. */
 export type ServerMessage =
 /**  First frame after the upgrade: sign `nonce` (base64 of 32 random bytes). */
@@ -635,7 +693,16 @@ space?: string | null } |
  *  (protocol 12). Unsigned and informational: a device lists and
  *  subscribes from it, and shows nothing of it as a host's word.
  */
-{ type: "my_spaces"; list: MySpace[] };
+{ type: "my_spaces"; list: MySpace[] } |
+/**
+ *  Composer drafts of this user, each as its writer signed it (protocol
+ *  14, docs/fleet.md "Drafts"): another device's `draft_put` as it
+ *  lands, the answer to `drafts_sync` (newest first, at most
+ *  [`draft::MAX_DRAFTS_PER_FRAME`] a frame), or the newer record a put
+ *  lost to. A device verifies each against the writer's pin and keeps
+ *  it only if it is newer than its own ([`draft_newer`]).
+ */
+{ type: "drafts"; list: SignedEnvelope[] };
 
 /**
  *  A request body signed by its origin device. `body` is the JSON text of a

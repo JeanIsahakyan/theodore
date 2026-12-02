@@ -162,7 +162,7 @@ fn adopt_frames_are_protocol_11() {
 
 #[test]
 fn hub_reset_frames_are_protocol_13() {
-    assert_eq!(PROTOCOL_VERSION, 13);
+    const { assert!(PROTOCOL_VERSION >= 13) };
     let m = ClientMessage::Rehome {
         previous: "dev_old".into(),
         device: "dev_new".into(),
@@ -620,7 +620,7 @@ fn ops_on_any_space_are_tagged_and_on_no_cloud_space() {
         .protocol(),
         10
     );
-    assert_eq!(PROTOCOL_VERSION, 13);
+    const { assert!(PROTOCOL_VERSION >= 13) };
     assert!(
         !RemoteOp::Stop {
             space: "rs_1".into()
@@ -656,7 +656,7 @@ fn archive_ops_are_on_a_hosted_space_and_need_protocol_9() {
         assert_eq!(serde_json::to_value(&op).unwrap(), json);
         assert_eq!(serde_json::from_value::<RemoteOp>(json).unwrap(), op);
     }
-    assert_eq!(PROTOCOL_VERSION, 13);
+    const { assert!(PROTOCOL_VERSION >= 13) };
     assert_eq!(
         RemoteOp::Stop {
             space: "rs_1".into()
@@ -1220,8 +1220,182 @@ mod blobs {
         assert_eq!(ok.validate_blobs(), Ok(()));
         let v = serde_json::to_value(ReadFileResult { blob: good() }).unwrap();
         assert_eq!(v["blob"]["name"], "notes.md");
-        assert_eq!(PROTOCOL_VERSION, 13);
+        const { assert!(PROTOCOL_VERSION >= 13) };
         assert_eq!(codes::BLOB_NOT_FOUND, "fleet.blob_not_found");
         assert_eq!(codes::QUOTA, "fleet.quota");
+    }
+}
+
+// ── drafts ──────────────────────────────────────────────────────────────────
+
+mod drafts {
+    use super::*;
+    use crate::draft::{
+        self, DraftParams, MAX_DRAFT_RECIPIENTS, MAX_DRAFT_TEXT_BYTES, seal_draft_with,
+    };
+    use crate::{DraftBody, DraftContent, DraftError, draft_key_ok, draft_newer, open_draft};
+
+    const W: &str = "dev_w";
+    const R: &str = "dev_r";
+    const SPACE: &str = "rs_00000000-0000-4000-8000-0000000000aa";
+
+    fn keys() -> (DeviceKey, DeviceKey) {
+        (
+            DeviceKey::from_seed_for_vectors(&[1; 32]).unwrap(),
+            DeviceKey::from_seed_for_vectors(&[2; 32]).unwrap(),
+        )
+    }
+
+    fn text(t: &str) -> DraftContent {
+        DraftContent { text: t.into() }
+    }
+
+    #[test]
+    fn a_draft_opens_for_every_recipient_and_no_one_else() {
+        let (w, r) = keys();
+        let other = DeviceKey::from_seed_for_vectors(&[3; 32]).unwrap();
+        let recips = vec![
+            (W.to_string(), w.public_key()),
+            (R.to_string(), r.public_key()),
+        ];
+        let env = draft::seal_draft(&w, SPACE, W, 5, Some(&text("hi ✓")), &recips).unwrap();
+        // The cloud sees no text.
+        assert!(!env.body.contains("hi"));
+        let (body, c) = open_draft(&env, &w.public_key(), R, r.seed()).unwrap();
+        assert_eq!(c.unwrap().text, "hi ✓");
+        assert_eq!((body.space.as_str(), body.updated_ms), (SPACE, 5));
+        let (_, c) = open_draft(&env, &w.public_key(), W, w.seed()).unwrap();
+        assert_eq!(c.unwrap().text, "hi ✓");
+        // Not a recipient; a recipient's id with another seed; the wrong signer.
+        assert_eq!(
+            open_draft(&env, &w.public_key(), "dev_x", other.seed()),
+            Err(DraftError::NotForMe)
+        );
+        assert_eq!(
+            open_draft(&env, &w.public_key(), R, other.seed()),
+            Err(DraftError::Tamper)
+        );
+        assert!(matches!(
+            open_draft(&env, &r.public_key(), R, r.seed()),
+            Err(DraftError::Envelope(EnvelopeError::BadSignature))
+        ));
+    }
+
+    #[test]
+    fn the_content_is_bound_to_the_signed_fields() {
+        let (w, r) = keys();
+        let recips = vec![(R.to_string(), r.public_key())];
+        let p = DraftParams::random().unwrap();
+        let a = seal_draft_with(&p, &w, SPACE, W, 5, Some(&text("a")), &recips).unwrap();
+        // Another record's sealed part moved under this space, re-signed by
+        // the writer: the AAD no longer matches.
+        let mut body: DraftBody = a.peek_as().unwrap();
+        body.space = "rs_other".into();
+        let moved = SignedEnvelope::seal_as(&body, &w, Domain::Draft);
+        assert_eq!(
+            open_draft(&moved, &w.public_key(), R, r.seed()),
+            Err(DraftError::Tamper)
+        );
+        // A request signature never passes as a draft's.
+        let as_request = SignedEnvelope {
+            signature: w.sign(&Domain::Request.message(a.body.as_bytes())),
+            ..a.clone()
+        };
+        assert!(open_draft(&as_request, &w.public_key(), R, r.seed()).is_err());
+    }
+
+    #[test]
+    fn a_clearing_carries_nothing_and_opens_to_none() {
+        let (w, r) = keys();
+        let env = draft::seal_draft(&w, SPACE, W, 9, None, &[]).unwrap();
+        let (body, c) = open_draft(&env, &w.public_key(), R, r.seed()).unwrap();
+        assert!(body.sealed.is_none());
+        assert_eq!(c, None);
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&env.body).unwrap(),
+            serde_json::json!({"space": SPACE, "device_id": W, "updated_ms": 9, "sealed": null})
+        );
+    }
+
+    #[test]
+    fn bounds_hold() {
+        let (w, r) = keys();
+        let recips = vec![(R.to_string(), r.public_key())];
+        let big = "x".repeat(MAX_DRAFT_TEXT_BYTES + 1);
+        assert_eq!(
+            draft::seal_draft(&w, SPACE, W, 1, Some(&text(&big)), &recips),
+            Err(DraftError::TooLarge)
+        );
+        let max = "x".repeat(MAX_DRAFT_TEXT_BYTES);
+        // Twenty recipients and the largest text still fit one record.
+        let many: Vec<(String, String)> = (0..MAX_DRAFT_RECIPIENTS + 3)
+            .map(|i| (format!("dev_{i}"), r.public_key()))
+            .collect();
+        let env = draft::seal_draft(&w, SPACE, W, 1, Some(&text(&max)), &many).unwrap();
+        let body: DraftBody = env.peek_as().unwrap();
+        assert_eq!(body.sealed.unwrap().keys.len(), MAX_DRAFT_RECIPIENTS);
+        assert!(draft::envelope_len(&env) <= draft::MAX_DRAFT_ENVELOPE_BYTES);
+        // No usable recipient; a bad key is skipped.
+        assert_eq!(
+            draft::seal_draft(&w, SPACE, W, 1, Some(&text("a")), &[]),
+            Err(DraftError::NoRecipient)
+        );
+        let mixed = vec![
+            ("dev_bad".to_string(), "AAAA".to_string()),
+            (R.to_string(), r.public_key()),
+        ];
+        let env = draft::seal_draft(&w, SPACE, W, 1, Some(&text("a")), &mixed).unwrap();
+        let body: DraftBody = env.peek_as().unwrap();
+        assert_eq!(body.sealed.unwrap().keys.len(), 1);
+        // Keys and times.
+        assert_eq!(
+            draft::seal_draft(&w, "bad key!", W, 1, None, &[]),
+            Err(DraftError::Invalid("space"))
+        );
+        assert_eq!(
+            draft::seal_draft(&w, SPACE, W, 0, None, &[]),
+            Err(DraftError::Invalid("updated_ms"))
+        );
+    }
+
+    #[test]
+    fn draft_keys_and_order() {
+        assert!(draft_key_ok(SPACE));
+        assert!(draft_key_ok(&crate::local_draft_key("dev_1", "a1b2")));
+        for bad in [
+            "",
+            "a b",
+            "a\0",
+            &"a".repeat(draft::MAX_DRAFT_KEY_CHARS + 1),
+        ] {
+            assert!(!draft_key_ok(bad), "{bad:?}");
+        }
+        assert!(draft_newer(2, "dev_a", 1, "dev_z"));
+        assert!(draft_newer(2, "dev_b", 2, "dev_a"));
+        assert!(!draft_newer(2, "dev_a", 2, "dev_a"));
+        assert!(!draft_newer(1, "dev_z", 2, "dev_a"));
+    }
+
+    #[test]
+    fn draft_frames_round_trip() {
+        let (w, _) = keys();
+        let env = draft::seal_draft(&w, SPACE, W, 1, None, &[]).unwrap();
+        let put = ClientMessage::DraftPut {
+            envelope: env.clone(),
+        };
+        let v = serde_json::to_value(&put).unwrap();
+        assert_eq!(v["type"], "draft_put");
+        assert_eq!(serde_json::from_value::<ClientMessage>(v).unwrap(), put);
+        let sync = serde_json::json!({"type": "drafts_sync", "since_ms": 0});
+        assert_eq!(
+            serde_json::from_value::<ClientMessage>(sync).unwrap(),
+            ClientMessage::DraftsSync { since_ms: 0 }
+        );
+        let list = ServerMessage::Drafts { list: vec![env] };
+        let v = serde_json::to_value(&list).unwrap();
+        assert_eq!(v["type"], "drafts");
+        assert_eq!(serde_json::from_value::<ServerMessage>(v).unwrap(), list);
+        assert_eq!(Domain::Draft.tag(), b"theodore-fleet-draft-v3\0");
+        assert_eq!(PROTOCOL_VERSION, 14);
     }
 }
