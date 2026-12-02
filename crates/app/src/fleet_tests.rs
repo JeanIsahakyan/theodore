@@ -4371,6 +4371,9 @@ mod auto;
 #[path = "fleet_spaces_tests.rs"]
 mod spaces;
 
+#[path = "fleet_drafts_tests.rs"]
+mod drafts;
+
 // ── a device id changes (protocol 11) ─────────────────────────────────────
 
 /// A `device_adopted` from the cloud moves the spaces hosted for the old id

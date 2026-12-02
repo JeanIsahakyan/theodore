@@ -121,6 +121,15 @@ async function seed(h: Harness, user: string, tag: string): Promise<Seeded> {
     questions: [{ question: 'Which?', options: ['a', 'b'], multi: false }],
   });
   await mac1.request(mac2.id!, { op: 'stop', space });
+  await mac1.send({
+    type: 'draft_put',
+    envelope: await mac1.seal('draft', {
+      space: `${mac1.id!}/local`,
+      device_id: mac1.id!,
+      updated_ms: h.now,
+      sealed: null,
+    }),
+  });
   await h.mcp!.online({ userId: user, orgId: 'org_1' });
 
   const mcpSpace = `rs_mcp_${tag}`;

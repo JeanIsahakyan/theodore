@@ -34,6 +34,9 @@ export function PromptInput({
   leading,
   trailing,
   error,
+  hint,
+  onFocus,
+  onBlur,
   autoFocus,
   maxLength = 20_000,
   submitLabel = 'Send',
@@ -76,6 +79,7 @@ export function PromptInput({
           </Text>
         </View>
       ) : null}
+      {hint}
       <View
         className="w-full rounded-2xl border border-border bg-card"
         style={{ boxShadow: '0 2px 8px rgba(0,0,0,0.06)' }}
@@ -86,6 +90,8 @@ export function PromptInput({
           nativeID="composer"
           value={value}
           onChangeText={onChangeText}
+          onFocus={onFocus}
+          onBlur={onBlur}
           placeholder={placeholder}
           placeholderTextColor={p.muted}
           accessibilityLabel={placeholder}

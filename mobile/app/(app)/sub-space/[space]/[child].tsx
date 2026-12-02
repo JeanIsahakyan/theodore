@@ -34,11 +34,13 @@ import {
   AttachButton,
   AttachmentStrip,
   ComposerDock,
+  DraftHint,
   Conversation,
   ConversationScrollButton,
   Message,
   PromptInput,
   useAttach,
+  useDraft,
   type ConversationHandle,
 } from '../../../../src/components/chat';
 import { FileLinkProvider } from '../../../../src/components/chat/file-link';
@@ -48,6 +50,7 @@ import type {
   SubSpaceMessage,
   SubSpaceRead,
 } from '../../../../src/fleet/types';
+import { computerDraftKey } from '../../../../src/fleet/drafts';
 import { validDeviceId } from '../../../../src/fleet/rules';
 import { useServices } from '../../../../src/services';
 import { useGlassHeaderInset } from '../../../../src/shell/glassHeader';
@@ -160,13 +163,19 @@ export default function SubSpaceScreen() {
   const mirrored = useFleetState((s) => s.mirrors[parent]?.subSpaces[child]);
   const [read, setRead] = useState<SubSpaceRead | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [text, setText] = useState('');
   const [dock, setDock] = useState(DOCK_GUESS);
   const list = useRef<ConversationHandle>(null);
   const input = useRef<TextInputInstance>(null);
   const top = useGlassHeaderInset();
   const hostDevice = host?.hostDevice ?? computer?.deviceId ?? null;
   const hostName = host?.hostName ?? computer?.name ?? 'its computer';
+  // Its draft: the space's rs_ id when the computer names one, else
+  // <computer>/<local id> (docs/mobile.md "Drafts").
+  const draft = useDraft(
+    computerDraftKey(hostDevice, child, listed?.fleetSpace ?? null),
+  );
+  const text = draft.text;
+  const setText = draft.setText;
   // Files for its .context/, sealed for the host (docs/mobile.md "Files").
   const attach = useAttach(child, hostDevice);
   // Your messages the host hasn't shown yet, under the child's id
@@ -289,7 +298,7 @@ export default function SubSpaceScreen() {
     const t = text.trim();
     if (!t || !canSubmit) return;
     const { refs, files } = attach.take();
-    setText('');
+    draft.clear();
     const key = addSend({
       space: child,
       text: t,
@@ -410,6 +419,13 @@ export default function SubSpaceScreen() {
           <PromptInput
             value={text}
             onChangeText={setText}
+            onFocus={draft.onFocus}
+            onBlur={draft.onBlur}
+            hint={
+              draft.hint ? (
+                <DraftHint from={draft.hint.from} onUse={draft.use} />
+              ) : null
+            }
             onSubmit={send}
             placeholder={
               status === 'running'

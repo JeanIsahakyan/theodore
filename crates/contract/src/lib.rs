@@ -686,6 +686,10 @@ pub enum Ephemeral {
     FleetConfirmDone {
         id: String,
     },
+    /// A space's composer draft from the hub (docs/fleet.md "Drafts").
+    FleetDraft {
+        draft: FleetDraft,
+    },
     /// One line of a space command's output (docs/config.md); the last
     /// lines are kept per space and returned by `space_logs`.
     SpaceLog {
@@ -1320,6 +1324,8 @@ pub fn types() -> specta::Types {
         .register::<FleetSendRequest>()
         .register::<FleetAnswerRequest>()
         .register::<FleetPresenceRequest>()
+        .register::<FleetDraftPut>()
+        .register::<FleetDraft>()
         .register::<FleetRemoteSpace>()
         .register::<RemoteSubSpace>()
         .register::<RemoteSubSpaceStatus>()

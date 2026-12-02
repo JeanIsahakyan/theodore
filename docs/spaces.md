@@ -177,6 +177,15 @@ The goal box is a space's composer: `/` lists the skills a space of this
 project would see (yours and the repo's at its default branch,
 `project_skills`), and a picked skill becomes the first message.
 
+**Drafts.** What you type stays where you typed it: each space's composer
+keeps its text (and the files picked for it) when you leave the space, and
+after a restart; Send clears it. The text also reaches your other devices
+through the fleet, end-to-end encrypted, and a newer draft from one of them
+replaces the box's text unless you're typing in it (then "Newer draft from
+<device> · Use"). The goal box keeps its draft on this device only, until a
+space starts. Files stay on this device, in memory. See docs/fleet.md
+"Drafts".
+
 **What the chips pick is this space's alone.** Agent, model, effort and mode
 start from your settings (`agents.chat`, `agents.<id>.model`,
 `agents.<id>.effort`, Edit) and write none of them; nothing remembers the
