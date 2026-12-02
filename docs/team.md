@@ -59,8 +59,11 @@ yet). Once the plans PR lands the adapter is: `team()` ─▶
 `plansClient(env, orgId).entitlements(orgId, now)` (`limits.teamFeatures`,
 `seats`, upgrade url `PRICING_URL`), `seatsChanged()` ─▶ `syncSeats(orgId,
 seats)` (`cloud/src/billing/seats.ts`); no plan numbers are duplicated here.
-`memberCapCheck(teamFor)` returns the `(orgId, userId)` check that
-`canStart` calls.
+`memberCapCheck(teamFor)` returns the `(orgId, userId)` check; the plans
+client runs it before the Plans DO reserves a lease
+(`plansClient(env, org, { memberCap: memberCapCheck(teamFor) })`), and a
+refusal passes through as `team.policy_blocked`. The Plans DO never calls
+`ORG_TEAM`, so plans work with team off.
 
 ## Roles
 
