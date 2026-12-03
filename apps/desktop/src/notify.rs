@@ -2,7 +2,10 @@
 //! (docs/spaces.md, Notifications).
 //!
 //! ```text
-//! UI ── notify_space(space, title, body) ──▶ Notifier::show
+//! UI ── notify_space(space, title, body) ──▶ SpaceNotices::replace
+//!   │    the space's previous notification ──▶ Notifier::withdraw
+//!   ▼    (one per space in Notification Center, the newest)
+//!   Notifier::show
 //!   macOS app bundle ── mac-notification-sys, a thread waits per notification
 //!   │    click ──▶ focus_main ──▶ emit `open-space` <id> ──▶ UI opens the space
 //!   │    returns true: the UI keeps no fallback
@@ -13,7 +16,8 @@
 //!        click ──▶ the issue opens in the browser
 //! ```
 
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 
 use tauri::{AppHandle, Emitter, Runtime};
 
@@ -21,6 +25,7 @@ use tauri::{AppHandle, Emitter, Runtime};
 pub const EVENT_OPEN_SPACE: &str = "open-space";
 
 /// What the notification says.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Notice {
     pub title: String,
     pub body: Option<String>,
@@ -34,6 +39,23 @@ pub trait Notifier: Send + Sync {
     /// Shows `notice`. `true` when a click on it will run `on_click`;
     /// `false` when this notifier can't tell (the click is lost).
     fn show(&self, notice: Notice, on_click: OnClick) -> bool;
+
+    /// Takes `notice` back out of Notification Center, when this notifier
+    /// can (a newer one about the same space replaces it). Default: no-op.
+    fn withdraw(&self, _notice: &Notice) {}
+}
+
+/// The last notification shown per space: a newer one about the same
+/// space replaces it instead of piling up next to it.
+#[derive(Default)]
+pub struct SpaceNotices(Mutex<HashMap<String, Notice>>);
+
+impl SpaceNotices {
+    /// Records `notice` as `space`'s current one; the one it replaces.
+    pub fn replace(&self, space: &str, notice: &Notice) -> Option<Notice> {
+        let mut last = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        last.insert(space.to_owned(), notice.clone())
+    }
 }
 
 /// What a click does to the app window.
@@ -44,14 +66,19 @@ pub trait SpaceWindow: Send + 'static {
     fn open_space(&self, space: &str);
 }
 
-/// Shows `notice` for `space`; a click focuses the window, then opens the
-/// space. Returns whether the click will be reported.
+/// Shows `notice` for `space`, withdrawing the space's previous one; a
+/// click focuses the window, then opens the space. Returns whether the
+/// click will be reported.
 pub fn notify_space(
     notifier: &dyn Notifier,
+    last: &SpaceNotices,
     window: impl SpaceWindow,
     space: String,
     notice: Notice,
 ) -> bool {
+    if let Some(previous) = last.replace(&space, &notice) {
+        notifier.withdraw(&previous);
+    }
     notifier.show(
         notice,
         Box::new(move || {
@@ -228,6 +255,8 @@ mod slots {
 mod mac {
     use mac_notification_sys::{Notification, NotificationResponse};
 
+    use objc2::runtime::AnyObject;
+
     use super::slots::Slots;
     use super::{Notice, Notifier, OnClick};
 
@@ -293,6 +322,69 @@ mod mac {
             }
             wait && spawned.is_ok()
         }
+
+        #[allow(unsafe_code)]
+        fn withdraw(&self, notice: &Notice) {
+            objc2::rc::autoreleasepool(|_| {
+                // SAFETY: plain `NSUserNotificationCenter` / `NSArray` /
+                // `NSString` messages on objects the center hands out; the
+                // array (autoreleased, inside this pool) keeps every
+                // notification alive while it is removed.
+                unsafe { withdraw_delivered(notice) }
+            });
+        }
+    }
+
+    /// Removes the delivered notifications that say what `notice` says. The
+    /// crate gives them random identifiers, so title and text are what
+    /// identify them; a waiting thread then sees its notification gone and
+    /// ends.
+    #[allow(unsafe_code)]
+    unsafe fn withdraw_delivered(notice: &Notice) {
+        use objc2::msg_send;
+        use objc2::runtime::{AnyClass, AnyObject};
+
+        let Some(class) = AnyClass::get(c"NSUserNotificationCenter") else {
+            return;
+        };
+        let center: *mut AnyObject = unsafe { msg_send![class, defaultUserNotificationCenter] };
+        if center.is_null() {
+            return;
+        }
+        let delivered: *mut AnyObject = unsafe { msg_send![center, deliveredNotifications] };
+        if delivered.is_null() {
+            return;
+        }
+        let count: usize = unsafe { msg_send![delivered, count] };
+        let body = notice.body.as_deref().unwrap_or("");
+        let mut gone = Vec::new();
+        for i in 0..count {
+            let n: *mut AnyObject = unsafe { msg_send![delivered, objectAtIndex: i] };
+            let title = unsafe { text(msg_send![n, title]) };
+            let message = unsafe { text(msg_send![n, informativeText]) };
+            if title == notice.title && message == body {
+                gone.push(n);
+            }
+        }
+        for n in gone {
+            let () = unsafe { msg_send![center, removeDeliveredNotification: n] };
+        }
+    }
+
+    /// An `NSString` as UTF-8; nil is empty.
+    #[allow(unsafe_code)]
+    unsafe fn text(s: *mut AnyObject) -> String {
+        use objc2::msg_send;
+        if s.is_null() {
+            return String::new();
+        }
+        let p: *const std::ffi::c_char = unsafe { msg_send![s, UTF8String] };
+        if p.is_null() {
+            return String::new();
+        }
+        unsafe { std::ffi::CStr::from_ptr(p) }
+            .to_string_lossy()
+            .into_owned()
     }
 }
 
@@ -307,6 +399,7 @@ mod tests {
     #[derive(Default)]
     struct FakeNotifier {
         shown: Mutex<Vec<(String, Option<String>, OnClick)>>,
+        withdrawn: Mutex<Vec<Notice>>,
     }
 
     impl Notifier for FakeNotifier {
@@ -317,6 +410,40 @@ mod tests {
                 .push((notice.title, notice.body, on_click));
             true
         }
+
+        fn withdraw(&self, notice: &Notice) {
+            self.withdrawn.lock().unwrap().push(notice.clone());
+        }
+    }
+
+    #[test]
+    fn a_space_keeps_one_notification_the_newest() {
+        let notifier = FakeNotifier::default();
+        let last = SpaceNotices::default();
+        let notice = |title: &str| Notice {
+            title: title.into(),
+            body: None,
+        };
+        let window = FakeWindow::default();
+        notify_space(&notifier, &last, window.clone(), "a".into(), notice("A"));
+        notify_space(&notifier, &last, window.clone(), "b".into(), notice("B"));
+        // Nothing replaced yet: two spaces, two notifications.
+        assert!(notifier.withdrawn.lock().unwrap().is_empty());
+
+        notify_space(
+            &notifier,
+            &last,
+            window.clone(),
+            "a".into(),
+            notice("A: question"),
+        );
+        assert_eq!(*notifier.withdrawn.lock().unwrap(), [notice("A")]);
+        assert_eq!(notifier.shown.lock().unwrap().len(), 3);
+        notify_space(&notifier, &last, window, "a".into(), notice("A done"));
+        assert_eq!(
+            *notifier.withdrawn.lock().unwrap(),
+            [notice("A"), notice("A: question")]
+        );
     }
 
     #[derive(Clone, Default)]
@@ -342,6 +469,7 @@ mod tests {
 
         assert!(notify_space(
             &notifier,
+            &SpaceNotices::default(),
             window.clone(),
             "sp1".into(),
             notice
@@ -416,7 +544,13 @@ mod tests {
             title: "fix: turn failed".into(),
             body: Some("boom".into()),
         };
-        assert!(!notify_space(&Blind, window.clone(), "sp1".into(), notice));
+        assert!(!notify_space(
+            &Blind,
+            &SpaceNotices::default(),
+            window.clone(),
+            "sp1".into(),
+            notice
+        ));
         assert!(window.0.lock().unwrap().is_empty());
     }
 

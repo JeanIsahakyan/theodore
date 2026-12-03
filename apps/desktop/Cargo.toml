@@ -69,7 +69,8 @@ tauri = { workspace = true, features = ["test"] }
 theodore-app = { workspace = true, features = ["testkit"] }
 
 # The workspace's lints, except `unsafe_code` is `deny`, not `forbid`: the
-# AppKit calls in src/chrome.rs and src/terminate.rs opt in where needed.
+# AppKit calls in src/chrome.rs, src/terminate.rs and src/notify.rs opt in
+# where needed.
 [lints.rust]
 unsafe_code = "deny"
 

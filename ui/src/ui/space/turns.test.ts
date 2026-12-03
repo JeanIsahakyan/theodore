@@ -5,7 +5,7 @@ import {
   NOTIFY_KEY,
   archivedSpacesIn,
   nativeNotice,
-  turnEnded,
+  spaceNotice,
   notifyOn,
   spaceOfReview,
   lastAgentTurn,
@@ -274,9 +274,9 @@ describe('notifications', () => {
       title: 'fix',
       body: 'Plan ready',
     });
-    expect(turnEnded(before, ended({ after: 'b' }))).toEqual({
-      level: 'info',
-      text: 'fix: changes ready',
+    expect(spaceNotice(before, ended({ after: 'b' }))).toEqual({
+      kind: 'done',
+      title: 'fix · changes ready',
     });
     // Stopped before its checkpoint: no new turn, so nothing to claim.
     const logged = ended({ after: 'b' });
@@ -286,9 +286,9 @@ describe('notifications', () => {
     // Stopped after it: logged, but Stop is no outcome, whatever it left.
     for (const turn of [{ stopped: true }, { after: 'b', stopped: true }]) {
       expect(nativeNotice(before, ended(turn))).toEqual({ title: 'fix' });
-      expect(turnEnded(before, ended(turn))).toEqual({
-        level: 'info',
-        text: 'fix',
+      expect(spaceNotice(before, ended(turn))).toEqual({
+        kind: 'done',
+        title: 'fix',
       });
     }
   });

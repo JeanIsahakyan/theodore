@@ -1,10 +1,11 @@
+import { autorun } from 'mobx';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { AppInfo, UpdateInfo } from '../gen/contract';
 import { RootStore } from '../stores/RootStore';
 import { FakeTransport } from '../test/fakeTransport';
 import { setTransport } from './transport';
 import { setCommandFailureHandler } from './api';
-import { checkFailureText, checkForUpdates, type Toaster } from './updateCheck';
+import { CHECK_KEY, checkFailureText, checkForUpdates } from './updateCheck';
 
 const APP: AppInfo = {
   version: '0.1.6',
@@ -15,37 +16,31 @@ const APP: AppInfo = {
   update: null,
 };
 
-/** Records every toast line, by id, latest text last. */
-class FakeToaster implements Toaster {
-  readonly log: { id: string; text: string; variant?: string }[] = [];
-  private n = 0;
-  show(text: string, opts: { variant?: string }) {
-    const id = `t${++this.n}`;
-    this.log.push({ id, text, variant: opts.variant });
-    return id;
-  }
-  update(id: string, text: string, opts: { variant?: string }) {
-    this.log.push({ id, text, variant: opts.variant });
-  }
-  readonly closed: string[] = [];
-  close(id: string) {
-    this.closed.push(id);
-  }
-  texts() {
-    return this.log.map((t) => t.text);
-  }
+/** Every line the check's island item showed, in order. */
+function record(store: RootStore) {
+  const log: { id: number; title: string; kind: string }[] = [];
+  const stop = autorun(() => {
+    const i = store.island.items.find((n) => n.key === CHECK_KEY);
+    if (i) log.push({ id: i.id, title: i.title, kind: i.kind });
+  });
+  return {
+    log,
+    stop,
+    texts: () => log.map((l) => l.title),
+    open: () => store.island.items.some((n) => n.key === CHECK_KEY),
+  };
 }
 
 let transport: FakeTransport;
 let store: RootStore;
-let toaster: FakeToaster;
+let toaster: ReturnType<typeof record>;
 
 beforeEach(() => {
   transport = new FakeTransport();
   setTransport(transport);
   store = new RootStore();
   store.ephemeral.setAppInfo(APP);
-  toaster = new FakeToaster();
+  toaster = record(store);
 });
 
 afterEach(() => {
@@ -66,31 +61,33 @@ const update = (over: Partial<UpdateInfo> = {}): UpdateInfo => ({
 describe('checkForUpdates', () => {
   it('says checking, then that the running version is up to date', async () => {
     transport.queueResult('check_update', null);
-    await checkForUpdates(store, toaster);
+    await checkForUpdates(store);
     expect(toaster.texts()).toEqual([
       'Checking for updates…',
       'Theodore 0.1.6 is up to date',
     ]);
-    // One toast, updated in place.
-    expect(new Set(toaster.log.map((t) => t.id)).size).toBe(1);
+    // One item, replaced in place.
+    expect(store.island.items.filter((n) => n.key === CHECK_KEY)).toHaveLength(
+      1,
+    );
   });
 
-  it('says downloading while the shell downloads, then leaves it to the pill', async () => {
+  it('says downloading while the shell downloads, then leaves it to the update item', async () => {
     transport.onCall('check_update', async () => {
       // The shell's `update` event before the download starts.
       store.ephemeral.setUpdate(update({ downloaded: false }));
       await Promise.resolve();
       return update();
     });
-    await checkForUpdates(store, toaster);
+    await checkForUpdates(store);
     expect(toaster.texts()).toEqual([
       'Checking for updates…',
       'Downloading Theodore 0.1.7…',
     ]);
-    expect(toaster.closed).toEqual(['t1']);
+    expect(toaster.open()).toBe(false);
   });
 
-  it('gives the reason a check failed, without a second raw toast', async () => {
+  it('gives the reason a check failed, without a second raw notice', async () => {
     const raw: string[] = [];
     setCommandFailureHandler((f) => raw.push(f.message));
     transport.onCall('check_update', () => {
@@ -99,11 +96,10 @@ describe('checkForUpdates', () => {
         message: "couldn't check for updates: no release for darwin-aarch64",
       };
     });
-    await checkForUpdates(store, toaster);
-    expect(toaster.log.at(-1)).toEqual({
-      id: 't1',
-      text: 'Couldn’t check for updates: no release for darwin-aarch64',
-      variant: 'danger',
+    await checkForUpdates(store);
+    expect(toaster.log.at(-1)).toMatchObject({
+      title: 'Couldn’t check for updates: no release for darwin-aarch64',
+      kind: 'error',
     });
     expect(raw).toEqual([]);
   });
@@ -119,13 +115,13 @@ describe('checkForUpdates', () => {
         message: "couldn't check for updates: error sending request",
       };
     });
-    await checkForUpdates(store, toaster);
+    await checkForUpdates(store);
     expect(toaster.texts().at(-1)).toBe('You’re offline');
   });
 
-  it('adds no toast when an update is already installed: the pill says it', async () => {
+  it('adds nothing when an update is already installed: the island says it', async () => {
     store.ephemeral.setUpdate(update());
-    await checkForUpdates(store, toaster);
+    await checkForUpdates(store);
     expect(toaster.texts()).toEqual([]);
     expect(transport.calls).toEqual([]);
   });

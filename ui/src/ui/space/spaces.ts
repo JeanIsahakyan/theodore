@@ -174,24 +174,37 @@ function failedWhat(next: Pick<Space, 'updating'>): string {
   return next.updating ? 'update has conflicts left' : 'turn failed';
 }
 
-/** A turn just ended (running → anything else): what to tell you if you're
- *  not looking at the space. `null` when nothing finished. */
-export function turnEnded(
-  prev: BeforeEnd | undefined,
-  next: EndedFields,
-): { level: 'info' | 'error'; text: string } | null {
+/** What the island says about a space that changed, `null` when nothing
+ *  happened: its agent asks something ("fix needs an answer" + the
+ *  question), its turn failed ("fix: turn failed" + the error), or its
+ *  turn ended ("fix · changes ready"; a Stop is no outcome: "fix"). */
+export function spaceNotice(
+  prev: (BeforeEnd & Pick<Space, 'question'>) | undefined,
+  next: EndedFields & Pick<Space, 'question'>,
+): {
+  kind: 'question' | 'error' | 'done';
+  title: string;
+  detail?: string;
+} | null {
+  const q = questionAsked(prev, next);
+  if (q) {
+    const title = `${spaceTitle(next)} needs an answer`;
+    return q.body
+      ? { kind: 'question', title, detail: q.body }
+      : { kind: 'question', title };
+  }
   if (prev?.status !== 'running' || next.status === 'running') return null;
   if (next.status === 'failed') {
-    return {
-      level: 'error',
-      text: `${spaceTitle(next)}: ${failedWhat(next)}${next.error ? ` — ${plainError(next.error)}` : ''}`,
-    };
+    const title = `${spaceTitle(next)}: ${failedWhat(next)}`;
+    return next.error
+      ? { kind: 'error', title, detail: plainError(next.error) }
+      : { kind: 'error', title };
   }
   const outcome = turnOutcome(prev, next);
   return {
-    level: 'info',
-    text: outcome
-      ? `${spaceTitle(next)}: ${outcome.toLowerCase()}`
+    kind: 'done',
+    title: outcome
+      ? `${spaceTitle(next)} · ${outcome.toLowerCase()}`
       : spaceTitle(next),
   };
 }

@@ -1547,7 +1547,7 @@ pub fn take_pending_space(
 }
 
 /// Shows a space's "turn finished" notification while the window is in the
-/// background; a click brings the window forward and emits `open-space`
+/// background, replacing the space's previous one; a click brings the window forward and emits `open-space`
 /// with the space id. `true` when the click will be reported, `false` when
 /// it can't be (the UI then opens the space on the next window focus).
 #[tauri::command]
@@ -1559,11 +1559,13 @@ pub async fn notify_space(
     body: Option<String>,
     app: AppHandle,
     notifier: State<'_, Arc<dyn crate::notify::Notifier>>,
+    last: State<'_, crate::notify::SpaceNotices>,
 ) -> Result<bool, CommandError> {
     op.run(async move {
         use crate::notify::{MainWindow, Notice};
         Ok(crate::notify::notify_space(
             notifier.inner().as_ref(),
+            last.inner(),
             MainWindow(app),
             space,
             Notice { title, body },

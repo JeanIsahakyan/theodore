@@ -79,9 +79,13 @@ const FixCiButton = observer(function FixCiButton({
     setBusy(true);
     try {
       await api.spaceFixCi({ space: space.id });
-      store.ephemeral.toast(`Sent to ${spaceTitle(space)}`, 'info', {
-        label: 'Open',
-        onAction: () => store.ui.go({ name: 'space', id: space.id }),
+      store.notify({
+        kind: 'info',
+        title: `Sent to ${spaceTitle(space)}`,
+        action: {
+          label: 'Open',
+          onAction: () => store.ui.go({ name: 'space', id: space.id }),
+        },
       });
     } catch {
       // toasted by api.ts

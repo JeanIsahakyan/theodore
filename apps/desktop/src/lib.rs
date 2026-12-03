@@ -363,6 +363,7 @@ pub fn run(
                 });
             }
             app.manage(notify::for_app(&handle));
+            app.manage(notify::SpaceNotices::default());
             // Every quit pauses the running agents first, then exits
             // (`restart`): ⌘Q / Dock / AppleEvent / log out on macOS go
             // through `terminate`, signals through `quit`, the rest through

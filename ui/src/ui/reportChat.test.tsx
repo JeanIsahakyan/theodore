@@ -90,8 +90,8 @@ describe('reporting from a chat', () => {
     store.ui.openModal('report-problem');
     store.reportDrafted({ ...agents, id: 'a2' });
     expect(store.ui.reportDraft).toBeNull();
-    const toast = store.ephemeral.toasts.at(-1);
-    expect(toast?.text).toBe(
+    const toast = store.island.items.at(-1);
+    expect(toast?.title).toBe(
       'The agent drafted a problem report: it opens when this window closes',
     );
     toast?.action?.onAction();
@@ -113,7 +113,7 @@ describe('reporting from a chat', () => {
     store.reportDrafted(a1); // the event twice: held once
     store.reportDrafted(a2);
     // The toast is gone (timed out); the drafts are not.
-    store.ephemeral.toasts.forEach((t) => store.ephemeral.dismissToast(t.id));
+    store.island.items.forEach((t) => store.island.dismiss(t.id));
     expect(store.ui.modal).toBe('snooze');
     expect(store.ui.heldReports.map((d) => d.id)).toEqual(['a1', 'a2']);
 

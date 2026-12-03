@@ -800,16 +800,17 @@ const ShipControls = observer(function ShipControls({
       const s = await api.shipSpace({ space: space.id, action, title: t });
       setOpen(false);
       const where = s.shipped?.branch ?? s.branch;
-      store.ephemeral.toast(
-        action === 'merge_locally'
-          ? `Merged into ${where}`
-          : action === 'keep_branch'
-            ? `Wrote branch ${where}`
-            : action === 'push'
-              ? `Pushed to ${where}`
-              : `Pushed ${where}; opening the PR…`,
-        'info',
-      );
+      store.notify({
+        kind: 'done',
+        title:
+          action === 'merge_locally'
+            ? `Merged into ${where}`
+            : action === 'keep_branch'
+              ? `Wrote branch ${where}`
+              : action === 'push'
+                ? `Pushed to ${where}`
+                : `Pushed ${where}; opening the PR…`,
+      });
     } catch {
       // toasted by api.ts; the popover stays open to retry
     } finally {
@@ -1257,7 +1258,7 @@ const SpaceComposer = observer(function SpaceComposer({
 
   const attachTerminal = () =>
     void attachTerminalMention(space.id, files, (text) =>
-      store.ephemeral.toast(text, 'info'),
+      store.notify({ kind: 'info', warn: true, title: text }),
     );
   // `@` mentions another space (docs/spaces.md "Mentions"); a space on
   // another device takes none, like files.

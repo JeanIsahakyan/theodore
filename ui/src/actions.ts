@@ -558,9 +558,10 @@ export async function decideTask(
  *  every Done/Snooze/Archive-type action below, all of which are one undo
  *  step (wrapped in `undo.run`) by the time this fires. */
 function toastWithUndo(store: RootStore, text: string): void {
-  store.ephemeral.toast(text, 'info', {
-    label: 'Undo',
-    onAction: () => void store.sync.undo.undo(),
+  store.notify({
+    kind: 'info',
+    title: text,
+    action: { label: 'Undo', onAction: () => void store.sync.undo.undo() },
   });
 }
 
@@ -703,9 +704,10 @@ function announceUpdate(store: RootStore, info: AppInfo): void {
   localStorage.setItem(LAST_VERSION, info.version);
   const notes = updateNotes(previous, info);
   if (!notes) return;
-  store.ephemeral.toast(`Updated to ${info.version}`, 'info', {
-    label: "What's new",
-    onAction: () => void openExternal(notes),
+  store.notify({
+    kind: 'info',
+    title: `Updated to ${info.version}`,
+    action: { label: "What's new", onAction: () => void openExternal(notes) },
   });
 }
 
@@ -723,10 +725,11 @@ export async function openPr(
   const host = prUrlHost(url);
   if (host && !isHostOn(store, host)) {
     const name = host === 'gitlab' ? 'GitLab' : 'Bitbucket';
-    store.ephemeral.toast(
-      `${name} links open once ${name} is on in Settings → Labs.`,
-      'warn',
-    );
+    store.notify({
+      kind: 'info',
+      warn: true,
+      title: `${name} links open once ${name} is on in Settings → Labs.`,
+    });
     return null;
   }
   try {
@@ -867,7 +870,7 @@ export async function rerunCheck(
 ): Promise<void> {
   try {
     await api.rerunCheck(req);
-    store.ephemeral.toast('Re-running check…', 'info');
+    store.notify({ kind: 'info', title: 'Re-running check…' });
   } catch {
     // toasted by api.ts
   }

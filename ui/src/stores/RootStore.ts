@@ -18,13 +18,14 @@ import {
 } from '../core/api';
 import { DraftStore } from './DraftStore';
 import { EphemeralStore } from './EphemeralStore';
+import { IslandStore, type NotifyInput } from './IslandStore';
 import { FleetStore } from './FleetStore';
 import { TeamStore } from './TeamStore';
 import { UiStore } from './UiStore';
 import { AutomationStore } from './AutomationStore';
 import { WorkspaceStore } from './WorkspaceStore';
 import { ALL } from '../core/workspaces';
-import { watchSpaceTurns } from '../ui/space/mode';
+import { watchSpaceTurns, windowFocused } from '../ui/space/mode';
 import { watchPresence } from '../ui/fleet/presence';
 import { planLimitFrom } from '../core/planLimit';
 import { openExternal } from '../core/openExternal';
@@ -32,7 +33,9 @@ import { openExternal } from '../core/openExternal';
 export class RootStore {
   readonly sync = new SyncClient();
   readonly models: ModelAccessors = modelAccessors(this.sync.pool);
-  readonly ephemeral = new EphemeralStore();
+  /** The notification island (`notify`); before `ephemeral`, which uses it. */
+  readonly island = new IslandStore();
+  readonly ephemeral = new EphemeralStore(this.island);
   /** Spaces across your devices (docs/fleet.md). */
   readonly fleet = new FleetStore();
   /** The team org of the active account (docs/team.md). */
@@ -60,6 +63,23 @@ export class RootStore {
     limit: 64,
   });
 
+  constructor() {
+    this.island.configure({
+      // Nothing to add about the space you are looking at.
+      quiet: (space) =>
+        this.ui.route.name === 'space' &&
+        this.ui.route.id === space &&
+        windowFocused(),
+      openSpace: (id) => this.ui.go({ name: 'space', id }),
+    });
+  }
+
+  /** Shows a notice in the island; its id, or `null` when it adds nothing
+   *  (the quiet rule). */
+  notify(n: NotifyInput): number | null {
+    return this.island.notify(n);
+  }
+
   private unlistenEphemeral: (() => void) | undefined;
   private unlistenUpdate: (() => void) | undefined;
   private disposeTitle: (() => void) | undefined;
@@ -76,13 +96,17 @@ export class RootStore {
       // Over a plan limit: say it with the way out, not as a raw error.
       const limit = planLimitFrom(f.code, f.message);
       if (limit) {
-        this.ephemeral.toast(limit.text, 'error', {
-          label: 'Upgrade',
-          onAction: () => openExternal(limit.url),
+        this.notify({
+          kind: 'error',
+          title: limit.text,
+          action: {
+            label: 'Upgrade',
+            onAction: () => openExternal(limit.url),
+          },
         });
         return;
       }
-      this.ephemeral.handle({ type: 'toast', level: 'error', text: f.message });
+      this.notify({ kind: 'error', title: f.message });
     });
     // A command turned away for want of a sign-in: the session ended and
     // its event got lost, so ask again; the gate then shows.
@@ -168,21 +192,22 @@ export class RootStore {
   /** A chat report was drafted (`report_draft`): the report window opens
    *  on it, wherever you are — but an agent's draft never replaces a
    *  window you have open (a report you're writing included): it waits,
-   *  and opens when that window closes (`UiStore.holdReport`); its toast
+   *  and opens when that window closes (`UiStore.holdReport`); its notice
    *  offers it sooner. */
   reportDrafted(draft: ReportDraft): void {
     if (!draft.by_agent || this.ui.modal === null) {
       this.ui.openReport(draft);
     } else if (this.ui.reportDraft?.id !== draft.id) {
       this.ui.holdReport(draft);
-      this.ephemeral.toast(
-        'The agent drafted a problem report: it opens when this window closes',
-        'info',
-        {
+      this.notify({
+        kind: 'info',
+        title:
+          'The agent drafted a problem report: it opens when this window closes',
+        action: {
           label: 'Review',
           onAction: () => this.ui.openReport(draft),
         },
-      );
+      });
     }
   }
 
