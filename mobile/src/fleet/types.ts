@@ -10,6 +10,7 @@ import type {
   FleetMode,
   MachineSize,
   McpAuto,
+  MirroredSubSpace,
   QueuedMessageAction,
 } from '../gen/fleet';
 import type { CloudOfferView } from '../ui/cloud';
@@ -164,6 +165,12 @@ export interface SpaceView {
    * it last arrived here. Set when published, never saved.
    */
   activeAt?: number;
+  /**
+   * Its host lists it as a sub-space of another space: browsed in that
+   * parent's screen, not a row of the drawer. Set when published, never
+   * saved.
+   */
+  nested?: boolean;
 }
 
 export type LineKind =
@@ -257,8 +264,11 @@ export interface ComputerSpaceView {
   activeAt: number;
   /** The computer is online now; else its last known rows, dimmed. */
   online: boolean;
-  /** Its sub-spaces on that computer (any depth), as listed. */
-  subSpaces: { space: string; title: string; status: string }[];
+  /**
+   * Its live sub-spaces on that computer (any depth, parents first), as
+   * listed: shown in its screen's tree, counted on its row.
+   */
+  subSpaces: MirroredSubSpace[];
 }
 
 export interface FleetSnapshot {

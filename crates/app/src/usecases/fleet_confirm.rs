@@ -153,19 +153,20 @@ impl Core {
     /// auto mode (read now, from `pin`) lets it through, a daemon refuses
     /// it, else the same prompt as a request's, for `REQUEST_WINDOW_MS`.
     /// `view` names the action; its id, device, deadline are filled here.
+    /// `true`: a person said yes (not auto mode).
     pub(crate) async fn fleet_confirm_hosted(
         &self,
         pin: &TrustedDevice,
         mode: FleetMode,
         view: FleetConfirm,
-    ) -> Result<(), Refusal> {
+    ) -> Result<bool, Refusal> {
         if self.fleet_auto_covers(pin, Some(mode)) {
             tracing::info!(
                 origin = %pin.device_id,
                 mode = %self.fleet_auto_note(pin, Some(mode)),
                 "auto (sub-space tool)"
             );
-            return Ok(());
+            return Ok(false);
         }
         if self.fleet_nobody_here() {
             return Err(denied(
@@ -180,7 +181,7 @@ impl Core {
             expires_at_ms: now.saturating_add(REQUEST_WINDOW_MS),
             ..view
         };
-        self.fleet_confirm_prompt(view).await
+        self.fleet_confirm_prompt(view).await.map(|()| true)
     }
 
     /// Shows `view` here and on the delegates, and waits for Allow, Deny

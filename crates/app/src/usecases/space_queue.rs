@@ -83,7 +83,10 @@ impl Core {
     }
 
     /// Stores `req` as the last queued message of the space. Caller holds
-    /// the space's queue lock and has validated the message.
+    /// the space's queue lock and has validated the message. `hosted`:
+    /// sent for another device, what its turn runs with when it comes
+    /// (`space_hosted_turn`), stored first.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) async fn queue_message(
         &self,
         space: &Space,
@@ -92,6 +95,7 @@ impl Core {
         attachments: Vec<theodore_contract::Attachment>,
         mentions: Vec<theodore_contract::SpaceMention>,
         from: Option<theodore_contract::FromSpace>,
+        hosted: Option<&crate::usecases::space_hosted_turn::HostedTurn>,
     ) -> AppResult<String> {
         let queue = self.queued_messages(&space.id).await?;
         let seq = queue
@@ -102,6 +106,10 @@ impl Core {
             .unwrap_or(0)
             + 1;
         let id = uuid::Uuid::new_v4().to_string();
+        // Before the message is: it never waits without them.
+        if let Some(h) = hosted {
+            self.set_hosted_turn(&id, Some(h)).await?;
+        }
         let message = ChatMessage {
             id: id.clone(),
             pr: space_chat_key(&space.id),
@@ -181,6 +189,10 @@ impl Core {
         match req.action {
             QueuedAction::Cancel => {
                 let remote = self.fleet_queued_take(&message.id).is_some();
+                // Sent for another device: what it would have run with goes too.
+                if matches!(self.hosted_turn_of(&message.id).await, Ok(Some(_))) {
+                    let _ = self.set_hosted_turn(&message.id, None).await;
+                }
                 self.apply(vec![NewAction {
                     model: models::CHAT_MESSAGE.into(),
                     model_id: message.id.clone(),

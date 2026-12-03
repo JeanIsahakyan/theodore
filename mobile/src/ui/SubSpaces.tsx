@@ -82,10 +82,14 @@ const Row = memo(function Row({
 export function SubSpaces({
   root,
   subs,
+  openFrom = root,
 }: {
   /** The followed space's `rs_` id: its children name it as their parent. */
   root: string;
   subs: Readonly<Record<string, MirroredSubSpace>>;
+  /** What a row's screen is opened under (`/sub-space/<openFrom>/<child>`):
+   *  the followed space, or the computer (`dev_…`) for a computer's space. */
+  openFrom?: string;
 }) {
   const p = usePalette();
   const rows = useMemo(() => subSpaceRows(root, subs), [root, subs]);
@@ -102,7 +106,7 @@ export function SubSpaces({
         Sub-spaces
       </Text>
       {rows.map((r) => (
-        <Row key={r.sub.space} row={r} root={root} />
+        <Row key={r.sub.space} row={r} root={openFrom} />
       ))}
     </View>
   );

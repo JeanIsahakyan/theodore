@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import type { ComputerSpaceView, SpaceView } from '../src/fleet/types';
+import type {
+  ComputerSpaceView,
+  ConnectionState,
+  SpaceView,
+} from '../src/fleet/types';
+import type { MirroredSubSpace } from '../src/gen/fleet';
 import {
   COMPUTERS_SECTION,
   computerSections,
@@ -8,6 +13,7 @@ import {
   dayGroup,
   drawerClosesOn,
   initials,
+  refreshNote,
   spaceDot,
   spaceSections,
   swipeOpensOn,
@@ -195,8 +201,15 @@ describe('computerSections', () => {
 });
 
 describe('computerSubSummary', () => {
-  const sub = (status: string) => ({ space: status, title: status, status });
-  const of = (subSpaces: { space: string; title: string; status: string }[]) =>
+  const sub = (status: string): MirroredSubSpace => ({
+    space: status,
+    parent: 'a',
+    title: status,
+    status,
+    mode: 'edit',
+    done: false,
+  });
+  const of = (subSpaces: MirroredSubSpace[]) =>
     computerSubSummary({
       hostDevice: 'dev_mac',
       hostName: 'mac-A',
@@ -210,11 +223,45 @@ describe('computerSubSummary', () => {
       online: true,
       subSpaces,
     });
-  it('counts them, and the running ones', () => {
+  it('counts the live ones, with those running or waiting', () => {
     expect(of([])).toBeNull();
     expect(of([sub('idle')])).toBe('1 sub-space');
-    expect(of([sub('running'), sub('setting_up'), sub('idle')])).toBe(
-      '3 sub-spaces, 2 running',
+    expect(of([sub('running'), sub('setting_up'), sub('question')])).toBe(
+      '3 sub-spaces, 2 running, 1 waiting',
     );
+    expect(of([sub('idle'), { ...sub('x'), done: true }])).toBe('1 sub-space');
+  });
+});
+
+describe('spaceSections, top-level only', () => {
+  it('leaves out a space its host lists as a sub-space', () => {
+    const list = [
+      space('top', { activeAt: at(15) }),
+      space('child', { activeAt: at(15), nested: true }),
+    ];
+    expect(
+      spaceSections(list, now).flatMap((s) => s.data.map((x) => x.space)),
+    ).toEqual(['top']);
+  });
+});
+
+describe('refreshNote', () => {
+  const OFF = 'Not connected';
+  const note = (
+    refreshError: string | null,
+    connection: ConnectionState,
+    refreshing = false,
+  ) => refreshNote({ refreshError, refreshing, connection, offlineText: OFF });
+  it('says "not connected" only while the link is down', () => {
+    expect(note(OFF, 'connecting')).toBe(OFF);
+    expect(note(OFF, 'off')).toBe(OFF);
+    expect(note(OFF, 'connected')).toBeNull();
+  });
+  it('keeps other notes, and hides all while pulling', () => {
+    expect(note("Couldn't list the spaces on mac-A.", 'connected')).toBe(
+      "Couldn't list the spaces on mac-A.",
+    );
+    expect(note(OFF, 'connecting', true)).toBeNull();
+    expect(note(null, 'off')).toBeNull();
   });
 });

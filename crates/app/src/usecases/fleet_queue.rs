@@ -30,6 +30,7 @@ use crate::core::Core;
 use crate::usecases::fleet::{fleet_mode, mode_str};
 use crate::usecases::fleet_confirm::needs_person;
 use crate::usecases::fleet_host::{Refusal, app_refusal};
+use crate::usecases::space_hosted_turn::lower_mode;
 use crate::usecases::space_limits::notice_text;
 use crate::usecases::spaces::space_chat_key;
 
@@ -55,6 +56,15 @@ pub(crate) struct RemoteQueued {
     /// A person here said yes to it (Claude via cloud, Edit or Run): that
     /// yes stands. Allowed by auto mode instead, auto must still cover it.
     pub person: bool,
+}
+
+/// Who sent a queued message for another device, as its drop notice
+/// names it: the sending space.
+fn hosted_sender(message: &ChatMessage) -> String {
+    message.from_space.as_ref().map_or_else(
+        || "another device".to_string(),
+        |f| format!("space \"{}\"", f.title),
+    )
 }
 
 pub(crate) fn busy() -> Refusal {
@@ -163,8 +173,9 @@ impl Core {
     }
 
     /// Right before queued `message` runs in `space`: `false` when it came
-    /// from another device whose rights no longer cover it, and it was
-    /// dropped (a notice row says why). Caller holds the queue lock.
+    /// from another device whose rights no longer cover it — or from a
+    /// space acting for one (`space_hosted_turn`) —, and it was dropped (a
+    /// notice row says why). Caller holds the queue lock.
     pub(crate) async fn fleet_queued_may_run(&self, space: &Space, message: &ChatMessage) -> bool {
         let q = self
             .0
@@ -174,22 +185,34 @@ impl Core {
             .unwrap_or_else(|p| p.into_inner())
             .get(&message.id)
             .cloned();
-        let Some(q) = q else {
-            return true;
-        };
-        let Some(why) = self.fleet_queued_refusal(space, &q).await else {
-            return true;
+        let (origin, from, why) = match q {
+            Some(q) => match self.fleet_queued_refusal(space, &q).await {
+                Some(why) => (q.origin, q.name, why),
+                None => return true,
+            },
+            None => match self.hosted_turn_of(&message.id).await {
+                Ok(None) => return true,
+                Ok(Some(h)) => {
+                    let mode = lower_mode(h.mode, space.mode);
+                    match self.hosted_turn_refusal(&h, mode).await {
+                        Some(why) => (h.origin, hosted_sender(message), why),
+                        None => return true,
+                    }
+                }
+                Err(e) => (
+                    String::new(),
+                    hosted_sender(message),
+                    format!("what it was sent with can't be read: {e}"),
+                ),
+            },
         };
         tracing::info!(
             space = %space.id,
-            origin = %q.origin,
+            origin = %origin,
             reason = %why,
             "dropped a queued message from another device"
         );
-        let notice = ChatNotice::RemoteDropped {
-            from: q.name.clone(),
-            reason: why,
-        };
+        let notice = ChatNotice::RemoteDropped { from, reason: why };
         let now = self.0.deps.clock.now();
         let row = ChatMessage {
             id: uuid::Uuid::new_v4().to_string(),
@@ -236,6 +259,7 @@ impl Core {
         // Not deleted: it stays refused, so it never runs on a lost drop.
         if applied.is_ok() {
             self.fleet_queued_take(&message.id);
+            let _ = self.set_hosted_turn(&message.id, None).await;
             // Its files came with it: gone with it.
             self.fleet_remove_context_files(space, &message.attachments)
                 .await;

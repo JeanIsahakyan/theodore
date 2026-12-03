@@ -6,6 +6,7 @@ import {
   subSpaceRows,
   subSpaceState,
   subSpaceSummary,
+  subTreeUnder,
 } from '../src/ui/subSpaceTree';
 
 const ROOT = 'rs_root';
@@ -98,7 +99,7 @@ describe('subSpaceRows', () => {
 });
 
 describe('subSpaceSummary', () => {
-  it('counts every level, running and waiting apart', () => {
+  it('counts every live level, running and waiting apart', () => {
     const subs = byId(
       sub('a'),
       sub('a1', 'a', { status: 'idle', done: true }),
@@ -106,8 +107,24 @@ describe('subSpaceSummary', () => {
       sub('c', ROOT, { status: 'setting_up' }),
       sub('d', ROOT, { status: 'failed' }),
     );
-    expect(subSpaceCounts(subs)).toEqual({ total: 5, running: 2, waiting: 1 });
-    expect(subSpaceSummary(subs)).toBe('5 sub-spaces, 2 running, 1 waiting');
+    // a1 is merged: in the tree, not in the count.
+    expect(subSpaceCounts(subs)).toEqual({ total: 4, running: 2, waiting: 1 });
+    expect(subSpaceSummary(subs)).toBe('4 sub-spaces, 2 running, 1 waiting');
+  });
+
+  it('counts none of the merged or shipped ones (the "28 sub-spaces")', () => {
+    const merged = Array.from({ length: 27 }, (_, i) =>
+      sub(`m${i}`, ROOT, { status: 'idle', done: true }),
+    );
+    const subs = byId(sub('live', ROOT, { status: 'idle' }), ...merged);
+    expect(subSpaceSummary(subs)).toBe('1 sub-space');
+    expect(subSpaceSummary(byId(...merged))).toBeNull();
+    // An array (a computer's listed tree) counts the same.
+    expect(subSpaceCounts([sub('a'), sub('b', ROOT, { done: true })])).toEqual({
+      total: 1,
+      running: 1,
+      waiting: 0,
+    });
   });
 
   it('does not count archived rows', () => {
@@ -131,6 +148,24 @@ describe('subSpaceSummary', () => {
     );
     expect(subSpaceSummary(byId(sub('a'), sub('b'), sub('c', 'a')))).toBe(
       '3 sub-spaces, 3 running',
+    );
+  });
+});
+
+describe('subTreeUnder', () => {
+  it('keeps what is under the root, at any depth, nothing else', () => {
+    const subs = byId(
+      sub('a'),
+      sub('a1', 'a'),
+      sub('a11', 'a1'),
+      sub('b'),
+      sub('x', 'y'),
+      sub('y', 'x'),
+    );
+    expect(Object.keys(subTreeUnder('a', subs)).sort()).toEqual(['a1', 'a11']);
+    expect(Object.keys(subTreeUnder('a11', subs))).toEqual([]);
+    expect(Object.keys(subTreeUnder(ROOT, Object.values(subs))).sort()).toEqual(
+      ['a', 'a1', 'a11', 'b'],
     );
   });
 });
