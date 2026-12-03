@@ -8,11 +8,10 @@
  * [⌕ Search spaces            ]
  * Today
  *   Fix the login redirect   ●      ● running (accent) / waiting (warning) / failed (red)
- *   3 sub-spaces, 1 running          its sub-spaces, when it has any
+ *   mac-A · 3 sub-spaces, 1 running  its computer; its live sub-spaces, if any
+ *   Port the parser  ●               a computer's own space: the same row,
+ *   mac-B, offline                   ─▶ /computer/<dev>/<id>; offline: dimmed
  * Yesterday · Previous 7 days · Older
- * On your computers                 the trusted computers' other spaces
- *   Port the parser  ●               ─▶ the sub-space screen (read_space)
- *   mac-A · 2 sub-spaces              a computer offline: its last rows, dimmed
  * ──────────────────────────────
  * ▢ Devices
  * (JI) Jean · Acme         ⇅  ⚙     account row ─▶ the Accounts sheet (switch
@@ -20,6 +19,10 @@
  *
  * No "New space" row: the ✎ button in the main header, on Home and every
  * space, is the one way to start one.
+ *
+ * One list (`drawerSections`, src/ui/drawer.ts): the spaces this phone
+ * started or follows and the ones its computers list, each once, by last
+ * activity.
  *
  * Archive (docs/mobile.md "Archive"; items: `spaceMenuItems` in
  * src/ui/spaceMenu.ts): a long press on a row (iOS / Android), a right-click
@@ -55,17 +58,19 @@ import { REFRESH_OFFLINE_TEXT } from '../fleet/client';
 import type { ComputerSpaceView, SpaceView } from '../fleet/types';
 import { useServices } from '../services';
 import { useAuthState } from '../shell/AppProviders';
-import { spaceHref, subSpaceHref } from '../shell/navigate';
+import { computerSpaceHref, spaceHref } from '../shell/navigate';
 import { useFleetState } from '../state/fleet';
 import {
   COMPUTERS_REFRESH_MS,
-  computerSections,
   computerSpaceDot,
   computerSubSummary,
+  drawerSections,
   initials,
+  isTracked,
   refreshNote,
+  rowDetail,
+  rowKey,
   spaceDot,
-  spaceSections,
   type SpaceDot,
 } from '../ui/drawer';
 import { useAccounts } from './accounts/use-accounts';
@@ -198,11 +203,16 @@ function SpaceItem({
   const badge = useMemo(() => sourceBadge(source), [source]);
   const items = useMemo(() => spaceMenuItems(space, devices), [space, devices]);
   const [hovered, setHovered] = useState(false);
+  // Its computer offline (and known): its last state, dimmed.
+  const online =
+    devices.find((d) => d.deviceId === space.hostDevice)?.online ?? true;
   const dot = spaceDot(space);
   const title = spaceTitle(space) || 'Untitled space';
+  const detail = rowDetail(space.hostName, online, summary);
   const label = [
     title,
     badge?.a11y ?? null,
+    `on ${online ? space.hostName : `${space.hostName}, offline`}`,
     dot ? DOT_LABEL[dot] : null,
     summary,
   ]
@@ -233,9 +243,10 @@ function SpaceItem({
           android_ripple={{ color: p.border }}
           className={
             android
-              ? `mx-3 ${summary ? 'h-14' : 'h-12'} flex-row items-center gap-2 overflow-hidden rounded-full px-4 ${active ? 'bg-primary/15' : ''}`
+              ? `mx-3 h-14 flex-row items-center gap-2 overflow-hidden rounded-full px-4 ${active ? 'bg-primary/15' : ''}`
               : `mx-2 flex-row items-center gap-2 rounded-[10px] px-4 py-2.5 active:bg-accent ${active ? 'bg-muted' : ''}`
           }
+          style={online ? undefined : { opacity: 0.5 }}
         >
           <View className="flex-1">
             <Text
@@ -244,9 +255,9 @@ function SpaceItem({
             >
               {title}
             </Text>
-            {summary ? (
+            {detail ? (
               <Text numberOfLines={1} className="text-xs text-muted-foreground">
-                {summary}
+                {detail}
               </Text>
             ) : null}
           </View>
@@ -261,7 +272,8 @@ function SpaceItem({
   );
 }
 
-/** A space of a computer this device doesn't follow: opens like a sub-space. */
+/** A space of a computer this device doesn't follow: the same row, read by
+ *  its local id on the computer when opened. */
 function ComputerItem({
   space,
   active,
@@ -302,7 +314,7 @@ function ComputerItem({
           {title}
         </Text>
         <Text numberOfLines={1} className="text-xs text-muted-foreground">
-          {[where, subs].filter(Boolean).join(' · ')}
+          {rowDetail(space.hostName, space.online, subs)}
         </Text>
       </View>
       {dot ? (
@@ -311,9 +323,6 @@ function ComputerItem({
     </Pressable>
   );
 }
-
-type DrawerItem = SpaceView | ComputerSpaceView;
-const followed = (x: DrawerItem): x is SpaceView => 'startedHere' in x;
 
 function SearchField({
   value,
@@ -428,10 +437,7 @@ export function DrawerContent({
   const [query, setQuery] = useState('');
   const now = useMinute();
   const sections = useMemo(
-    (): { title: string; data: DrawerItem[] }[] => [
-      ...spaceSections(spaces, now, query),
-      ...computerSections(computerSpaces, query),
-    ],
+    () => drawerSections(spaces, computerSpaces, now, query),
     [spaces, computerSpaces, now, query],
   );
   const searching = query.trim() !== '';
@@ -469,9 +475,7 @@ export function DrawerContent({
       <SectionList
         className="flex-1"
         sections={sections}
-        keyExtractor={(s) =>
-          followed(s) ? s.space : `${s.hostDevice}/${s.space}`
-        }
+        keyExtractor={rowKey}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -496,8 +500,8 @@ export function DrawerContent({
           </Text>
         )}
         renderItem={({ item }) => {
-          if (!followed(item)) {
-            const to = subSpaceHref(item.hostDevice, item.space);
+          if (!isTracked(item)) {
+            const to = computerSpaceHref(item.hostDevice, item.space);
             return (
               <ComputerItem
                 space={item}

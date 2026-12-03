@@ -18,6 +18,7 @@ describe('signed-in routes', () => {
       'activity-sheet.tsx',
       'automation/',
       'computer-picker.tsx',
+      'computer/',
       'devices.tsx',
       'file/',
       'index.tsx',
@@ -49,6 +50,12 @@ describe('signed-in routes', () => {
     expect(readdirSync(join(app, 'sub-space'))).toEqual(['[space]']);
     expect(readdirSync(join(app, 'sub-space', '[space]'))).toEqual([
       '[child].tsx',
+    ]);
+    // A computer's own space, by its local id there:
+    // /computer/<device>/<id>, a root screen like a space (☰).
+    expect(readdirSync(join(app, 'computer'))).toEqual(['[device]']);
+    expect(readdirSync(join(app, 'computer', '[device]'))).toEqual([
+      '[space].tsx',
     ]);
     // Settings at /settings, its drill-down pages under it.
     expect(readdirSync(join(app, 'settings')).sort()).toEqual([
@@ -82,14 +89,15 @@ describe('signed-in routes', () => {
       'activity-sheet',
       'accounts-sheet',
       'sub-space/[space]/[child]',
+      'computer/[device]/[space]',
       'file/[space]',
     ])
       expect(stack).toContain(`name="${name}"`);
   });
 
-  it('polls a sub-space from its host while in front', () => {
+  it("polls a sub-space or a computer's space from its host while in front", () => {
     const screen = readFileSync(
-      join(app, 'sub-space', '[space]', '[child].tsx'),
+      join(__dirname, '..', 'src', 'components', 'remote-space.tsx'),
       'utf8',
     );
     expect(screen).toContain('useFocusEffect');
@@ -97,6 +105,32 @@ describe('signed-in routes', () => {
     expect(screen).toMatch(/fleet\s*\.readSpace\(/);
     expect(screen).toMatch(/fleet\s*\.sendTo\(/);
     expect(screen).toMatch(/fleet\s*\.answerSpace\(/);
+  });
+
+  it("gives a computer's space the main header (☰), a sub-space Back", () => {
+    const route = (...p: string[]) => readFileSync(join(app, ...p), 'utf8');
+    // The computer's space: the remote screen as a root…
+    expect(route('computer', '[device]', '[space].tsx')).toMatch(
+      /<RemoteSpaceScreen[^>]*\broot\b/,
+    );
+    // …a sub-space: the same screen, pushed.
+    expect(route('sub-space', '[space]', '[child].tsx')).not.toMatch(
+      /<RemoteSpaceScreen[^>]*\broot\b/,
+    );
+    // A root draws MainHeader (☰ ─▶ the drawer), never the pushed header.
+    const screen = readFileSync(
+      join(__dirname, '..', 'src', 'components', 'remote-space.tsx'),
+      'utf8',
+    );
+    expect(screen).toContain(
+      'if (root) return <MainHeader title={title} subtitle={subtitle} />;',
+    );
+    // In the stack: the options of a space (Home's, a fade, no swipe back),
+    // not the pushed ones.
+    const stack = route('_layout.tsx');
+    expect(stack).toMatch(
+      /name="computer\/\[device\]\/\[space\]"\s*options=\{\{ \.\.\.home, title: 'Space', animation: 'fade' \}\}/,
+    );
   });
 
   it('presents the picker sheets as form sheets with detents', () => {
