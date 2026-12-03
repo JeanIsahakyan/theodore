@@ -10,8 +10,17 @@
 #   offline    - a DNS failure on stderr, exit 1
 #   offline_hang - a refused connection on stderr, then silence (retrying forever)
 #   offline_recovered - a refused connection on stderr, then output with a pause, exit 0
+#   flood DIR  - writes its pid to DIR/agent, then stdout lines without end
+#   stubborn DIR - ignores SIGTERM; starts a "tool shell" in a process group
+#                of its own that ignores SIGTERM too, stdout to /dev/null (as
+#                Claude Code's shell tool calls run); pids to DIR/agent, DIR/tool
+#   stubborn_late DIR - as stubborn, but the tool moves to its own group a
+#                second after the agent's first line
+#   leaky DIR  - one line, then a background child in its own group keeps
+#                stdout open; pids to DIR/agent, DIR/tool; then sleeps
 
 mode="${1:-normal}"
+dir="$2"
 
 case "$mode" in
   offline)
@@ -64,6 +73,40 @@ case "$mode" in
   bigline)
     head -c 3000000 /dev/zero | tr '\0' 'a'
     exit 0
+    ;;
+  flood)
+    echo $$ > "$dir/agent"
+    while :; do echo '{"line":1}'; done
+    ;;
+  stubborn)
+    echo $$ > "$dir/agent"
+    trap '' TERM
+    # The tool names itself only once it sits in its own group, and the
+    # agent speaks only after that: a slow perl start (macOS CI) cannot
+    # leave the stop racing the group change.
+    perl -e '$SIG{TERM} = "IGNORE"; setpgrp(0, 0);
+      open(my $f, ">", "$ARGV[0].tmp") or die; print $f "$$\n"; close $f;
+      rename("$ARGV[0].tmp", $ARGV[0]) or die; while (1) { sleep 1 }' "$dir/tool" > /dev/null 2>&1 < /dev/null &
+    while [ ! -s "$dir/tool" ]; do sleep 0.05; done
+    echo '{"line":1}'
+    while :; do sleep 1; done
+    ;;
+  stubborn_late)
+    echo $$ > "$dir/agent"
+    trap '' TERM
+    # The tool leaves the agent's group a second after the agent spoke:
+    # still in it when the stop sends SIGTERM, in its own group by SIGKILL.
+    perl -e '$SIG{TERM} = "IGNORE"; sleep 1; setpgrp(0, 0); while (1) { sleep 1 }' > /dev/null 2>&1 < /dev/null &
+    echo $! > "$dir/tool"
+    echo '{"line":1}'
+    while :; do sleep 1; done
+    ;;
+  leaky)
+    echo $$ > "$dir/agent"
+    sleep 300 &
+    echo $! > "$dir/tool"
+    echo '{"line":1}'
+    sleep 300
     ;;
   *)
     echo "unknown mode: $mode" 1>&2
