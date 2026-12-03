@@ -2643,6 +2643,12 @@ pub struct FakeLive {
     /// The answer to the next `stop_task`, when set.
     refuse_stop: Mutex<Option<String>>,
     killed: tokio_util::sync::CancellationToken,
+    /// Sent before the next message is taken, one by one, as the real
+    /// runner does: it takes a message only between two sends.
+    backlog: Mutex<Vec<AgentEvent>>,
+    /// The next message is never taken (a CLI not reading its stdin).
+    hold_next: std::sync::atomic::AtomicBool,
+    held: Mutex<Vec<tokio::sync::oneshot::Sender<()>>>,
 }
 
 impl FakeLive {
@@ -2661,6 +2667,17 @@ impl FakeLive {
             while let Some(m) = messages.recv().await {
                 match m {
                     theodore_ports::SteerMessage::Text { text, delivered } => {
+                        let backlog = std::mem::take(&mut *me.backlog.lock().unwrap());
+                        for e in backlog {
+                            me.emit(e).await;
+                        }
+                        if me
+                            .hold_next
+                            .swap(false, std::sync::atomic::Ordering::SeqCst)
+                        {
+                            me.held.lock().unwrap().push(delivered);
+                            continue;
+                        }
                         me.steered.lock().unwrap().push(text);
                         let _ = delivered.send(());
                     }
@@ -2705,6 +2722,18 @@ impl FakeLive {
     /// The process exited (its events end).
     pub fn close(&self) {
         self.events.lock().unwrap().take();
+    }
+
+    /// Sent before the next message is taken, blocking on a full channel
+    /// as the real runner does (a background subagent streaming meanwhile).
+    pub fn backlog_before_next_message(&self, events: Vec<AgentEvent>) {
+        *self.backlog.lock().unwrap() = events;
+    }
+
+    /// The next message is never taken: its sender waits for good.
+    pub fn hold_next_message(&self) {
+        self.hold_next
+            .store(true, std::sync::atomic::Ordering::SeqCst);
     }
 
     /// Played when the turn is stopped with `interrupt`.

@@ -66,6 +66,58 @@ pub fn signal_process(pid: u32, signal: Signal) -> io::Result<()> {
     signal::kill(target(pid)?, signal.nix()).map_err(io::Error::from)
 }
 
+/// The process groups under `root` other than its own: what its children
+/// (and theirs) moved to with `setsid`/`setpgid` — Claude Code's shell tool
+/// calls each get one. Read from `ps`, so only a snapshot: call it while
+/// `root` lives (an orphan is re-parented to launchd and drops out). Never
+/// the caller's own group, nor 0 or 1.
+pub async fn descendant_groups(root: u32) -> Vec<u32> {
+    let out = match tokio::process::Command::new("ps")
+        .args(["-A", "-o", "pid=", "-o", "ppid=", "-o", "pgid="])
+        .output()
+        .await
+    {
+        Ok(o) if o.status.success() => o.stdout,
+        _ => return Vec::new(),
+    };
+    groups_under(
+        root,
+        &String::from_utf8_lossy(&out),
+        getpgrp().as_raw() as u32,
+    )
+}
+
+/// [`descendant_groups`] over `ps -o pid=,ppid=,pgid=` lines.
+fn groups_under(root: u32, ps: &str, own: u32) -> Vec<u32> {
+    let rows: Vec<(u32, u32, u32)> = ps
+        .lines()
+        .filter_map(|l| {
+            let mut it = l.split_whitespace().map(|n| n.parse::<u32>().ok());
+            Some((it.next()??, it.next()??, it.next()??))
+        })
+        .collect();
+    let mut tree = vec![root];
+    let mut i = 0;
+    while i < tree.len() {
+        let parent = tree[i];
+        for &(pid, ppid, _) in &rows {
+            if ppid == parent && !tree.contains(&pid) {
+                tree.push(pid);
+            }
+        }
+        i += 1;
+    }
+    let mut groups: Vec<u32> = rows
+        .iter()
+        .filter(|(pid, _, pgid)| *pid != root && tree.contains(pid) && *pgid != root)
+        .map(|(_, _, pgid)| *pgid)
+        .filter(|g| *g > 1 && *g != own)
+        .collect();
+    groups.sort_unstable();
+    groups.dedup();
+    groups
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -91,6 +143,43 @@ mod tests {
         signal_group(child.id(), Signal::Kill).unwrap();
         let status = child.wait().unwrap();
         assert!(!status.success());
+    }
+
+    #[test]
+    fn groups_under_follow_the_tree_not_the_group() {
+        // 10 the agent (its group 10); 11 a shell in its group; 20 a tool
+        // shell in its own session, 21 its `sleep`; 30 someone else's.
+        let ps = "  10   1  10\n  11  10  10\n  20  10  20\n  21  20  20\n  30   1  30\n  40  21  40\n  50  10  99\n";
+        assert_eq!(groups_under(10, ps, 99), vec![20, 40], "own group skipped");
+        assert_eq!(groups_under(30, ps, 99), Vec::<u32>::new());
+    }
+
+    #[tokio::test]
+    async fn a_child_in_a_session_of_its_own_is_found() {
+        use std::os::unix::process::CommandExt;
+        // sh (own group) ─▶ sleep in a new group, as a shell tool call is.
+        let mut child = std::process::Command::new("sh")
+            .args([
+                "-c",
+                "perl -e 'setpgrp(0,0); exec \"sleep\", \"30\"' & wait",
+            ])
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        let mut groups = Vec::new();
+        for _ in 0..50 {
+            groups = descendant_groups(child.id()).await;
+            if !groups.is_empty() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        assert_eq!(groups.len(), 1, "the sleep's own group");
+        for g in &groups {
+            signal_group(*g, Signal::Kill).unwrap();
+        }
+        signal_group(child.id(), Signal::Kill).unwrap();
+        let _ = child.wait();
     }
 
     #[test]

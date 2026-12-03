@@ -1410,7 +1410,11 @@ mod drafts {
             (R.to_string(), r.public_key()),
         ];
         let env = draft::seal_draft(&w, SPACE, W, 5, Some(&text("hi ✓")), &recips).unwrap();
-        // The cloud sees no text (base64 may hold "hi" by chance; never "✓").
+        // The cloud sees no text. Check the whole plaintext, never a short
+        // ASCII piece of it: the body is random base64, which holds a
+        // two-letter run like "hi" in about one seal of twenty. The space
+        // and "✓" are outside the base64 alphabet, so this cannot match by
+        // chance.
         assert!(!env.body.contains("hi ✓"));
         let (body, c) = open_draft(&env, &w.public_key(), R, r.seed()).unwrap();
         assert_eq!(c.unwrap().text, "hi ✓");

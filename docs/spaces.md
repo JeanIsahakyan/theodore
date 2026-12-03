@@ -1031,7 +1031,18 @@ turn start ──┴─▶ agent · model · mode · effort ─▶ check
 - **Stop** cancels the run (SIGTERM → 5 s → SIGKILL, existing lifecycle), waits
   for the process to go, then checkpoints whatever was edited as "turn N
   (stopped)". Until then the space is still running: Undo and a new turn wait.
-  Nothing is lost; messages queued behind it run after it (§8).
+  Nothing is lost; messages queued behind it run after it (§8). The signals
+  go to the agent's process group and to every group under it: Claude Code
+  runs each shell tool call in a session of its own, which a group signal
+  alone misses (a `while true; …; sleep; done` kept a stopped turn alive).
+  The tree is read before SIGTERM and again before SIGKILL: a tool shell
+  forked just before the stop may join its own group only later (a slow
+  start on macOS), and one read alone left it running. Nothing a stop waits on can hold it: a send into a full event channel or a
+  write into a stdin the CLI stopped reading gives way to the cancel.
+- **An agent process that dies under a turn** (killed from outside, crashed)
+  is reaped at once, even while something it started still holds its stdout
+  (that gets 2 s, then is killed, `agent.stdout_held`); the turn ends as
+  failed, never stays running on a zombie.
 - **Resume** = send another message. The space keeps one agent session and
   each turn continues it (below), so the agent still has the files it read,
   the commands it ran and its todo list; a different agent picks up from the
@@ -1300,6 +1311,20 @@ task ends ─▶ FollowUp ─▶ space free?
 (`control_request {subtype: interrupt}`) and the tasks go on; with no tasks
 running, the process ends, as before. An interrupt not answered in 10 s falls
 back to killing the process, tasks included, and the rows say lost.
+
+A turn handed to a kept process reads the process's events while its
+message is written. It didn't, once: a background subagent filled the event
+channel, the runner waited to send into it and never wrote the message, and
+the turn waited for that write without looking at Stop:
+
+```
+turn ──write prompt, wait "delivered"──▶ runner ──send event──▶ full channel
+  ▲                                         │                       │
+  └──────── nobody reads ◀──────────────────┴───── nobody reads ◀───┘
+```
+
+Now the events go to the turn's buffer meanwhile, and a Stop (or a restart's
+pause) during the hand-over ends the turn as any stop does.
 Per task (`space_stop_task`): writes `stop_task` and waits for the CLI's
 `control_response` (10 s); a refusal or a timeout is a toast. Stopped tasks get
 no follow-up. The product event is `space_action` `stop_task`.
@@ -1541,10 +1566,10 @@ space_merge {child}   (own child · settled · same project · not shipped on it
 | `space_start {goal, project?, mode?, agent?, model?, effort?, name?}` | a child: project default the caller's, mode default Edit, agent / model / effort default the caller's (above) | an Edit or Run turn, `spaces.sub_spaces` on |
 | `space_send {space, message, mode?}` | a message to any other space here (a child or not), queued like yours while it runs, shown and told as from this space | same |
 | `space_wait {spaces, timeout_ms?}` | until one of the children settles, ≤ 10 min | every turn, `spaces.sub_spaces` on |
-| `space_stop {space}` | stop a child's turn | an Edit or Run turn, `spaces.sub_spaces` on |
+| `space_stop {space}` | stop the turn of a sub-space under this one (a child, or a child's child) | an Edit or Run turn, `spaces.sub_spaces` on |
 | `space_answer {space, ask, answer}` | answer the question waiting in any other space here; its agent reads `answered_by` | same |
 | `space_merge {space}` | a child's change into this worktree as uncommitted edits, three-way: `from`, `to`, files changed (+/−), `conflicts`, a `note`; the child is then merged into this space | same |
-| `space_archive {space, force?}` | archives a sub-space under this one (a child, or a child's child), as Archive does (§7): edits checkpointed, worktree removed, branch and PR kept, a live-children slot freed. Only when you ask to archive or clean up | same |
+| `space_archive {space, force?}` | archives a sub-space under this one (a child, or a child's child), as Archive does (§7): edits checkpointed, worktree removed, branch and PR kept, a live-children slot freed. With `force`, one already stopped is archived once its turn ended (≤ 45 s); one nobody stopped is still refused. Only when you ask to archive or clean up | same |
 | `space_unarchive {space}` | brings one of those back (§7 Unarchive) | same |
 
 | Rule | Refused with |
@@ -1562,14 +1587,14 @@ space_merge {child}   (own child · settled · same project · not shipped on it
 | ask: an answer within `spaces.ask_timeout_secs` | `sub_spaces.timeout` |
 | depth ≤ `spaces.max_depth` (default 2; a top-level space is 0) | `sub_spaces.depth` |
 | live (not archived, not done) children per space < `spaces.max_children` (default 5), counted under one lock | `sub_spaces.children` |
-| wait, stop, merge: own children only, not grandchildren | `sub_spaces.not_child` |
+| wait, merge: own children only, not grandchildren | `sub_spaces.not_child` |
 | merge: not while the child's turn or setup runs | `sub_spaces.running` |
 | merge: not mid update from base in the child, nor with a rebase, merge or unmerged files in this worktree | `sub_spaces.busy` |
 | merge: the child works on this space's project, here (not a mirror) | `sub_spaces.project` |
 | merge: the child wasn't shipped on its own (a PR, Merge locally, Keep as branch) | `sub_spaces.shipped` |
 | merge: the child has changes, or new turns since the last merge | `sub_spaces.nothing_new` |
-| archive, unarchive: a space under this one (any depth), never another's or this space itself | `sub_spaces.not_child` |
-| archive: not while its turn or setup runs ("space_stop it first") | `sub_spaces.running` |
+| stop, archive, unarchive: a space under this one (any depth), never another's or this space itself | `sub_spaces.not_child` |
+| archive: not while its setup or its turn runs ("space_stop it first"); with `force`, a turn already stopped is waited for, and refused only if it still runs 45 s later | `sub_spaces.running` |
 | archive: not with turns neither merged into this space (since its fork, or the last merge) nor shipped on its own, unless `force: true`; the refusal says what is set aside (files, +/−) and that its branch keeps them | `sub_spaces.unmerged` |
 | unarchive: the space is archived | `sub_spaces.not_archived` |
 | `spaces.sub_spaces` off (default on): the eight tools unlisted (`space_ask` stays) | `sub_spaces.off` |

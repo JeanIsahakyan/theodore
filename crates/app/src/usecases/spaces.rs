@@ -1736,7 +1736,7 @@ async fn stream_run(
     let attached = match attach {
         Some(Attach { mut live, send }) => {
             let taken = match send {
-                Some(text) => live.steer.send(text).await,
+                Some(text) => hand_over(&mut live, text, cancel, pause).await,
                 None => true,
             };
             if taken {
@@ -1995,6 +1995,36 @@ async fn stream_run(
     out.steps.record_cut_off(&partial);
     push_block(&mut out.text, &partial);
     out
+}
+
+/// Writes a turn's message into a kept process, reading what it says in
+/// the meantime into `live.buffered`. Not reading would deadlock: a
+/// background subagent fills the event channel, the runner waits to send
+/// into it and never writes the message, and the turn waits for that write
+/// without ever looking at Stop (docs/spaces.md "Stop"). `true` once it
+/// took the message, or once the turn is stopped or paused meanwhile (the
+/// turn then ends it as any stop does); `false` when the process is gone.
+async fn hand_over(
+    live: &mut LiveCli,
+    text: String,
+    cancel: &CancellationToken,
+    pause: &CancellationToken,
+) -> bool {
+    let steer = live.steer.clone();
+    let send = steer.send(text);
+    tokio::pin!(send);
+    let mut open = true;
+    loop {
+        tokio::select! {
+            taken = &mut send => return taken,
+            event = live.run.events.recv(), if open => match event {
+                Some(event) => live.buffered.push(event),
+                None => open = false,
+            },
+            _ = cancel.cancelled() => return true,
+            _ = pause.cancelled() => return true,
+        }
+    }
 }
 
 /// The next of `buffered` (reversed: oldest last), or of the stream.
