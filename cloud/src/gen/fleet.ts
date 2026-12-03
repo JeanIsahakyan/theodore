@@ -554,10 +554,14 @@ attachments?: BlobRef[] } | { op: "stop"; space: string } |
 /**  Unix ms it ends; `None`: until turned off. */
 until_ms?: number | null } |
 /**
- *  Every space on the target that isn't archived, newest activity
- *  first (`spaces_list`).
+ *  The target's top-level spaces that aren't archived nor done, newest
+ *  activity first, one page of compact rows ([`ListSpacesPage`]); their
+ *  sub-spaces only as counts (a `read_space` of the parent carries its
+ *  tree). `cursor`: the last page's `next_cursor`; `limit`: rows per
+ *  page, default [`LIST_SPACES_PAGE`], at most [`LIST_SPACES_PAGE_MAX`].
+ *  Both additive: an older target ignores them and answers one page.
  */
-{ op: "list_spaces"; project?: string | null } |
+{ op: "list_spaces"; project?: string | null; cursor?: string | null; limit?: number | null } |
 /**
  *  One space: goal, status, its last `messages` (default 10, at most
  *  50), the running turn's text, a question, progress, diff stat

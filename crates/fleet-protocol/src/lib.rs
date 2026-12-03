@@ -569,11 +569,19 @@ pub enum RemoteOp {
     // space ids, or an `rs_` id the target hosts for this origin. Results
     // are the target's local tool results (docs/spaces.md "Sub-spaces"),
     // kept within `REPLY_VALUE_MAX_BYTES`.
-    /// Every space on the target that isn't archived, newest activity
-    /// first (`spaces_list`).
+    /// The target's top-level spaces that aren't archived nor done, newest
+    /// activity first, one page of compact rows ([`ListSpacesPage`]); their
+    /// sub-spaces only as counts (a `read_space` of the parent carries its
+    /// tree). `cursor`: the last page's `next_cursor`; `limit`: rows per
+    /// page, default [`LIST_SPACES_PAGE`], at most [`LIST_SPACES_PAGE_MAX`].
+    /// Both additive: an older target ignores them and answers one page.
     ListSpaces {
         #[serde(default)]
         project: Option<String>,
+        #[serde(default)]
+        cursor: Option<String>,
+        #[serde(default)]
+        limit: Option<u32>,
     },
     /// One space: goal, status, its last `messages` (default 10, at most
     /// 50), the running turn's text, a question, progress, diff stat
@@ -994,6 +1002,80 @@ pub struct BlobRef {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct ReadFileResult {
     pub blob: BlobRef,
+}
+
+/// Rows of a `list_spaces` page when the request names no `limit`.
+pub const LIST_SPACES_PAGE: u32 = 100;
+/// Most rows of one `list_spaces` page.
+pub const LIST_SPACES_PAGE_MAX: u32 = 200;
+/// Most sub-spaces a `read_space` value names (`sub_spaces`).
+pub const READ_SPACE_TREE_MAX: usize = 200;
+
+/// A space's live sub-spaces (any depth), as a `list_spaces` row counts
+/// them.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SubSpaceCounts {
+    pub total: u32,
+    pub running: u32,
+    /// A question or setup waits for the user.
+    pub waiting: u32,
+}
+
+impl SubSpaceCounts {
+    pub fn is_zero(&self) -> bool {
+        self.total == 0
+    }
+}
+
+/// The space a listed sub-space's agent was started by.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ListedParent {
+    pub space: String,
+    pub depth: u32,
+}
+
+/// One compact row of a `list_spaces` page (a top-level space) or of a
+/// `read_space` value's `sub_spaces` (one of its sub-spaces): no goal, no
+/// messages.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ListedSpace {
+    /// Its local id on the target.
+    pub space: String,
+    pub name: String,
+    pub title: String,
+    pub project: String,
+    /// `setting_up`, `running`, `question`, `waiting`, `idle` or `failed`.
+    pub status: String,
+    /// `ask`, `plan`, `edit` or `run`.
+    pub mode: String,
+    pub updated_at: i64,
+    /// A question or setup waits for the user.
+    pub waiting: bool,
+    /// Only in a `read_space` tree: the space it is under.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<ListedParent>,
+    /// Its live sub-spaces, counted (left out: none).
+    #[serde(default, skip_serializing_if = "SubSpaceCounts::is_zero")]
+    pub sub_spaces: SubSpaceCounts,
+    /// The fleet's `rs_` id when the target hosts it for another device.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fleet_space: Option<String>,
+}
+
+/// `reply.value` for a `list_spaces`: one page, newest activity first
+/// (not exported to TS: `skip_serializing_if` keeps rows short, and the
+/// clients read it field by field). A
+/// page is cut by rows (`limit`) and by size (within
+/// [`REPLY_VALUE_MAX_BYTES`]), never silently: `next_cursor` names where
+/// the next page starts while more remain.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ListSpacesPage {
+    pub note: String,
+    pub spaces: Vec<ListedSpace>,
+    /// More remain after this page (`next_cursor` says where).
+    pub truncated: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_cursor: Option<String>,
 }
 
 /// The largest `reply.value` a target sends for an op on any space, as its

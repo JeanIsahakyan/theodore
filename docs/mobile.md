@@ -161,7 +161,8 @@ welcome ─▶ my_spaces{list} (newest first, ≤ 200)
 adopt sent ─▶ list_my_spaces (the welcome's list predates the move)
 first devices list of the link, back in the foreground, every minute while
 the list shows, pull-to-refresh
-   ─▶ list_spaces (Ask) to each trusted computer online
+   ─▶ list_spaces (Ask) to each trusted computer online, every page
+      ("Every space of a computer")
    ─▶ its top-level spaces (no parent), without archived / done ones and
       mirrors of spaces running elsewhere; a space tracked here left out:
       the computer names its fleet id (`fleet_space`), an older one is
@@ -175,6 +176,28 @@ the list shows, pull-to-refresh
       (src/components/remote-space.tsx): read_space now, then every 3 s
       while in front; send_to, answer_space
 pull-to-refresh ─▶ list_my_spaces + the computers again (`refreshSpaces`)
+```
+
+### Every space of a computer
+
+docs/fleet.md "Listing a computer, paged". A host lists top-level spaces
+only, a page at a time; the phone follows `next_cursor`
+(`allPages`, src/fleet/computers.ts):
+
+```text
+list_spaces {project: null}            (the body an older host read)
+  ─▶ page: rows + next_cursor? ─▶ list_spaces {project: null, cursor} …
+  stop: no next_cursor, a cursor that doesn't move, 500 top-level spaces
+        (COMPUTER_SPACES_MAX), or 20 pages
+  every page in ─▶ the computer's rows replaced at once (no half list)
+  a page after the first fails ─▶ the pages in, plus the rows it had
+        before that weren't seen; the computer is named as not answering
+  the first fails ─▶ its last rows stay
+row's line "2 sub-spaces, 1 running" ─▶ the host's counts (`sub_spaces`)
+opened ─▶ read_space ─▶ `sub_spaces` (its tree) under it (`withSubTree`):
+        its screen's tree, and kept under it across later listings
+        (`carriedListing`) while it is still listed
+an older host ─▶ one list, sub-spaces as rows with a parent: as before
 ```
 
 Grouping, the same for the phone's own spaces and a computer's:
@@ -792,7 +815,8 @@ Space screen, top of the chat           Drawer row
   screen; a long press copies its id. Logic: `src/ui/subSpaceTree.ts`;
   view: `src/ui/SubSpaces.tsx`.
 - A sub-space's own screen shows the part of the tree under it, and so
-  does a computer's space (its tree from `list_spaces`).
+  does a computer's space (its tree from its `read_space`; an older host's
+  from `list_spaces`).
 
 #### The sub-space screen
 

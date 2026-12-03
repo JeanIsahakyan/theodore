@@ -696,8 +696,20 @@ fn confirm_and_auto_ops_are_tagged_and_on_no_space() {
 fn ops_on_any_space_are_tagged_and_on_no_cloud_space() {
     let ops = [
         (
-            RemoteOp::ListSpaces { project: None },
-            serde_json::json!({"op": "list_spaces", "project": null}),
+            RemoteOp::ListSpaces {
+                project: None,
+                cursor: None,
+                limit: None,
+            },
+            serde_json::json!({"op": "list_spaces", "project": null, "cursor": null, "limit": null}),
+        ),
+        (
+            RemoteOp::ListSpaces {
+                project: None,
+                cursor: Some("c1".into()),
+                limit: Some(100),
+            },
+            serde_json::json!({"op": "list_spaces", "project": null, "cursor": "c1", "limit": 100}),
         ),
         (
             RemoteOp::ReadSpace {
@@ -778,7 +790,14 @@ fn ops_on_any_space_are_tagged_and_on_no_cloud_space() {
     );
     // Optional fields may be left out.
     let op: RemoteOp = serde_json::from_value(serde_json::json!({"op": "list_spaces"})).unwrap();
-    assert_eq!(op, RemoteOp::ListSpaces { project: None });
+    assert_eq!(
+        op,
+        RemoteOp::ListSpaces {
+            project: None,
+            cursor: None,
+            limit: None,
+        }
+    );
     assert!(MIRROR_MODELS.contains(&SUB_SPACE_MODEL));
 }
 
@@ -821,7 +840,16 @@ fn archive_ops_are_on_a_hosted_space_and_need_protocol_9() {
         .protocol(),
         6
     );
-    assert_eq!(RemoteOp::ListSpaces { project: None }.protocol(), 7);
+    // Paging is additive: an older target ignores `cursor` / `limit`.
+    assert_eq!(
+        RemoteOp::ListSpaces {
+            project: None,
+            cursor: Some("c".into()),
+            limit: Some(5),
+        }
+        .protocol(),
+        7
+    );
 }
 
 #[test]

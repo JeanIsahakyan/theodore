@@ -150,7 +150,14 @@ function opInOrder(op: RemoteOp): RemoteOp {
         until_ms: op.until_ms ?? null,
       };
     case 'list_spaces':
-      return { op: 'list_spaces', project: op.project ?? null };
+      // Paging (additive): left out unless set, so a first page is the
+      // body an older host always read.
+      return {
+        op: 'list_spaces',
+        project: op.project ?? null,
+        ...(op.cursor != null ? { cursor: op.cursor } : {}),
+        ...(op.limit != null ? { limit: op.limit } : {}),
+      };
     case 'read_space':
       return {
         op: 'read_space',

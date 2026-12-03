@@ -102,6 +102,7 @@ describe('wire', () => {
       ...OPS,
       { op: 'list_spaces' },
       { op: 'list_spaces', project: 'p1' },
+      { op: 'list_spaces', project: null, cursor: '17:a1', limit: 100 },
       { op: 'read_space', space: SPACE },
       { op: 'read_space', space: `rs_${'0'.repeat(32)}`, messages: null },
       { op: 'send_to', space: SPACE, message: '🙂'.repeat(20_000) },
@@ -154,6 +155,9 @@ describe('wire', () => {
     for (const op of [
       { op: 'list_spaces', project: 'p'.repeat(101) },
       { op: 'list_spaces', project: 5 },
+      { op: 'list_spaces', cursor: 'c'.repeat(201) },
+      { op: 'list_spaces', limit: 201 },
+      { op: 'list_spaces', limit: -1 },
       { op: 'read_space' },
       { op: 'read_space', space: 's'.repeat(65) },
       { op: 'read_space', space: SPACE, messages: 51 },

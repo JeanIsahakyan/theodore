@@ -1479,7 +1479,7 @@ started: the user's own, ones started elsewhere, sub-spaces. Code:
 
 | Tool | Op | Result |
 | --- | --- | --- |
-| `computer_spaces {device, project?}` | `list_spaces` | `spaces[]`, `truncated` |
+| `computer_spaces {device, project?}` | `list_spaces` | `spaces[]` (the first page: top-level spaces), `truncated` |
 | `computer_space_read {device, space, messages? ≤ 50}` | `read_space` | space, goal, branch, base, progress, messages, live, question, diff, error |
 | `space_ask {device, space, question}` · `{request}` | `ask_space` | answer, agent, model, how; after 25 s `pending` + `request` |
 | `space_send {space, message, mode?}` (an `rs_` it started) | `send` | as before |

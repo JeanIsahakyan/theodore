@@ -194,7 +194,7 @@ fn rank(m: SpaceMode) -> u8 {
     }
 }
 
-fn mode_word(m: SpaceMode) -> &'static str {
+pub(crate) fn mode_word(m: SpaceMode) -> &'static str {
     match m {
         SpaceMode::Ask => "ask",
         SpaceMode::Plan => "plan",
