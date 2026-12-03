@@ -4906,6 +4906,7 @@ impl Fixtures {
             code_intel: None,
             fleet: Arc::new(theodore_ports::NoFleet),
             team: Arc::new(theodore_ports::NoTeam),
+            automation: Arc::new(theodore_ports::NoAutomation),
         }
     }
 

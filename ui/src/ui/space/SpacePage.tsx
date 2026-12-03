@@ -163,6 +163,7 @@ import {
   type EffortPick,
   type ModelPick,
 } from './spaces';
+import { SourceBadge } from './SourceBadge';
 
 /** What the agent may do in a turn (docs/spaces.md §5). */
 const MODES: { id: SpaceMode; label: string; hint: string }[] = [
@@ -614,6 +615,7 @@ const SpaceHeader = observer(function SpaceHeader({
         >
           {spaceTitle(space)}
         </Typography.Heading>
+        {space.source && <SourceBadge source={space.source} />}
         {stage === 'done' && <MergedChip space={space} />}
         {stage !== 'drafting' && stage !== 'done' && (
           <span

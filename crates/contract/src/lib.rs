@@ -59,6 +59,8 @@ mod space_notes;
 pub use space_notes::*;
 mod team;
 pub use team::*;
+mod automation;
+pub use automation::*;
 
 /// Model names used in transactions and sync frames.
 pub mod models {
@@ -1203,6 +1205,13 @@ pub fn types() -> specta::Types {
         .register::<TriageAction>()
         .register::<SetLinearTokenRequest>()
         .register::<LinearStatus>()
+        .register::<AutomationStatus>()
+        .register::<AutomationRepo>()
+        .register::<AutomationRepoRequest>()
+        .register::<AutomationSchedule>()
+        .register::<AutomationScheduleRequest>()
+        .register::<AutomationRun>()
+        .register::<AutomationDisconnectRequest>()
         .register::<LinearIssuesRequest>()
         .register::<LinearIssue>()
         .register::<FindSymbolRequest>()

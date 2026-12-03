@@ -45,6 +45,11 @@ pub enum AppError {
     /// its message names the org.
     #[error("{}", .0.message)]
     PolicyBlocked(theodore_domain::team::TeamBlocked),
+    /// A Theodore cloud route answered with an error, or couldn't be
+    /// reached (automation, docs/automation.md "HTTP API"): the UI gets the
+    /// cloud's own code.
+    #[error("{0}")]
+    Cloud(theodore_ports::CloudApiError),
 }
 
 impl AppError {
@@ -71,6 +76,12 @@ impl AppError {
             AppError::Offline => "app.offline",
             AppError::Team(e) => e.code(),
             AppError::PolicyBlocked(_) => theodore_domain::team::POLICY_BLOCKED_CODE,
+            AppError::Cloud(e) => match e {
+                theodore_ports::CloudApiError::Unavailable => "cloud.unavailable",
+                theodore_ports::CloudApiError::Offline(_) => "cloud.offline",
+                theodore_ports::CloudApiError::Api { .. } => "cloud.refused",
+                theodore_ports::CloudApiError::Malformed(_) => "cloud.malformed",
+            },
         }
     }
 
@@ -107,6 +118,11 @@ impl AppError {
                 | AppError::Team(TeamError::Network(_))
                 | AppError::Team(TeamError::PlanRequired { .. })
                 | AppError::Team(TeamError::Cloud { .. })
+                | AppError::Cloud(
+                    theodore_ports::CloudApiError::Offline(_)
+                        | theodore_ports::CloudApiError::Api { .. }
+                        | theodore_ports::CloudApiError::Unavailable
+                )
                 | AppError::Git(theodore_ports::GitError::Network(_))
                 | AppError::Grouper(GrouperError::Offline(_))
                 | AppError::Git(theodore_ports::GitError::Refused(_))

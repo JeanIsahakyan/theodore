@@ -190,6 +190,7 @@ export const PROJECT_SETTINGS_SECTIONS: readonly ProjectSettingsSection[] = [
   'general',
   'languages',
   'spaces',
+  'automation',
   'config',
 ];
 

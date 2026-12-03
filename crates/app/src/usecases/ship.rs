@@ -261,9 +261,12 @@ impl Core {
                     .await?;
             }
             ShipAction::Push => {
-                let Some(pr) = space.pr.clone() else {
+                // Automation's `push` pushes to the branch with no PR
+                // (docs/spaces.md "Started by automation").
+                let pr = space.pr.clone();
+                if pr.is_none() && !crate::usecases::space_source::pushes_without_pr(&space) {
                     return Err(AppError::Invalid("open a PR before pushing".into()));
-                };
+                }
                 if space.shipped.as_ref().is_some_and(|s| s.head == head) {
                     return Err(AppError::Invalid("nothing new to push".into()));
                 }
@@ -278,7 +281,9 @@ impl Core {
                     self.patch(&space.id, serde_json::json!({ "shipped": shipped })),
                 ])
                 .await?;
-                if let Some(pr_ref) = self.pr_ref(&pr).await {
+                if let Some(pr) = pr
+                    && let Some(pr_ref) = self.pr_ref(&pr).await
+                {
                     self.refresh_pr(&pr, &pr_ref).await;
                 }
             }
@@ -646,16 +651,41 @@ impl Core {
     pub(crate) async fn space_pr_opened(&self, space: &str, pr_ref: &PrRef) {
         let pr = pr_ref.id();
         self.refresh_pr(&pr, pr_ref).await;
+        let pr_url = self.pr_web_url(&pr).await;
         let _ = self
             .apply(vec![self.patch(
                 space,
-                serde_json::json!({ "pr": pr, "updated_at": self.0.deps.clock.now() }),
+                serde_json::json!({
+                    "pr": pr,
+                    "pr_url": pr_url,
+                    "updated_at": self.0.deps.clock.now(),
+                }),
             )])
             .await;
         self.emit(Ephemeral::Toast {
             level: ToastLevel::Info,
             text: format!("Opened PR #{}", pr_ref.number),
         });
+    }
+
+    /// The PR's web URL, as its stored row has it (`None` until fetched).
+    pub(crate) async fn pr_web_url(&self, pr: &theodore_domain::PrId) -> Option<String> {
+        let data = self.get_row(models::PR, &pr.0).await.ok()??;
+        data.get("url")
+            .and_then(serde_json::Value::as_str)
+            .filter(|u| !u.is_empty())
+            .map(str::to_string)
+    }
+
+    /// `Space::pr_url` from the PR's stored row, once it's there.
+    pub(crate) async fn link_pr_url(&self, space: &str, pr: &theodore_domain::PrId) {
+        if let Some(url) = self.pr_web_url(pr).await {
+            let _ = self
+                .apply(vec![
+                    self.patch(space, serde_json::json!({ "pr_url": url })),
+                ])
+                .await;
+        }
     }
 
     /// Marks spaces done once their PR merged, and archives done spaces

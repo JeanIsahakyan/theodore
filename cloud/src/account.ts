@@ -134,6 +134,15 @@ export async function deleteAccount(
       ),
     );
   }
+  const automation = deps.automation;
+  if (automation) {
+    // Identities, schedules and runs of the user; everything of the orgs
+    // that go with them (their connections' sealed tokens too).
+    await step('automation', async () => {
+      await automation.directory.purgeUser(userId);
+      for (const org of gone) await automation.directory.purgeOrg(org);
+    });
+  }
   for (const org of gone) {
     await step('delete_org', () => deps.workos.deleteOrganization(org));
   }

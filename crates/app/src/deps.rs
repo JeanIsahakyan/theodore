@@ -10,8 +10,9 @@ use theodore_contract::{SpaceMode, TokenSource};
 use theodore_domain::grouping::RepoContext;
 use theodore_domain::{AgentId, Grouping, PrDetail, PrId, Revision};
 use theodore_ports::{
-    AccountPort, AgentPort, Clock, CodeIntelPort, CommandPort, DeviceLoginPort, FleetPort, GitPort,
-    HostAdapter, McpEndpoint, Secrets, Store, TeamPort, TerminalPort, WorktreeLease,
+    AccountPort, AgentPort, AutomationPort, Clock, CodeIntelPort, CommandPort, DeviceLoginPort,
+    FleetPort, GitPort, HostAdapter, McpEndpoint, Secrets, Store, TeamPort, TerminalPort,
+    WorktreeLease,
 };
 
 use crate::error::GrouperError;
@@ -194,4 +195,8 @@ pub struct Deps {
     /// The Team plan's cloud API (docs/team.md). `NoTeam` where there is
     /// none (fixtures, sandbox, the CLI, most tests): teams stay off.
     pub team: Arc<dyn TeamPort>,
+    /// Automation's HTTP API on the Theodore cloud (docs/automation.md).
+    /// `NoAutomation` where there is none (fixtures, sandbox, the CLI,
+    /// tests by default).
+    pub automation: Arc<dyn AutomationPort>,
 }

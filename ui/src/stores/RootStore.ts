@@ -21,6 +21,7 @@ import { EphemeralStore } from './EphemeralStore';
 import { FleetStore } from './FleetStore';
 import { TeamStore } from './TeamStore';
 import { UiStore } from './UiStore';
+import { AutomationStore } from './AutomationStore';
 import { WorkspaceStore } from './WorkspaceStore';
 import { ALL } from '../core/workspaces';
 import { watchSpaceTurns } from '../ui/space/mode';
@@ -36,6 +37,8 @@ export class RootStore {
   readonly fleet = new FleetStore();
   /** The team org of the active account (docs/team.md). */
   readonly team = new TeamStore();
+  /** Automation: integrations, repos, schedules, runs (docs/automation.md). */
+  readonly automation = new AutomationStore();
   readonly ui = new UiStore();
   /** What each space's composer holds, kept and synced (docs/fleet.md
    *  "Drafts"). */

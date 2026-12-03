@@ -16,6 +16,8 @@
  *   refused on every path for a day
  * Worker /v1/fleet/ws + shard token ─▶ caller {…, shard} ─▶ a cloud space's
  *   container, connected as the user's cloud device (src/fleet/cloud-device.ts)
+ * AutomationDirectory / Worker ─▶ POST /automation/rpc ─▶ the user's
+ *   automation device, on the same Hub in process (src/automation/device.ts)
  * ```
  *
  * Not reachable from the internet: only the Worker holds the binding, and it
@@ -28,6 +30,11 @@
  */
 import { verifierFor } from '../auth';
 import { cloudPorts, type CloudEnv } from '../cloud/ports';
+import { AutomationDevice } from '../automation/device';
+import { directoryClient } from '../automation/directory-do';
+import { AUTOMATION_HUB_PATH, HUB_CALLS, hubApi } from '../automation/org';
+import { defaultCloudSpaces } from '../automation/ports';
+import { serve } from '../automation/rpc';
 import { McpFleet } from '../mcp/fleet';
 import { MCP_CALL_PATH, MCP_ENABLE_PATH, answerMcp } from '../mcp/route';
 import { McpStore } from '../mcp/store';
@@ -77,6 +84,10 @@ export function planLimitsFor(env: OrgHubEnv): PlanLimitsFn | undefined {
     const e = await plansClient(env, orgId).entitlements(orgId, Date.now());
     return { plan: e.plan, limits: e.limits };
   };
+  /** Wraps the automation devices' keys; with AUTOMATION, automation is on. */
+  AUTOMATION_KEY_WRAP?: string;
+  /** The automation directory (milestones go back there). */
+  AUTOMATION?: DurableObjectNamespace;
 }
 
 const userTag = (userId: string) => `u:${userId}`;
@@ -131,6 +142,7 @@ export const ALARM_FLOOR_MS = 2_000;
 export class OrgHub implements DurableObject {
   private hub: Hub;
   private mcp: McpFleet | null;
+  private automation: AutomationDevice | null;
   /** The MCP tables' and the blob counter's side of a purge. */
   private mcpPurge: McpPurge;
   private telemetry: Telemetry;
@@ -169,6 +181,21 @@ export class OrgHub implements DurableObject {
           secret: env.MCP_KEY_WRAP,
         })
       : null;
+    const directory = env.AUTOMATION;
+    this.automation =
+      env.AUTOMATION_KEY_WRAP && directory
+        ? new AutomationDevice({
+            sql,
+            now: () => Date.now(),
+            hub: () => this.hub,
+            secret: env.AUTOMATION_KEY_WRAP,
+            // TODO(cloud-spaces): the coordinator's CloudSpacesPort.
+            cloud: defaultCloudSpaces,
+            report: (r) => directoryClient(directory).report(r),
+            defer: (work) => ctx.waitUntil(work),
+            log: (event, fields) => log.info(event, fields),
+          })
+        : null;
     this.hub = new Hub({
       sql,
       now: () => Date.now(),
@@ -177,6 +204,7 @@ export class OrgHub implements DurableObject {
           .getWebSockets(user === undefined ? undefined : userTag(user))
           .map(wrap),
         ...(this.mcp?.conns(user) ?? []),
+        ...(this.automation?.conns(user) ?? []),
       ],
       verify,
       schedule: (at) => this.schedule(at),
@@ -202,10 +230,12 @@ export class OrgHub implements DurableObject {
       user: (u) => {
         if (this.mcp) this.mcp.forget(u);
         else mcpStore().purgeUser(u);
+        this.automation?.forget(u);
         this.quota.purgeUser(u);
       },
       all: () => {
         mcpStore().purgeAll();
+        this.automation?.purgeAll();
         this.quota.purgeAll();
       },
     };
@@ -255,6 +285,15 @@ export class OrgHub implements DurableObject {
       (path === MCP_CALL_PATH || path === MCP_ENABLE_PATH)
     ) {
       return answerMcp(this.mcp, caller, request);
+    }
+    if (request.method === 'POST' && path === AUTOMATION_HUB_PATH) {
+      if (!this.automation) {
+        return Response.json(
+          { error: { status: 404, code: 'cloud.not_found', message: 'off' } },
+          { status: 404 },
+        );
+      }
+      return serve(hubApi(this.automation, caller), HUB_CALLS, request);
     }
     if (request.headers.get('upgrade')?.toLowerCase() !== 'websocket') {
       return new Response('expected a WebSocket upgrade', { status: 426 });

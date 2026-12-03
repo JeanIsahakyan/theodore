@@ -23,6 +23,7 @@
 //!
 //! Logs carry message types only: never tokens, signatures or bodies.
 
+pub mod automation;
 pub mod blobs;
 mod link;
 

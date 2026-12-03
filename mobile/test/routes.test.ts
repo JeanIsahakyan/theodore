@@ -16,6 +16,7 @@ describe('signed-in routes', () => {
     expect(screens(app)).toEqual([
       'accounts-sheet.tsx',
       'activity-sheet.tsx',
+      'automation/',
       'computer-picker.tsx',
       'devices.tsx',
       'file/',
@@ -33,6 +34,13 @@ describe('signed-in routes', () => {
     // A space link, https://theodore.cloud/s/<id> (docs/mobile.md "Space
     // links"): the space by its id on its host, else the missing state.
     expect(readdirSync(join(app, 's'))).toEqual(['[id].tsx']);
+    // /automation: where to set automation up; /automation/link?token=…: a
+    // Slack / Linear user linking their account
+    // (docs/automation.md "Triggers").
+    expect(readdirSync(join(app, 'automation')).sort()).toEqual([
+      'index.tsx',
+      'link.tsx',
+    ]);
     // A file of a space on its host: /file/<space>?path=…&host=…, pushed
     // with Back (docs/mobile.md "Files").
     expect(readdirSync(join(app, 'file'))).toEqual(['[space].tsx']);

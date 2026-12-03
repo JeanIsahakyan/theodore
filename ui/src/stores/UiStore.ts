@@ -37,6 +37,9 @@ export type SettingsPage =
   /** Settings → Organization (docs/team.md); hidden while teams are off. */
   | 'organization'
   | 'integrations'
+  /** Settings → Automation runs (docs/automation.md "Desktop"); listed
+   *  only where automation exists. */
+  | 'automation'
   /** Old id: it is the same page as `about`. */
   | 'updates'
   | 'about'
@@ -51,7 +54,7 @@ export type SettingsPage =
 /** A project's own settings: its own menu, outside Settings. `spaces`: its
  *  config as it applies and its overrides of the space settings. */
 export type ProjectSettingsSection =
-  'general' | 'languages' | 'spaces' | 'config';
+  'general' | 'languages' | 'spaces' | 'automation' | 'config';
 
 export interface ContextMenuState {
   x: number;

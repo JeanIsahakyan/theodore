@@ -432,6 +432,199 @@ export type AuditWhere = "computer" | "cloud";
 
 export type Author = { kind: "me" } | { kind: "agent"; agent: AgentId };
 
+/**
+ *  This computer, as Settings → Integrations shows it for "Run automation
+ *  on this computer".
+ */
+export type AutomationComputer = {
+	/**  The fleet's id for this computer; `None` until it joined the fleet. */
+	device_id: string | null,
+	name: string,
+	/**  This computer's fingerprint (empty until it has a fleet key). */
+	fingerprint: string,
+	/**  The automation device is pinned here with auto mode Edit (or more). */
+	runs_automation: boolean,
+	/**
+	 *  Pinned here, but auto mode is off or ended: starts would wait for a
+	 *  person's yes.
+	 */
+	pinned_without_auto: boolean,
+	/**  `accept_remote` is on: without it nothing from another device runs. */
+	accepts_remote: boolean,
+	/**  The fleet is on and connected now. */
+	connected: boolean,
+};
+
+export type AutomationConnection = {
+	provider: AutomationProvider,
+	/**  Installation id / Linear org id / Slack team id. */
+	account_id: string,
+	account_name: string,
+	connected_ms: number,
+};
+
+/**
+ *  The org's automation device: kind `mcp` on the wire, "Theodore
+ *  Automation".
+ */
+export type AutomationDevice = {
+	id: string,
+	name: string,
+	fingerprint: string,
+};
+
+export type AutomationDeviceKind = "cloud" | "computer" |
+/**  A value from a newer cloud. */
+"other";
+
+export type AutomationDisconnectRequest = {
+	provider: AutomationProvider,
+	account_id: string,
+};
+
+/**  The caller's linked identity at a provider (the GitHub login). */
+export type AutomationIdentity = {
+	provider: AutomationProvider,
+	login: string,
+};
+
+/**  A provider an org connects (an install, a workspace). */
+export type AutomationProvider = "github" | "linear" | "slack";
+
+/**  One repo the connected installs can see, and its automation settings. */
+export type AutomationRepo = {
+	/**  `owner/repo`. */
+	repo: string,
+	provider: AutomationProvider,
+	enabled: boolean,
+	run_on: AutomationRunOn,
+	/**  The computer for `computer_first` (or the fallback). */
+	device_id: string | null,
+	agent: string | null,
+	model: string | null,
+	/**  The Linear team whose issues run on this repo. */
+	linear_team: string | null,
+	/**  Slack channels whose requests run on this repo. */
+	slack_channels: string[],
+};
+
+/**  `automation_set_repo`: `PUT /v1/automation/repos/{owner}/{repo}`. */
+export type AutomationRepoRequest = {
+	/**  `owner/repo`. */
+	repo: string,
+	enabled: boolean,
+	run_on: AutomationRunOn,
+	device_id: string | null,
+	agent: string | null,
+	model: string | null,
+	linear_team: string | null,
+	slack_channels: string[],
+};
+
+/**  One run (`RunView`), newest first in `automation_runs`. */
+export type AutomationRun = {
+	id: string,
+	provider: AutomationSourceKind,
+	repo: string,
+	title: string,
+	/**  The issue, PR, Slack thread or schedule page. */
+	url: string,
+	status: AutomationRunStatus,
+	/**  `rs_…` once started. */
+	space: string | null,
+	device: AutomationRunDevice | null,
+	pr_url: string | null,
+	/**  A refusal or failure code (`automation.*`, `plan.*`, `fleet.*`). */
+	error: string | null,
+	created_ms: number,
+	updated_ms: number,
+	/**
+	 *  Filled in here, not by the cloud: the local space id when this
+	 *  computer hosts `space`.
+	 */
+	local_space: string | null,
+};
+
+export type AutomationRunDevice = {
+	id: string,
+	kind: AutomationDeviceKind,
+	name: string,
+};
+
+/**  Where a run goes first. */
+export type AutomationRunOn = "cloud_first" | "computer_first";
+
+/**  `RunStatus` (cloud/src/automation/types.ts). */
+export type AutomationRunStatus =
+/**  Accepted, not dispatched yet. */
+"queued" |
+/**  `start_space` sent. */
+"starting" | "running" |
+/**  A question waits for a person. */
+"waiting" |
+/**  The turn ended. */
+"idle" |
+/**  Ended and shipped, or nothing to ship. */
+"done" | "failed" | "stopped" |
+/**  Never started: not linked, not entitled, not opted in, no target. */
+"refused" |
+/**  A value from a newer cloud. */
+"other";
+
+/**
+ *  A schedule: a cron (5 fields, ≥ 1 h apart) in a timezone runs a task
+ *  on a repo.
+ */
+export type AutomationSchedule = {
+	id: string,
+	repo: string,
+	cron: string,
+	/**  IANA, e.g. `Europe/Berlin`. */
+	timezone: string,
+	task: string,
+	enabled: boolean,
+	run_on: AutomationRunOn,
+	device_id: string | null,
+	next_run_ms: number | null,
+	last_run_id: string | null,
+};
+
+/**  `automation_save_schedule`: `POST` (no id) or `PUT /{id}`. */
+export type AutomationScheduleRequest = {
+	/**  `None`: a new schedule. */
+	id: string | null,
+	repo: string,
+	cron: string,
+	timezone: string,
+	task: string,
+	enabled: boolean,
+	run_on: AutomationRunOn,
+	device_id: string | null,
+};
+
+/**  What started a run (`RunView.provider`). */
+export type AutomationSourceKind = "github" | "linear" | "slack" | "schedule" |
+/**  A value from a newer cloud. */
+"other";
+
+/**  `automation_status`: everything Settings → Integrations needs. */
+export type AutomationStatus = {
+	/**
+	 *  A Theodore cloud and account are configured in this build; `false`
+	 *  hides the feature.
+	 */
+	available: boolean,
+	/**  Someone is signed in to the Theodore account. */
+	signed_in: boolean,
+	/**  The org's plan includes automation (Pro/Team). */
+	entitled: boolean,
+	upgrade_url: string | null,
+	device: AutomationDevice | null,
+	connections: AutomationConnection[],
+	identities: AutomationIdentity[],
+	computer: AutomationComputer,
+};
+
 /**  One background task of a space's agent: running, or ended a moment ago. */
 export type BackgroundTask = {
 	/**  The CLI's task id: what Stop names. */
@@ -3021,6 +3214,20 @@ export type Space = {
 	 *  cleared when the next launch resumes it.
 	 */
 	restart_pause?: SpaceRestartPause | null,
+	/**
+	 *  What started the space when automation did (docs/automation.md,
+	 *  fleet protocol 14): the issue, PR, thread or schedule it came
+	 *  from, shown as a badge, and how its turns ship by themselves.
+	 *  `None` for a space a person or an agent started.
+	 */
+	source?: SpaceSource | null,
+	/**
+	 *  The web URL of `pr`, kept with it (`None` while there is no PR,
+	 *  or from before it was recorded): the mirrored row carries it, so
+	 *  the cloud's automation device and the phone read the PR link from
+	 *  the host's own signed row.
+	 */
+	pr_url?: string | null,
 };
 
 export type SpaceAnswerItem = {
@@ -3415,6 +3622,42 @@ export type SpaceShipped = {
 	pushes: number,
 	at: number,
 };
+
+/**
+ *  `Space::source`: the fleet's `SpaceSource` (protocol 14) as the host
+ *  keeps it, same fields in the same order.
+ */
+export type SpaceSource = {
+	kind: SpaceSourceKind,
+	/**  The issue, PR, Slack thread or schedule page (https). */
+	url: string,
+	/**  "owner/repo#12: Fix login": the badge's tooltip. */
+	title: string,
+	/**  `owner/name` of the repo the space works on. */
+	repo: string,
+	/**  The existing branch the space works on, when it was given one. */
+	branch?: string | null,
+	/**  The base of the branch and the PR; `None`: the project's default. */
+	base?: string | null,
+	ship: SpaceSourceShip,
+	/**  The automation run that started it. */
+	run_id: string,
+};
+
+/**  Where an automation-started space comes from. */
+export type SpaceSourceKind = "github" | "linear" | "slack" | "schedule";
+
+/**
+ *  What the host does when a turn of an automation-started space ends with
+ *  changes (docs/spaces.md "Started by automation").
+ */
+export type SpaceSourceShip =
+/**  Open a draft PR into `base`; later turns push to it. */
+"draft_pr" |
+/**  Push to the space's branch; no PR is opened. */
+"push" |
+/**  Nothing ships by itself. */
+"none";
 
 /**
  *  Where a new space's work starts (docs/spaces.md §3 "New space"), instead

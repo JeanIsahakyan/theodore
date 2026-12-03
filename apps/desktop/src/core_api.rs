@@ -989,6 +989,61 @@ pub trait CoreApi: Send + Sync {
     ) -> Result<theodore_contract::FleetStatus, CommandError> {
         Err(not_ready())
     }
+    async fn automation_status(&self) -> Result<theodore_contract::AutomationStatus, CommandError> {
+        Err(not_ready())
+    }
+    async fn automation_connect(
+        &self,
+        _provider: theodore_contract::AutomationProvider,
+    ) -> Result<String, CommandError> {
+        Err(not_ready())
+    }
+    async fn automation_disconnect(
+        &self,
+        _req: theodore_contract::AutomationDisconnectRequest,
+    ) -> Result<theodore_contract::AutomationStatus, CommandError> {
+        Err(not_ready())
+    }
+    async fn automation_repos(
+        &self,
+    ) -> Result<Vec<theodore_contract::AutomationRepo>, CommandError> {
+        Err(not_ready())
+    }
+    async fn automation_set_repo(
+        &self,
+        _req: theodore_contract::AutomationRepoRequest,
+    ) -> Result<theodore_contract::AutomationRepo, CommandError> {
+        Err(not_ready())
+    }
+    async fn automation_schedules(
+        &self,
+    ) -> Result<Vec<theodore_contract::AutomationSchedule>, CommandError> {
+        Err(not_ready())
+    }
+    async fn automation_save_schedule(
+        &self,
+        _req: theodore_contract::AutomationScheduleRequest,
+    ) -> Result<theodore_contract::AutomationSchedule, CommandError> {
+        Err(not_ready())
+    }
+    async fn automation_delete_schedule(&self, _id: String) -> Result<(), CommandError> {
+        Err(not_ready())
+    }
+    async fn automation_runs(
+        &self,
+        _limit: u32,
+    ) -> Result<Vec<theodore_contract::AutomationRun>, CommandError> {
+        Err(not_ready())
+    }
+    async fn automation_stop_run(&self, _id: String) -> Result<(), CommandError> {
+        Err(not_ready())
+    }
+    async fn automation_set_local(
+        &self,
+        _on: bool,
+    ) -> Result<theodore_contract::AutomationStatus, CommandError> {
+        Err(not_ready())
+    }
 }
 
 fn not_sandbox() -> CommandError {

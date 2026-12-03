@@ -148,6 +148,7 @@ async fn two_devices_through_the_real_hub() {
             depth: 0,
             attachments: vec![],
             machine: None,
+            source: Default::default(),
         },
     };
     let space = req.op.space().to_string();

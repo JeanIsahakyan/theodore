@@ -514,7 +514,15 @@ attachments?: BlobRef[];
  *  The container size, for a start on a `DeviceKind::Cloud` target
  *  (protocol 14); `None`: the plan's default. A computer ignores it.
  */
-machine?: MachineSize | null } | { op: "send"; space: string; text: string; mode?: FleetMode | null;
+machine?: MachineSize | null;
+/**
+ *  What started it when automation did (protocol 15,
+ *  docs/automation.md): the `source` key, left out when `None`, so a
+ *  start without it is byte-for-byte what protocol 13 sent. The TS
+ *  reads it as `source?: SpaceSource` (a flattened field in a
+ *  variant isn't lowered by the TS export; pinned by a test).
+ */
+source?: SpaceSource } | { op: "send"; space: string; text: string; mode?: FleetMode | null;
 /**
  *  From this turn on, as a local send's: the space's agent, model
  *  and effort, each checked against what the host lists
@@ -771,6 +779,18 @@ space?: string | null } |
 { type: "drafts"; list: SignedEnvelope[] };
 
 /**
+ *  What the host does when a turn of an automation-started space ends with
+ *  changes (docs/automation.md "On the wire: source").
+ */
+export type ShipAction =
+/**  Open a draft PR into `base` (later turns push to it). */
+"draft_pr" |
+/**  Push to the space's branch (`branch` when set); no PR is opened. */
+"push" |
+/**  Ship nothing; a person does. */
+"none";
+
+/**
  *  A request body signed by its origin device. `body` is the JSON text of a
  *  [`RemoteRequest`], kept as text so the bytes signed are the bytes
  *  verified: the cloud reads it to route, never re-serializes it.
@@ -781,6 +801,9 @@ export type SignedEnvelope = {
 	/**  Base64 ed25519 signature over `body`'s UTF-8 bytes. */
 	signature: string,
 };
+
+/**  Where an automation-started space comes from (docs/automation.md). */
+export type SourceKind = "github" | "linear" | "slack" | "schedule";
 
 /**  The last event a device has journaled for a space it hosts. */
 export type SpaceCursor = {
@@ -807,6 +830,38 @@ export type SpaceEventBody = {
 	seq: number,
 	host_device: string,
 	event: RemoteSpaceEvent,
+};
+
+/**
+ *  `start_space.source` (protocol 15): what started the space when
+ *  automation did. Field names and order are the cloud's `SpaceSource`
+ *  (`cloud/src/automation/types.ts`). Checked by [`SpaceSource::validate`]
+ *  before the start is claimed.
+ */
+export type SpaceSource = {
+	kind: SourceKind,
+	/**
+	 *  The issue, PR, Slack thread or schedule page; https only, at most
+	 *  [`SOURCE_URL_MAX`] characters.
+	 */
+	url: string,
+	/**
+	 *  "owner/repo#12: Fix login": the badge's tooltip, at most
+	 *  [`SOURCE_TITLE_MAX`] characters.
+	 */
+	title: string,
+	/**  `owner/name` of the code host repo the space works on. */
+	repo: string,
+	/**  Work on this existing branch (a PR's head) instead of a new one. */
+	branch?: string | null,
+	/**  The base of a new branch and of the PR; `None`: the repo's default. */
+	base?: string | null,
+	ship: ShipAction,
+	/**
+	 *  The automation run, echoed in the mirrored space row; at most
+	 *  [`SOURCE_RUN_ID_MAX`] characters.
+	 */
+	run_id: string,
 };
 
 /**  `reply.value` for a `start_space`. */

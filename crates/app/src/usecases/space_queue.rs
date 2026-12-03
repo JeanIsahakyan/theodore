@@ -308,7 +308,12 @@ impl Core {
         // Already written by the CLI: it goes before anything queued.
         self.start_follow_up_boxed(space).await;
         match end {
-            TurnEnd::Done => self.drain_queue(space).await,
+            TurnEnd::Done => {
+                self.drain_queue(space).await;
+                // Started by automation: ships by itself once idle with
+                // changes (docs/spaces.md "Started by automation").
+                self.spawn_auto_ship(space);
+            }
             TurnEnd::Interrupted(reason) => {
                 if let Ok(queue) = self.queued_messages(space).await
                     && !queue.is_empty()

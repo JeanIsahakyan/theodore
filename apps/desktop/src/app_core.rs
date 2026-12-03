@@ -406,6 +406,14 @@ fn err(e: AppError) -> CommandError {
         // `team.forbidden`, `team.network` (offline) and the rest apart.
         AppError::Team(_) => e.code(),
         AppError::PolicyBlocked(_) => "team.policy_blocked",
+        // The cloud's own code (`automation.*`, `plan.*`, `cloud.*`): the
+        // automation pages say it in place.
+        AppError::Cloud(c) => {
+            return CommandError {
+                code: c.code(),
+                message: e.user_message(),
+            };
+        }
     };
     let message = match &e {
         AppError::Host(HostError::RateLimited { reset_at }) => {
@@ -1598,6 +1606,61 @@ impl CoreApi for AppCore {
         req: theodore_contract::FleetAutoRequest,
     ) -> Result<theodore_contract::FleetStatus, CommandError> {
         self.core.fleet_set_auto(req).await.map_err(err)
+    }
+    async fn automation_status(&self) -> Result<theodore_contract::AutomationStatus, CommandError> {
+        self.core.automation_status().await.map_err(err)
+    }
+    async fn automation_connect(
+        &self,
+        provider: theodore_contract::AutomationProvider,
+    ) -> Result<String, CommandError> {
+        self.core.automation_connect(provider).await.map_err(err)
+    }
+    async fn automation_disconnect(
+        &self,
+        req: theodore_contract::AutomationDisconnectRequest,
+    ) -> Result<theodore_contract::AutomationStatus, CommandError> {
+        self.core.automation_disconnect(req).await.map_err(err)
+    }
+    async fn automation_repos(
+        &self,
+    ) -> Result<Vec<theodore_contract::AutomationRepo>, CommandError> {
+        self.core.automation_repos().await.map_err(err)
+    }
+    async fn automation_set_repo(
+        &self,
+        req: theodore_contract::AutomationRepoRequest,
+    ) -> Result<theodore_contract::AutomationRepo, CommandError> {
+        self.core.automation_set_repo(req).await.map_err(err)
+    }
+    async fn automation_schedules(
+        &self,
+    ) -> Result<Vec<theodore_contract::AutomationSchedule>, CommandError> {
+        self.core.automation_schedules().await.map_err(err)
+    }
+    async fn automation_save_schedule(
+        &self,
+        req: theodore_contract::AutomationScheduleRequest,
+    ) -> Result<theodore_contract::AutomationSchedule, CommandError> {
+        self.core.automation_save_schedule(req).await.map_err(err)
+    }
+    async fn automation_delete_schedule(&self, id: String) -> Result<(), CommandError> {
+        self.core.automation_delete_schedule(&id).await.map_err(err)
+    }
+    async fn automation_runs(
+        &self,
+        limit: u32,
+    ) -> Result<Vec<theodore_contract::AutomationRun>, CommandError> {
+        self.core.automation_runs(limit).await.map_err(err)
+    }
+    async fn automation_stop_run(&self, id: String) -> Result<(), CommandError> {
+        self.core.automation_stop_run(&id).await.map_err(err)
+    }
+    async fn automation_set_local(
+        &self,
+        on: bool,
+    ) -> Result<theodore_contract::AutomationStatus, CommandError> {
+        self.core.automation_set_local(on).await.map_err(err)
     }
 }
 

@@ -671,6 +671,24 @@ Per question, the options picked, or one text that isn't an option for
 "Other". An `ask` routed here that verifies against its host's pin ─▶
 `FleetAsk`; `dismiss` ─▶ `FleetAskDismissed`.
 
+#### Started by automation (protocol 15)
+
+`start_space` may carry `source` (`SpaceSource {kind, url, title, repo,
+branch, base, ship, run_id}`, docs/automation.md). Absent when `None`, so a
+start without it is byte-for-byte protocol 14's (`fleet-vectors.json`
+`start_space` / `start_space_source`); `RemoteOp::protocol()` is 15 with it.
+
+| Check (before the claim) | Refusal |
+| --- | --- |
+| url https ≤ 2000, title ≤ 200, repo `owner/name`, branch / base valid ref names ≤ 255, run_id ≤ 64 | `fleet.invalid` |
+| project unknown here | `fleet.unknown_project` |
+| project is a local folder, or its repo isn't `source.repo` | `fleet.invalid` |
+
+The start then runs as docs/spaces.md "Started by automation" says: the
+source branch adopted or a new one off `base`, the source kept on the
+space, its turns shipped per `ship`. The cloud routes such a start only
+to a target on 15+ (`fleet.upgrade_required` otherwise).
+
 ### This device as the origin
 
 ```
@@ -723,6 +741,10 @@ history line (`<id> · <title> · <status>`, kind `sub_space`).
 
 - **Ids.** The host rewrites its local space id to the fleet id in every
   row (`id`, `pr`, `run`), so all followers share one id. Message ids stay.
+- **Automation.** The `space` row carries `source` (`{kind, url, title,
+  repo, branch, base, ship, run_id}` or `null`) and `pr_url` (the PR's web
+  link or `null`), so followers show the badge and the cloud reads the PR
+  link from the host's signed row.
 - **Blanked on the host:** `worktree`, `ports`, `agent_session`,
   `sent_feedback`, `review_pr`, `mirror`, the process's `pgid` and `script`. `remote`
   is never sent; the follower sets it.

@@ -182,6 +182,8 @@ import {
 import { MergedChip } from '../../../src/ui/MergedChip';
 import { Glass, confirm } from '../../../src/ui/native';
 import { QuestionCard } from '../../../src/ui/QuestionCard';
+import { PrChip, SourceBadge } from '../../../src/ui/SourceBadge';
+import { prChipUrl, sourceBadge } from '../../../src/ui/source';
 import { SubSpaces } from '../../../src/ui/SubSpaces';
 import {
   LiveReply,
@@ -870,8 +872,43 @@ function LiveSpaceScreen({ id }: { id: string }) {
     />
   ) : null;
 
+  // Started by automation (src/ui/source.ts): where from, and its PR.
+  const badge = sourceBadge(mirror?.space?.source);
+  const sourceUrl = badge?.url ?? null;
+  const prChip = prChipUrl(mirror?.space);
+  const openUrl = (url: string) =>
+    WebBrowser.openBrowserAsync(url).catch((e: unknown) =>
+      setError(errorText(e)),
+    );
+  const sourceChips =
+    badge || prChip ? (
+      <View style={styles.sourceRow}>
+        {badge ? (
+          <SourceBadge
+            badge={badge}
+            onPress={sourceUrl ? () => void openUrl(sourceUrl) : undefined}
+            testID="space-source"
+          />
+        ) : null}
+        {prChip ? (
+          <PrChip onPress={() => void openUrl(prChip)} testID="space-pr" />
+        ) : null}
+      </View>
+    ) : null;
+
   const details = (
-    <Details space={space} subs={mirror?.subSpaces} chip={chip} />
+    <Details
+      space={space}
+      subs={mirror?.subSpaces}
+      chip={
+        sourceChips || chip ? (
+          <>
+            {sourceChips}
+            {chip}
+          </>
+        ) : undefined
+      }
+    />
   );
 
   const chips = (
@@ -977,6 +1014,12 @@ function LiveSpaceScreen({ id }: { id: string }) {
 }
 
 const styles = StyleSheet.create({
+  sourceRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    gap: 8,
+  },
   row: { paddingBottom: 18 },
   tail: { gap: 18, paddingBottom: 4 },
   userRow: { alignItems: 'flex-end' },

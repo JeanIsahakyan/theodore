@@ -513,6 +513,7 @@ impl Core {
                     depth,
                     attachments: vec![],
                     machine: None,
+                    source: Default::default(),
                 },
                 true,
             )

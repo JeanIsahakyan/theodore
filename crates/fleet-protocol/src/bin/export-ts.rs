@@ -42,8 +42,8 @@ fn codes_ts() -> String {
 
 fn vectors_json() -> String {
     use theodore_fleet_protocol::{
-        DeviceKey, Domain, FleetMode, NONCE_BYTES, RemoteOp, RemoteRequest, SignedEnvelope, b64,
-        sign_hello,
+        DeviceKey, Domain, FleetMode, NONCE_BYTES, RemoteOp, RemoteRequest, ShipAction,
+        SignedEnvelope, SourceKind, SpaceSource, b64, sign_hello,
     };
     let seed = [7u8; 32];
     let key = DeviceKey::from_seed_for_vectors(&seed).expect("seed key");
@@ -65,6 +65,39 @@ fn vectors_json() -> String {
         },
     };
     let env = SignedEnvelope::seal(&req, &key);
+    // A start without a source (protocol 14: `machine` is always written); the
+    // one with a source is protocol 15's (docs/automation.md).
+    let start = |source: Option<SpaceSource>| {
+        let r = RemoteRequest {
+            op: RemoteOp::StartSpace {
+                space: "rs_vector".into(),
+                project_id: "github:acme/widgets".into(),
+                goal: "fix the login redirect".into(),
+                mode: FleetMode::Edit,
+                agent: None,
+                model: None,
+                effort: None,
+                parent: None,
+                depth: 0,
+                attachments: vec![],
+                machine: None,
+                source: source.into(),
+            },
+            ..req.clone()
+        };
+        let e = SignedEnvelope::seal(&r, &key);
+        serde_json::json!({ "body": e.body, "signature": e.signature })
+    };
+    let source = SpaceSource {
+        kind: SourceKind::Github,
+        url: "https://github.com/acme/widgets/issues/12".into(),
+        title: "acme/widgets#12: Fix the login redirect".into(),
+        repo: "acme/widgets".into(),
+        branch: None,
+        base: Some("main".into()),
+        ship: ShipAction::DraftPr,
+        run_id: "run_vector".into(),
+    };
     let v = serde_json::json!({
         "seed_b64": b64(&seed),
         "public_key": key.public_key(),
@@ -76,6 +109,8 @@ fn vectors_json() -> String {
             "body": env.body,
             "signature": env.signature,
         },
+        "start_space": start(None),
+        "start_space_source": start(Some(source)),
         "tags": {
             "hello": String::from_utf8_lossy(Domain::Hello.tag()),
             "request": String::from_utf8_lossy(Domain::Request.tag()),

@@ -267,6 +267,8 @@ DELETE /v1/account + Bearer <access JWT> ─▶ verify (401) ─▶ RL_USER
   3 ─▶ personal and sole orgs: OrgHub purge {scope: org} ─▶ every row
        ─▶ OrgTeam purge {scope: org} ─▶ every row, its alarm dropped
        ─▶ R2 every blob under blobs/<org>/ (+ owner marks)
+       ─▶ AutomationDirectory: the user's identities, schedules, runs;
+          every row of these orgs (connections and their sealed tokens too)
        ─▶ WorkOS DELETE /organizations/<org>                  (404 = done)
   4 ─▶ PostHog: the person (distinct_id = user id) and its events, if the
        Worker has a key (docs/telemetry.md "Account deletion"); a failure is
@@ -280,7 +282,7 @@ any step fails ─▶ the usual error (500 cloud.internal, 502 cloud.workos, …
 
 Logs: a failed step is one `cloud.account_delete <step> <error kind>` line
 (`user`, `mcp_grants`, `vault`, `orgs`, `org_members`, `hubs`, `org_hubs`, `teams`, `blobs`,
-`delete_org`, `posthog`, `workos_user`), never an id, an email or a token;
+`automation`, `delete_org`, `posthog`, `workos_user`), never an id, an email or a token;
 the route's own request line carries `error.code`.
 
 Purge in a hub, for the user:
@@ -819,7 +821,9 @@ drafts, `draft_put` / `drafts_sync` and `drafts` ("Drafts" below); below
 14 the frames are `fleet.bad_message` and `drafts` is never sent. 15 (below): the
 `cloud` device, listed only to 15 and only with `CLOUD_SPACES=1`; a
 hello's `shard`, `StartSpace.machine`, `DeviceInfo.cloud` (≤ 3 machines,
-plan ≤ 16 chars, `agents_connected` ⊆ `claude` / `codex` / `gemini`).
+plan ≤ 16 chars, `agents_connected` ⊆ `claude` / `codex` / `gemini`); and
+`source` on `start_space` (docs/automation.md "On the wire"): a start with
+one goes only to a target on 15+.
 
 ### The cloud device and shards (protocol 15)
 
@@ -1730,6 +1734,29 @@ the routes against in-memory R2 (refresh, git-token, state and cache with
 caps and refusals, `purgeCloudState`, registration in `handle`); the
 GitHub App against a fake GitHub (JWT verified with the public key,
 token exchange, push checks, caches).
+
+## Automation
+
+An agent picks up work from GitHub, Linear, Slack and schedules and runs
+it in a cloud space or on the user's computer (Pro / Team). The design,
+routes, storage and setup: `docs/automation.md`. Code: `src/automation/`.
+
+```
+POST /v1/automation/webhooks/<provider> ─▶ Provider (signature) ─▶ 2xx
+   └─ triggers ─▶ AutomationDirectory DO ("global") ─▶ OrgHub(org): automation device
+cron */5 ─▶ scheduled ─▶ directory tick: due schedules, live runs poked
+```
+
+- **Off** (`404 cloud.not_found` on `/v1/automation/*`, no cron work)
+  unless the `AUTOMATION_KEY_WRAP` secret and the `AUTOMATION` binding
+  exist; each provider is off until its own secrets are set.
+- `AutomationDirectory` (migration `automation-v1`, `new_sqlite_classes`) holds
+  connections (sealed), identities, repos, deliveries, runs, schedules.
+- The automation device lives in the org's `OrgHub` next to the MCP device
+  (`auto_*` tables), kind `mcp` on the wire, named "Theodore Automation".
+- Protocol 14: a `start_space` with `source` only to a target on 14+
+  (else `refused{fleet.upgrade_required}`), when sent and when an offline
+  target comes back.
 
 ## License
 

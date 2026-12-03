@@ -2307,3 +2307,119 @@ pub async fn team_audit_export(
     })
     .await
 }
+
+#[tauri::command]
+#[specta::specta]
+pub async fn automation_status(
+    op: crate::op::Op,
+    core: State<'_, Arc<dyn CoreApi>>,
+) -> Result<theodore_contract::AutomationStatus, CommandError> {
+    op.run(async move { core.automation_status().await }).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn automation_connect(
+    op: crate::op::Op,
+    provider: theodore_contract::AutomationProvider,
+    core: State<'_, Arc<dyn CoreApi>>,
+) -> Result<String, CommandError> {
+    op.run(async move { core.automation_connect(provider).await })
+        .await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn automation_disconnect(
+    op: crate::op::Op,
+    req: theodore_contract::AutomationDisconnectRequest,
+    core: State<'_, Arc<dyn CoreApi>>,
+) -> Result<theodore_contract::AutomationStatus, CommandError> {
+    op.run(async move { core.automation_disconnect(req).await })
+        .await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn automation_repos(
+    op: crate::op::Op,
+    core: State<'_, Arc<dyn CoreApi>>,
+) -> Result<Vec<theodore_contract::AutomationRepo>, CommandError> {
+    op.run(async move { core.automation_repos().await }).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn automation_set_repo(
+    op: crate::op::Op,
+    req: theodore_contract::AutomationRepoRequest,
+    core: State<'_, Arc<dyn CoreApi>>,
+) -> Result<theodore_contract::AutomationRepo, CommandError> {
+    op.run(async move { core.automation_set_repo(req).await })
+        .await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn automation_schedules(
+    op: crate::op::Op,
+    core: State<'_, Arc<dyn CoreApi>>,
+) -> Result<Vec<theodore_contract::AutomationSchedule>, CommandError> {
+    op.run(async move { core.automation_schedules().await })
+        .await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn automation_save_schedule(
+    op: crate::op::Op,
+    req: theodore_contract::AutomationScheduleRequest,
+    core: State<'_, Arc<dyn CoreApi>>,
+) -> Result<theodore_contract::AutomationSchedule, CommandError> {
+    op.run(async move { core.automation_save_schedule(req).await })
+        .await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn automation_delete_schedule(
+    op: crate::op::Op,
+    id: String,
+    core: State<'_, Arc<dyn CoreApi>>,
+) -> Result<(), CommandError> {
+    op.run(async move { core.automation_delete_schedule(id).await })
+        .await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn automation_runs(
+    op: crate::op::Op,
+    limit: u32,
+    core: State<'_, Arc<dyn CoreApi>>,
+) -> Result<Vec<theodore_contract::AutomationRun>, CommandError> {
+    op.run(async move { core.automation_runs(limit).await })
+        .await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn automation_stop_run(
+    op: crate::op::Op,
+    id: String,
+    core: State<'_, Arc<dyn CoreApi>>,
+) -> Result<(), CommandError> {
+    op.run(async move { core.automation_stop_run(id).await })
+        .await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn automation_set_local(
+    op: crate::op::Op,
+    on: bool,
+    core: State<'_, Arc<dyn CoreApi>>,
+) -> Result<theodore_contract::AutomationStatus, CommandError> {
+    op.run(async move { core.automation_set_local(on).await })
+        .await
+}

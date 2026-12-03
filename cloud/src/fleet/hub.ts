@@ -718,6 +718,12 @@ export class Hub {
     }
   }
 
+  /** The protocol `device`'s live connection speaks; null when offline. */
+  connectedProtocol(user: string, device: string): number | null {
+    const c = this.readyDevice(user, device);
+    return c ? protocolOf(c.state) : null;
+  }
+
   /**
    * `user`'s devices as `devices` lists them (every kind, protocol 5). The
    * cloud device only while cloud spaces are on, and then online, seen now
@@ -1140,7 +1146,10 @@ export class Hub {
       deviceId,
     )) {
       // Sent while it was away, for an op its protocol doesn't have.
-      if (msg.protocol < protocolFor(p.op)) {
+      if (
+        msg.protocol < protocolFor(p.op) ||
+        msg.protocol < sourceProtocol(p.op, envelopeBody(p.envelope))
+      ) {
         this.store.run('DELETE FROM pending WHERE req_id = ?', p.req_id);
         this.deliver(p.user_id, p.origin_device, p.req_id, {
           type: 'refused',
@@ -1600,6 +1609,13 @@ export class Hub {
     }
     if (targetConn && protocolOf(targetConn.state) < protocolFor(route.op)) {
       return refuse(codes.UPGRADE_REQUIRED, upgradeWords(route.op));
+    }
+    // A start from automation (`source`, docs/automation.md): 15+ only.
+    if (
+      targetConn &&
+      protocolOf(targetConn.state) < sourceProtocol(route.op, envelope.body)
+    ) {
+      return refuse(codes.UPGRADE_REQUIRED, SOURCE_UPGRADE_WORDS);
     }
     if (
       origin &&
@@ -4160,6 +4176,38 @@ export class Hub {
  */
 function badToken(e: unknown): boolean {
   return e instanceof CloudError && e.code === 'cloud.unauthorized';
+}
+
+/** The protocol that reads `start_space.source` (automation). */
+export const SOURCE_PROTOCOL = 15;
+
+const SOURCE_UPGRADE_WORDS =
+  'that computer runs an older Theodore: update it to run automation';
+
+/**
+ * The protocol a request needs for its `source` (a `start_space` from
+ * automation): SOURCE_PROTOCOL with one, 0 without.
+ */
+function sourceProtocol(op: string, body: string | null): number {
+  if (op !== 'start_space' || body === null) return 0;
+  try {
+    const o = JSON.parse(body) as { op?: { source?: unknown } };
+    return o.op?.source !== undefined && o.op.source !== null
+      ? SOURCE_PROTOCOL
+      : 0;
+  } catch {
+    return 0;
+  }
+}
+
+/** A stored envelope's body (pending rows keep the forwarded envelope). */
+function envelopeBody(stored: string): string | null {
+  try {
+    const e = JSON.parse(stored) as { body?: unknown };
+    return typeof e.body === 'string' ? e.body : null;
+  } catch {
+    return null;
+  }
 }
 
 /** Why a target too old for `op` is refused (static words). */

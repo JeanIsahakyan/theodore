@@ -177,6 +177,7 @@ Read the doc before changing its area; keep it true when the change lands.
 | Cloud (account server, later fleet) | `docs/cloud.md` | `cloud/` |
 | Team plan: members, shared inbox, skills/config, policies, audit | `docs/team.md` | `cloud/src/team/`, `crates/app/src/usecases/team*.rs` |
 | Self-hosting the cloud, commercial licence | `docs/self-host.md` | — |
+| Automation (GitHub, Linear, Slack, schedules ─▶ spaces) | `docs/automation.md` | `cloud/src/automation/`, `crates/app/src/usecases/{automation,space_source}.rs`, `ui/src/ui/automation/` |
 | Website (theodore.cloud: pages, build, Pages deploy, domains) | `docs/website.md` | `site/` |
 | Plans, billing, quotas (catalog, enforcement, Stripe, iOS rules) | `docs/plans.md` | `cloud/src/plans/`, `cloud/src/billing/` |
 
