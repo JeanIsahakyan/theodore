@@ -21,6 +21,7 @@ import {
 } from '../src/fleet/hub';
 import { CloudError } from '../src/errors';
 import { PROTOCOL_VERSION } from '../src/fleet/limits';
+import type { PlanGate } from '../src/fleet/plan-gate';
 import type { PushMessage, PushResult } from '../src/fleet/push';
 import type { Logger } from '../src/telemetry/log';
 import { McpFleet } from '../src/mcp/fleet';
@@ -323,6 +324,8 @@ export class Harness {
       askWaitMs?: number;
       /** The hub's logger (tests of what it logs); default none. */
       log?: Logger;
+      /** The org's plan limits (src/fleet/plan-gate.ts); default none. */
+      plans?: PlanGate;
     } = {},
   ) {
     this.db = db;
@@ -372,6 +375,7 @@ export class Harness {
         this.scheduled.push(at);
       },
       log: o.log,
+      plans: o.plans,
     });
   }
 

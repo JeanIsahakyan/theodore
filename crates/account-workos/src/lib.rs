@@ -17,6 +17,8 @@
 //!                ─▶ session, validated like a code exchange
 //! cloud    POST /v1/orgs/personal  (Bearer access token) ─▶ organization_id
 //!          GET  /v1/orgs           (Bearer access token) ─▶ organizations[]
+//!          GET  /v1/plan           (Bearer access token) ─▶ Entitlements; 404 ─▶ None
+//!          POST /v1/billing/portal (Bearer access token) ─▶ { url } (https only)
 //! validate GET  /sso/jwks/<client_id> ─▶ RS256, iss, exp, sub
 //!            claims carried into the session: sid, org_id, role, permissions
 //!            JWKS unreachable: a token straight from WorkOS keeps its claim
@@ -27,7 +29,8 @@
 //!
 //! Cloud errors: transport, 5xx, 429 or a 4xx without the cloud's JSON error
 //! ─▶ `Network`; `400 cloud.rejected` ─▶ `Rejected`; any other 4xx ─▶
-//! `Protocol("code: message")`. No token ever lands in an error.
+//! `Protocol("code: message")`; `plan.limit_reached` (402/403) ─▶
+//! `PlanLimitReached`. No token ever lands in an error.
 
 pub mod jwt;
 pub mod loopback;
@@ -39,9 +42,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use async_trait::async_trait;
 use serde::Deserialize;
 use theodore_ports::{
-    AccountConfig, AccountError, AccountOrganization, AccountPort, AccountProfile, AccountResult,
-    AccountSession, BrowserSignIn, CallbackListener, DeviceSignIn, DeviceSignInPoll,
-    OrganizationChoice, OrganizationSelection, is_loopback_redirect,
+    AccountConfig, AccountError, AccountOrganization, AccountPlan, AccountPort, AccountProfile,
+    AccountResult, AccountSession, BrowserSignIn, CallbackListener, DeviceSignIn, DeviceSignInPoll,
+    OrganizationChoice, OrganizationSelection, PLAN_LIMIT_REACHED, PlanLimitReached,
+    is_loopback_redirect,
 };
 use url::Url;
 
@@ -55,6 +59,8 @@ const ORG_SELECTION_REQUIRED: &str = "organization_selection_required";
 /// user isn't in): the grant's answer, like a provider rejection.
 const CLOUD_REJECTED: &str = "cloud.rejected";
 const NO_CLOUD: &str = "no Theodore cloud configured";
+/// The cloud's 404 for a route it doesn't have (an older cloud).
+const CLOUD_NOT_FOUND: &str = "cloud.not_found";
 
 /// Where a session's tokens came from: decides what an unreachable JWKS
 /// may skip, and what else must hold.
@@ -207,6 +213,21 @@ impl WorkosAccount {
         bearer: Option<&str>,
         body: Option<serde_json::Value>,
     ) -> AccountResult<String> {
+        self.cloud_opt(cfg, method, path, bearer, body)
+            .await?
+            .ok_or_else(|| AccountError::Protocol(format!("{CLOUD_NOT_FOUND}: no route {path}")))
+    }
+
+    /// [`Self::cloud`], with the cloud's own 404 (`cloud.not_found`: a
+    /// route this cloud doesn't have yet) as `None`.
+    async fn cloud_opt(
+        &self,
+        cfg: &AccountConfig,
+        method: reqwest::Method,
+        path: &str,
+        bearer: Option<&str>,
+        body: Option<serde_json::Value>,
+    ) -> AccountResult<Option<String>> {
         let base = cfg
             .cloud_url
             .as_deref()
@@ -241,22 +262,35 @@ impl WorkosAccount {
             )));
         }
         if status.is_success() {
-            return Ok(text);
+            return Ok(Some(text));
         }
         // As with the provider: only the cloud's own JSON error is an
         // answer; a 4xx without one came from something in between.
-        let Some(CloudErrorDetail { code, message }) =
-            serde_json::from_str::<CloudErrorBody>(&text)
-                .unwrap_or_default()
-                .error
+        let Some(CloudErrorDetail {
+            code,
+            message,
+            limit,
+            upgrade_url,
+        }) = serde_json::from_str::<CloudErrorBody>(&text)
+            .unwrap_or_default()
+            .error
         else {
             return Err(AccountError::Network(format!(
                 "cloud {path} failed ({status}) without a cloud error"
             )));
         };
         let message: String = message.chars().take(200).collect();
+        if status.as_u16() == 404 && code == CLOUD_NOT_FOUND {
+            return Ok(None);
+        }
         Err(if status.as_u16() == 400 && code == CLOUD_REJECTED {
             AccountError::Rejected(format!("{code}: {message}"))
+        } else if code == PLAN_LIMIT_REACHED {
+            AccountError::PlanLimitReached(PlanLimitReached {
+                limit: limit.unwrap_or_default().chars().take(40).collect(),
+                message,
+                upgrade_url: upgrade_url.unwrap_or_default().chars().take(200).collect(),
+            })
         } else {
             AccountError::Protocol(format!("{code}: {message}"))
         })
@@ -468,6 +502,16 @@ struct CloudErrorDetail {
     code: String,
     #[serde(default)]
     message: String,
+    /// `plan.limit_reached` only: which limit, and where to upgrade.
+    #[serde(default)]
+    limit: Option<String>,
+    #[serde(default)]
+    upgrade_url: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct PortalResponse {
+    url: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -749,6 +793,53 @@ impl AccountPort for WorkosAccount {
         )
         .await
         .map(|_| ())
+    }
+
+    async fn plan(
+        &self,
+        cfg: &AccountConfig,
+        access_token: &str,
+    ) -> AccountResult<Option<AccountPlan>> {
+        let Some(body) = self
+            .cloud_opt(
+                cfg,
+                reqwest::Method::GET,
+                "v1/plan",
+                Some(access_token),
+                None,
+            )
+            .await?
+        else {
+            return Ok(None);
+        };
+        serde_json::from_str(&body)
+            .map(Some)
+            .map_err(|e| AccountError::Protocol(format!("decode plan: {e}")))
+    }
+
+    async fn billing_portal(
+        &self,
+        cfg: &AccountConfig,
+        access_token: &str,
+    ) -> AccountResult<String> {
+        let body = self
+            .cloud(
+                cfg,
+                reqwest::Method::POST,
+                "v1/billing/portal",
+                Some(access_token),
+                Some(serde_json::json!({})),
+            )
+            .await?;
+        let portal: PortalResponse = serde_json::from_str(&body)
+            .map_err(|e| AccountError::Protocol(format!("decode billing portal: {e}")))?;
+        // Only ever opened in the browser: an https page, nothing else.
+        match Url::parse(&portal.url) {
+            Ok(u) if u.scheme() == "https" => Ok(portal.url),
+            _ => Err(AccountError::Protocol(
+                "the billing portal isn't an https URL".into(),
+            )),
+        }
     }
 
     async fn sign_out(&self, _cfg: &AccountConfig, session: &AccountSession) -> AccountResult<()> {

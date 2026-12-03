@@ -1265,6 +1265,30 @@ pub async fn account_delete(
     op.run(async move { core.account_delete().await }).await
 }
 
+/// The active account's organization's plan and usage (cloud
+/// `GET /v1/plan`); `None` hides the plan (no cloud, or a cloud without
+/// plans yet).
+#[tauri::command]
+#[specta::specta]
+pub async fn account_plan(
+    op: crate::op::Op,
+    core: State<'_, Arc<dyn CoreApi>>,
+) -> Result<Option<theodore_contract::AccountPlan>, CommandError> {
+    op.run(async move { core.account_plan().await }).await
+}
+
+/// A billing portal session (cloud `POST /v1/billing/portal`): the https
+/// URL the UI opens in the browser. Org admins only.
+#[tauri::command]
+#[specta::specta]
+pub async fn account_billing_portal(
+    op: crate::op::Op,
+    core: State<'_, Arc<dyn CoreApi>>,
+) -> Result<String, CommandError> {
+    op.run(async move { core.account_billing_portal().await })
+        .await
+}
+
 #[tauri::command]
 #[specta::specta]
 pub async fn fleet_status(

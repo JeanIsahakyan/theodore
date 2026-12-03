@@ -34,6 +34,9 @@ const FATAL_CODES: [&str; 6] = [
     codes::TOO_MANY_DEVICES,
     codes::REMOVED,
 ];
+/// A refusal over a plan limit (docs/plans.md): fatal when it comes before
+/// the welcome or as a 4003 close reason (the devices limit).
+const PLAN_LIMIT_REACHED: &str = codes::LIMIT_REACHED;
 /// Close codes that end the link for good (unauthorized, forbidden).
 const FATAL_CLOSE: [u16; 2] = [4001, 4003];
 /// The socket refuses frames past this; anything over [`MAX_FRAME_BYTES`]
@@ -334,6 +337,13 @@ impl Link {
                         {
                             return End::Fatal { code, message };
                         }
+                        // Refused at the door over a plan limit (devices):
+                        // redialing can't help until the plan changes.
+                        ServerMessage::Error { code, message, .. }
+                            if !s.welcomed && code == PLAN_LIMIT_REACHED =>
+                        {
+                            return End::Fatal { code, message };
+                        }
                         ServerMessage::Error { code, message, .. } if !s.welcomed => {
                             return End::Lost(format!("{code}: {message}"));
                         }
@@ -473,7 +483,7 @@ fn closed(frame: Option<tokio_tungstenite::tungstenite::protocol::CloseFrame>) -
     let code = u16::from(frame.code);
     let reason = frame.reason.to_string();
     if FATAL_CLOSE.contains(&code) {
-        let code = if FATAL_CODES.contains(&reason.as_str()) {
+        let code = if FATAL_CODES.contains(&reason.as_str()) || reason == PLAN_LIMIT_REACHED {
             reason.clone()
         } else {
             codes::UNAUTHORIZED.to_string()

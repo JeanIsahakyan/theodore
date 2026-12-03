@@ -37,6 +37,11 @@ pub enum AccountError {
     /// pending token.
     #[error("organization selection required ({} organizations)", .0.organizations.len())]
     OrganizationSelectionRequired(OrganizationSelection),
+    /// The cloud refused over a plan limit. Displayed as the fleet frames
+    /// carry it: `"<limit>: <message> <upgrade_url>"`, which the UI turns
+    /// into an upgrade prompt.
+    #[error("{}: {} {}", .0.limit, .0.message, .0.upgrade_url)]
+    PlanLimitReached(PlanLimitReached),
 }
 
 /// One organization the user can sign in to.
@@ -57,6 +62,78 @@ pub struct AccountOrganization {
     /// The user's own personal organization (created by the cloud).
     pub personal: bool,
 }
+
+/// The organization's plan and usage, as the Theodore cloud answers
+/// `GET /v1/plan` (`Entitlements` in `cloud/src/plans/contract.ts`; the
+/// wire is camelCase). Plan and status are kept as the cloud's strings so a
+/// plan added later still shows.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AccountPlan {
+    pub org_id: String,
+    /// `free`, `pro`, `team`.
+    pub plan: String,
+    /// `none`, `active`, `trialing`, `past_due`, `canceled`.
+    pub status: String,
+    pub seats: u32,
+    pub limits: AccountPlanLimits,
+    pub period: AccountPlanPeriod,
+    pub usage: AccountPlanUsage,
+    /// The caller may manage billing (an org admin).
+    #[serde(default)]
+    pub can_manage_billing: bool,
+    pub upgrade_url: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AccountPlanLimits {
+    pub devices: u32,
+    pub history_days: u32,
+    pub file_max_bytes: u64,
+    pub file_retention_days: u32,
+    /// Team: pooled over the seats.
+    pub cloud_minutes_per_month: u64,
+    pub parallel_cloud_spaces: u32,
+    #[serde(default)]
+    pub machines: Vec<String>,
+    #[serde(default)]
+    pub overage: bool,
+    #[serde(default)]
+    pub automation: bool,
+    #[serde(default)]
+    pub team_features: bool,
+}
+
+/// The current billing month, unix ms.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AccountPlanPeriod {
+    pub start_ms: u64,
+    pub end_ms: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AccountPlanUsage {
+    pub cloud_minutes: u64,
+    pub running_cloud_spaces: u32,
+}
+
+/// A refusal over a plan limit (`plan.limit_reached`, docs/plans.md): the
+/// cloud's HTTP 402 (403 for `devices`) with
+/// `{ error: { code, message, limit, upgrade_url } }`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlanLimitReached {
+    /// Which limit: `devices`, `cloud_hours`, `parallel_cloud_spaces`, …
+    pub limit: String,
+    /// The cloud's words for people.
+    pub message: String,
+    pub upgrade_url: String,
+}
+
+/// The error code of every refusal over a plan limit.
+pub const PLAN_LIMIT_REACHED: &str = "plan.limit_reached";
 
 /// What the provider hands back when a sign-in needs an organization.
 #[derive(Clone, PartialEq, Eq)]
@@ -87,6 +164,7 @@ impl AccountError {
             AccountError::Config(_) => "account.config",
             AccountError::Protocol(_) => "account.protocol",
             AccountError::OrganizationSelectionRequired(_) => "account.org_selection_required",
+            AccountError::PlanLimitReached(_) => PLAN_LIMIT_REACHED,
         }
     }
 }
@@ -301,6 +379,28 @@ pub trait AccountPort: Send + Sync {
     /// sessions, organizations nobody else is in, fleet rows. Idempotent:
     /// an account already deleted answers `Ok`. No cloud: `Config`.
     async fn delete_account(&self, cfg: &AccountConfig, access_token: &str) -> AccountResult<()>;
+
+    /// The token's organization's plan and usage (`GET /v1/plan`).
+    /// `Ok(None)`: the cloud has no such route yet (404), so the app hides
+    /// the plan. No cloud: `Config`.
+    async fn plan(
+        &self,
+        _cfg: &AccountConfig,
+        _access_token: &str,
+    ) -> AccountResult<Option<AccountPlan>> {
+        Err(AccountError::Unavailable)
+    }
+
+    /// A Stripe customer portal session for the token's organization
+    /// (`POST /v1/billing/portal`): the URL to open in the browser. Org
+    /// admins only. No cloud: `Config`.
+    async fn billing_portal(
+        &self,
+        _cfg: &AccountConfig,
+        _access_token: &str,
+    ) -> AccountResult<String> {
+        Err(AccountError::Unavailable)
+    }
 }
 
 /// No provider: always signed out, the UI hides the account card. Used by

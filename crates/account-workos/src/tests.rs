@@ -1045,3 +1045,173 @@ fn testing_no_org_body(server: &MockServer) -> serde_json::Value {
     })));
     body
 }
+
+/// `GET /v1/plan`'s body as `cloud/src/plans/contract.ts` `Entitlements`.
+fn entitlements_body() -> serde_json::Value {
+    json!({
+        "orgId": "org_01",
+        "plan": "pro",
+        "status": "active",
+        "seats": 1,
+        "limits": {
+            "devices": 10,
+            "historyDays": 90,
+            "fileMaxBytes": 524_288_000u64,
+            "fileRetentionDays": 30,
+            "cloudMinutesPerMonth": 2400,
+            "parallelCloudSpaces": 5,
+            "machines": ["small", "standard"],
+            "overage": true,
+            "automation": true,
+            "teamFeatures": false,
+        },
+        "period": {"startMs": 1_764_547_200_000u64, "endMs": 1_767_225_600_000u64},
+        "usage": {"cloudMinutes": 720, "runningCloudSpaces": 1},
+        "canManageBilling": true,
+        "upgradeUrl": "https://theodore.cloud/pricing",
+    })
+}
+
+#[tokio::test]
+async fn the_plan_is_read_from_the_cloud_with_the_bearer() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/cloud/v1/plan"))
+        .and(header("authorization", "Bearer at_plan"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(entitlements_body()))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let plan = account(&server)
+        .plan(&cloud_cfg(&server), "at_plan")
+        .await
+        .unwrap()
+        .expect("a plan");
+    assert_eq!(plan.org_id, "org_01");
+    assert_eq!(plan.plan, "pro");
+    assert_eq!(plan.limits.cloud_minutes_per_month, 2400);
+    assert_eq!(plan.limits.file_max_bytes, 524_288_000);
+    assert_eq!(plan.limits.machines, vec!["small", "standard"]);
+    assert_eq!(plan.usage.cloud_minutes, 720);
+    assert_eq!(plan.period.end_ms, 1_767_225_600_000);
+    assert!(plan.can_manage_billing);
+    assert_eq!(plan.upgrade_url, "https://theodore.cloud/pricing");
+}
+
+#[tokio::test]
+async fn an_older_cloud_without_the_plan_route_is_no_plan() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/cloud/v1/plan"))
+        .respond_with(ResponseTemplate::new(404).set_body_json(json!({
+            "error": {"code": "cloud.not_found", "message": "no such route"},
+        })))
+        .mount(&server)
+        .await;
+    let plan = account(&server)
+        .plan(&cloud_cfg(&server), "at_plan")
+        .await
+        .unwrap();
+    assert_eq!(plan, None);
+}
+
+#[tokio::test]
+async fn a_malformed_plan_is_a_protocol_error() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/cloud/v1/plan"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"plan": "pro"})))
+        .mount(&server)
+        .await;
+    let err = account(&server)
+        .plan(&cloud_cfg(&server), "at_plan")
+        .await
+        .unwrap_err();
+    assert!(matches!(err, AccountError::Protocol(_)), "{err:?}");
+}
+
+#[tokio::test]
+async fn a_plan_limit_refusal_is_its_own_error() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/cloud/v1/billing/portal"))
+        .respond_with(ResponseTemplate::new(402).set_body_json(json!({
+            "error": {
+                "code": "plan.limit_reached",
+                "message": "Free includes 3 cloud hours a month.",
+                "limit": "cloud_hours",
+                "upgrade_url": "https://theodore.cloud/pricing",
+            },
+        })))
+        .mount(&server)
+        .await;
+    let err = account(&server)
+        .billing_portal(&cloud_cfg(&server), "at_plan")
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), "plan.limit_reached");
+    assert_eq!(
+        err.to_string(),
+        "cloud_hours: Free includes 3 cloud hours a month. https://theodore.cloud/pricing"
+    );
+    let AccountError::PlanLimitReached(r) = err else {
+        panic!("not a plan limit")
+    };
+    assert_eq!(r.limit, "cloud_hours");
+}
+
+#[tokio::test]
+async fn the_billing_portal_answers_an_https_url() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/cloud/v1/billing/portal"))
+        .and(header("authorization", "Bearer at_admin"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "url": "https://billing.stripe.com/p/session/test_123",
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let url = account(&server)
+        .billing_portal(&cloud_cfg(&server), "at_admin")
+        .await
+        .unwrap();
+    assert_eq!(url, "https://billing.stripe.com/p/session/test_123");
+}
+
+#[tokio::test]
+async fn a_billing_portal_that_isnt_https_is_refused() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/cloud/v1/billing/portal"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "url": "file:///etc/passwd",
+        })))
+        .mount(&server)
+        .await;
+    let err = account(&server)
+        .billing_portal(&cloud_cfg(&server), "at_admin")
+        .await
+        .unwrap_err();
+    assert!(matches!(err, AccountError::Protocol(_)), "{err:?}");
+}
+
+#[tokio::test]
+async fn a_billing_portal_refused_to_a_member_is_a_protocol_error() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/cloud/v1/billing/portal"))
+        .respond_with(ResponseTemplate::new(403).set_body_json(json!({
+            "error": {"code": "billing.forbidden", "message": "admins only"},
+        })))
+        .mount(&server)
+        .await;
+    let err = account(&server)
+        .billing_portal(&cloud_cfg(&server), "at_member")
+        .await
+        .unwrap_err();
+    assert_eq!(
+        err,
+        AccountError::Protocol("billing.forbidden: admins only".into())
+    );
+}

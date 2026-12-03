@@ -74,6 +74,7 @@ and redial.
 | bad or expired token, no `org_id` | `error{fleet.unauthorized \| fleet.no_org}`, close 4001, reason = the code | stops; a new link after the next sign-in, or the next refreshed access token |
 | the token couldn't be checked (JWKS unreachable): a `reauth`, then its deadline | `error{fleet.unavailable}`, close 1011 | redials with backoff (the upgrade answers 503 while the keys stay unreachable) |
 | key mismatch, protocol version, too many devices | `error{fleet.key_mismatch \| fleet.version \| fleet.too_many_devices}`, close 4003 | stops (a `fleet.removed` from an older cloud is still handled: the stored device id is dropped; turning the fleet off and on joins as a new device) |
+| over a plan limit at the door (the plan's devices, docs/plans.md) | `error{plan.limit_reached}` before the welcome, message `"<limit>: <text> <upgrade_url>"`, or close 4003 with reason `plan.limit_reached` | stops; Settings → Devices says "<text> — Upgrade". A `refused{plan.limit_reached}` of one request keeps the link: the UI shows the words with Upgrade, an agent only the code |
 | an event over the per-user byte budget | `error{fleet.busy}`, the event isn't stored | keeps its journal; the event goes out again from `welcome.resume` |
 | HTTP 401/403 on the upgrade | — | stops |
 | no hello in 10 s, a frame before hello, bad signature, too many connections or spaces | close 1008 `fleet.bad_message` / `fleet.bad_signature` / `fleet.too_many_connections` / `fleet.too_many_spaces` | redials |
@@ -785,7 +786,7 @@ pins down what this doc leaves open:
 
 - A fatal refusal closes the socket with 4001 (`fleet.unauthorized`,
   `fleet.no_org`) or 4003 (`fleet.key_mismatch`, `fleet.version`,
-  `fleet.too_many_devices`), the code as the reason; the device doesn't
+  `fleet.too_many_devices`, `plan.limit_reached`), the code as the reason; the device doesn't
   redial. 4001 only for a token refused for what it is: a token the cloud
   couldn't check (JWKS unreachable) closes with 1011 `fleet.unavailable`,
   and the device redials.
@@ -839,7 +840,10 @@ pins down what this doc leaves open:
 - Cloud-only codes: `fleet.bad_message` (malformed or out-of-order frame),
   `fleet.too_many_devices` (20 per user), `fleet.too_many_connections` (10
   sockets per user), `fleet.too_many_spaces` (200 per user),
-  `fleet.upgrade_required` (HTTP 426).
+  `fleet.upgrade_required` (HTTP 426), `plan.limit_reached` (over the
+  org's plan with `PLANS_ENFORCE` on: a new device, a file's size; the
+  message is `"<limit>: <text> <upgrade_url>"`; docs/cloud.md "Plan
+  limits").
 
 ### A device id changes
 
@@ -1059,7 +1063,7 @@ dropped or altered chunk, another blob id or nonce prefix all fail.
 | `RemoteOp::StartSpace.attachments`, `Send.attachments`, `SendTo.attachments` | `BlobRef[]`, default `[]` (a protocol-7 body has none); encrypted for the target |
 | `RemoteOp::ReadFile {space, path, max_bytes}` | `space` as `read_space` takes it; an op on any space (`on_any_space`), counts as Ask; ok value `{blob: BlobRef}`, encrypted for the origin |
 | Cloud HTTP, Bearer = the account session JWT | `PUT /v1/fleet/blobs/{blob_id}/{i}` body = the chunk (≤ 4 MiB + 16), header `x-theodore-chunks: N` ─▶ 204; `GET …/{blob_id}/{i}` ─▶ 200 bytes; `DELETE …/{blob_id}` ─▶ 204 (all chunks). Same org only |
-| Errors (JSON `{code}`) | `fleet.blob_not_found` 404, `fleet.too_large` 413, `fleet.quota` 429, `fleet.unauthorized` 401 |
+| Errors (JSON `{code}`) | `fleet.blob_not_found` 404, `fleet.too_large` 413, `fleet.quota` 429, `fleet.unauthorized` 401, `plan.limit_reached` 402 (a file over the org's plan, `PLANS_ENFORCE` on; docs/cloud.md "Plan limits") |
 | Older peers | a protocol-7 origin never sends attachments or `read_file`; a protocol-7 host refuses `read_file` as an unknown op, and a host on 8 that doesn't read files yet refuses attachments and `read_file` with `fleet.invalid` |
 
 ### Host side

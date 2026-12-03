@@ -6,7 +6,8 @@
  * ```text
  * Worker (verified JWT) ─▶ fetch + x-theodore-fleet-caller ─▶ acceptWebSocket(tag u:<user>)
  *                        └─ POST /v1/fleet/request ─▶ Hub.requestOverHttp ─▶ 202 │ 200 refused
- *                        └─ POST /v1/fleet/blob-quota {bytes} ─▶ BlobQuota ─▶ 200 │ 429 (a chunk upload)
+ *                        └─ POST /v1/fleet/blob-quota {bytes, blob, index, chunks}
+ *                             ─▶ plan's file size (402) ─▶ BlobQuota ─▶ 200 {retention_days} │ 429
  * webSocketMessage / webSocketClose / alarm ─▶ Hub ─▶ pushes (Expo) via ctx.waitUntil
  * Worker /mcp (OAuth grant: user, org) ─▶ POST /mcp/call ─▶ McpFleet: the
  *   user's MCP device, connected to the same Hub in process (src/mcp/)
@@ -26,6 +27,7 @@ import { verifierFor } from '../auth';
 import { McpFleet } from '../mcp/fleet';
 import { MCP_CALL_PATH, MCP_ENABLE_PATH, answerMcp } from '../mcp/route';
 import { McpStore } from '../mcp/store';
+import { plansClient, type PlansBindings } from '../plans/client';
 import {
   telemetryFor,
   type TelemetryEnv,
@@ -33,6 +35,7 @@ import {
 } from '../telemetry/cloud';
 import { answerBlobQuota, BlobQuota, QUOTA_PATH } from './blobs';
 import { Hub, type Conn, type ConnState, type FleetCaller } from './hub';
+import { PlanGate, type PlanLimitsFn } from './plan-gate';
 import { expoSender } from './push';
 import {
   answerPurge,
@@ -46,13 +49,30 @@ import {
 
 export { CALLER_HEADER };
 
-export interface OrgHubEnv extends TelemetryEnv {
+export interface OrgHubEnv extends TelemetryEnv, PlansBindings {
   WORKOS_CLIENT_ID: string;
   WORKOS_API_BASE?: string;
   /** Expo's access token, if the project has "enhanced push security" on. */
   EXPO_ACCESS_TOKEN?: string;
   /** Wraps the MCP devices' keys at rest; absent: MCP is off. */
   MCP_KEY_WRAP?: string;
+  /**
+   * `on`: the relay refuses over the org's plan limits (docs/cloud.md
+   * "Plan limits"); anything else: today's limits, `plan would refuse` logged.
+   */
+  PLANS_ENFORCE?: string;
+}
+
+/**
+ * ▶ PLAN LIMITS: the org's plan from the Plans object (src/plans/), cached
+ * 60 s by `PlanGate`. No `PLANS` binding: unknown, today's limits apply.
+ */
+export function planLimitsFor(env: OrgHubEnv): PlanLimitsFn | undefined {
+  if (!env.PLANS) return undefined;
+  return async (orgId) => {
+    const e = await plansClient(env, orgId).entitlements(orgId, Date.now());
+    return { plan: e.plan, limits: e.limits };
+  };
 }
 
 const userTag = (userId: string) => `u:${userId}`;
@@ -102,6 +122,8 @@ export class OrgHub implements DurableObject {
   private telemetry: Telemetry;
   /** Per user per day, what the blob routes uploaded (`src/fleet/blobs.ts`). */
   private quota: BlobQuota;
+  /** The org's plan limits (devices, history, files), cached. */
+  private plans: PlanGate;
   /** The alarm as last set; undefined until read after a wake. */
   private alarmAt: number | null | undefined;
 
@@ -119,6 +141,12 @@ export class OrgHub implements DurableObject {
       exec: (q: string, ...b: (string | number | null)[]) =>
         ctx.storage.sql.exec(q, ...b).toArray() as Record<string, unknown>[],
     };
+    this.plans = new PlanGate({
+      planLimits: planLimitsFor(env),
+      enforce: env.PLANS_ENFORCE === 'on',
+      now: () => Date.now(),
+      log: log.child({ component: 'plans' }),
+    });
     this.mcp = env.MCP_KEY_WRAP
       ? new McpFleet({
           sql,
@@ -145,6 +173,7 @@ export class OrgHub implements DurableObject {
       ),
       defer: (work) => ctx.waitUntil(work),
       log,
+      plans: this.plans,
     });
     // MCP off now doesn't mean its tables never held rows.
     const mcpStore = () => this.mcp?.store ?? new McpStore(sql);
@@ -199,7 +228,7 @@ export class OrgHub implements DurableObject {
       return answerRequest(this.hub, caller, request);
     }
     if (request.method === 'POST' && path === QUOTA_PATH) {
-      return answerBlobQuota(this.quota, caller, request);
+      return answerBlobQuota(this.quota, caller, request, this.plans);
     }
     if (
       request.method === 'POST' &&

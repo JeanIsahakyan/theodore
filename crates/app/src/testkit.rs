@@ -3167,6 +3167,11 @@ pub struct FakeAccount {
     org_list_standing: Mutex<Option<AccountResult<Vec<AccountOrganization>>>>,
     /// `push_delete`: the cloud's answers to `delete_account` (default `Ok`).
     deletes: Mutex<VecDeque<AccountResult<()>>>,
+    /// `push_plan`: the cloud's answers to `plan` (default `Ok(None)`).
+    plans: Mutex<VecDeque<AccountResult<Option<theodore_ports::AccountPlan>>>>,
+    /// `push_portal`: the cloud's answers to `billing_portal` (default:
+    /// a network error).
+    portals: Mutex<VecDeque<AccountResult<String>>>,
     callbacks: Mutex<Option<tokio::sync::mpsc::Sender<IncomingCallback>>>,
     calls: Mutex<Vec<String>>,
     /// `hold`: the next call starting with the prefix waits for a release.
@@ -3218,6 +3223,8 @@ impl FakeAccount {
             org_lists: Mutex::new(VecDeque::new()),
             org_list_standing: Mutex::new(None),
             deletes: Mutex::new(VecDeque::new()),
+            plans: Mutex::new(VecDeque::new()),
+            portals: Mutex::new(VecDeque::new()),
             callbacks: Mutex::new(None),
             calls: Mutex::new(Vec::new()),
             holds: Mutex::new(Vec::new()),
@@ -3249,6 +3256,17 @@ impl FakeAccount {
     /// The cloud's answer to the next `delete_account` (default: `Ok`).
     pub fn push_delete(&self, r: AccountResult<()>) {
         self.deletes.lock().unwrap().push_back(r);
+    }
+
+    /// The cloud's answer to the next `plan` (default: `Ok(None)`).
+    pub fn push_plan(&self, r: AccountResult<Option<theodore_ports::AccountPlan>>) {
+        self.plans.lock().unwrap().push_back(r);
+    }
+
+    /// The cloud's answer to the next `billing_portal` (default: a network
+    /// error).
+    pub fn push_portal(&self, r: AccountResult<String>) {
+        self.portals.lock().unwrap().push_back(r);
     }
 
     /// The next call recorded as starting with `prefix` (e.g.
@@ -3489,6 +3507,28 @@ impl AccountPort for FakeAccount {
             return Err(AccountError::Config("no Theodore cloud configured".into()));
         }
         self.deletes.lock().unwrap().pop_front().unwrap_or(Ok(()))
+    }
+
+    async fn plan(
+        &self,
+        _cfg: &AccountConfig,
+        access_token: &str,
+    ) -> AccountResult<Option<theodore_ports::AccountPlan>> {
+        self.call(format!("plan:{access_token}"));
+        self.plans.lock().unwrap().pop_front().unwrap_or(Ok(None))
+    }
+
+    async fn billing_portal(
+        &self,
+        _cfg: &AccountConfig,
+        access_token: &str,
+    ) -> AccountResult<String> {
+        self.call(format!("billing_portal:{access_token}"));
+        self.portals
+            .lock()
+            .unwrap()
+            .pop_front()
+            .unwrap_or_else(|| Err(AccountError::Network("no portal scripted".into())))
     }
 }
 

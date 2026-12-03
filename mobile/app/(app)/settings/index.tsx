@@ -10,6 +10,8 @@
  * Devices        2 online    › ─▶ devices
  * This device    Jean's iPhone › ─▶ settings/device (fingerprint, copy)
  * ──────────
+ * Plan  Pro · 12 h of 40 cloud hours · Upgrade / Manage billing (not on iOS:
+ *       read-only there; hidden when the cloud has no plans)
  * Appearance     System ⌃⌄     native menu ─▶ applied app-wide, kept
  * Notifications  (  ●)         haptic tick
  * ──────────
@@ -31,6 +33,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { Href } from 'expo-router';
 import {
   AccountCard,
+  PlanSection,
   PrivacyRows,
   SectionDivider,
   SectionNote,
@@ -171,6 +174,8 @@ export default function SettingsScreen() {
       />
 
       <SectionDivider />
+
+      <PlanSection />
 
       <SettingsMenuRow
         icon="appearance"

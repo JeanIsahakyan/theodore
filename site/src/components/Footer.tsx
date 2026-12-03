@@ -5,6 +5,7 @@ import { Container } from './ui';
 
 const LINKS = [
   { href: '/download', label: 'Download' },
+  { href: '/pricing', label: 'Pricing' },
   { href: '/releases', label: 'Changelog' },
   { href: GITHUB, label: 'GitHub' },
   { href: LICENSE, label: 'MIT License' },

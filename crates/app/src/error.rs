@@ -188,6 +188,15 @@ mod tests {
                 "account.org_selection_required",
             ),
             (AppError::AccountRequired, "account.required"),
+            (
+                AccountError::PlanLimitReached(theodore_ports::PlanLimitReached {
+                    limit: "devices".into(),
+                    message: "Free includes 3 devices.".into(),
+                    upgrade_url: "https://theodore.cloud/pricing".into(),
+                })
+                .into(),
+                "plan.limit_reached",
+            ),
             (AppError::OfflineNotCached, "app.offline_not_cached"),
             (AppError::Offline, "app.offline"),
             (GitError::Network("x".into()).into(), "git.network"),

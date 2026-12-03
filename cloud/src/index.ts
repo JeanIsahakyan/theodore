@@ -17,6 +17,10 @@
  * | PUT/GET /v1/fleet/blobs/{blob}/{i}, DELETE /v1/fleet/blobs/{blob} | encrypted file chunks through R2 (src/fleet/blobs.ts) |
  * | POST /mcp, /oauth/*, /.well-known/oauth-* | MCP for Claude, with OAuth (src/mcp/oauth.ts) |
  * | POST /v1/telemetry/logs | the phone / web app's error log, relayed to New Relic (src/telemetry/relay.ts) |
+ * | GET  /v1/plan | the caller's org plan, limits and usage (src/plans/, docs/plans.md) |
+ * | GET  /v1/plans/catalog | the plan catalog, no auth, cacheable 1 h |
+ * | POST /v1/billing/checkout, /v1/billing/portal | Stripe Checkout / portal URL, org admin (src/billing/) |
+ * | POST /v1/billing/webhook | Stripe events, signed (src/billing/webhook.ts) |
  *
  * Rate limits (Cloudflare's rate-limiting bindings; 429 `cloud.rate_limited`):
  * the unauthenticated routes (org selection, the fleet upgrade) per client
@@ -26,7 +30,7 @@
  * CORS: only for the web app's origins (`WEB_ORIGINS`), only on the routes
  * it calls (`/v1/orgs*`, `/v1/auth/select-organization`,
  * `/v1/fleet/request`, `/v1/fleet/blobs/*`, `/v1/account`,
- * `/v1/telemetry/logs`); no credentials, `Authorization` and
+ * `/v1/telemetry/logs`, `/v1/plan`, `/v1/plans/catalog`); no credentials, `Authorization` and
  * `Content-Type` (the blob routes: `x-theodore-chunks` and `PUT` too).
  *
  * Every request is logged (`http request`: route, status, latency, device
@@ -56,8 +60,22 @@ import {
   requestCaller,
   type HubFor,
 } from './fleet/route';
+import type { BillingEnv } from './billing/config';
+import { BILLING_CORS_PATHS, billingRoute } from './billing/route';
 import { isMcpPath, mcpFetch, type McpBindings } from './mcp/oauth';
-import { ensurePersonalOrganization, listOrganizations } from './orgs';
+import {
+  ensurePersonalOrganization,
+  listOrganizations,
+  personalExternalId,
+} from './orgs';
+import { plansClient } from './plans/client';
+import type { PlansApi } from './plans/contract';
+import {
+  CATALOG_PATH,
+  catalogRoute,
+  PLAN_PATH,
+  planRoute,
+} from './plans/route';
 import {
   posthogForgetter,
   type ForgetPerson,
@@ -73,11 +91,15 @@ import { noopLogger, type Logger } from './telemetry/log';
 import { parseRelay } from './telemetry/relay';
 import { upstream, WorkosClient, WorkosError, type Workos } from './workos';
 
-export interface Env extends McpBindings, TelemetryEnv, PosthogEnv {
+export interface Env extends McpBindings, TelemetryEnv, PosthogEnv, BillingEnv {
   WORKOS_API_KEY: string;
   WORKOS_CLIENT_ID: string;
   WORKOS_API_BASE?: string;
   ORG_HUB?: DurableObjectNamespace;
+  /** The org's plan, ledger and leases (src/plans/plans-do.ts). */
+  PLANS?: DurableObjectNamespace;
+  /** "on": plan limits refuse; anything else: only logged. */
+  PLANS_ENFORCE?: string;
   /** The R2 bucket for file transfer (`/v1/fleet/blobs/*`). */
   BLOBS?: R2Bucket;
   /** Per client IP: routes without a session, and fleet upgrades. */
@@ -93,11 +115,14 @@ export interface Env extends McpBindings, TelemetryEnv, PosthogEnv {
 }
 
 export { OrgHub } from './fleet/org-hub';
+export { Plans } from './plans/plans-do';
 
 /** A rate-limit bucket: which binding counts the key. */
 export type Bucket = 'public' | 'user' | 'telemetry';
 
 export interface Deps {
+  /** Stripe billing (src/billing/): a response for a billing path, else null. */
+  billing?: (request: Request, log: Logger) => Promise<Response | null>;
   workos: Workos;
   clientId: string;
   /** WorkOS's API (AuthKit's sign-in page for MCP). */
@@ -105,6 +130,8 @@ export interface Deps {
   verify: (token: string) => Promise<Caller>;
   /** The org's fleet hub; absent: the fleet route answers cloud.config. */
   hub?: HubFor;
+  /** The org's plan (`GET /v1/plan`); absent: Free, nothing used. */
+  plans?: (orgId: string) => PlansApi;
   /** The blob bucket; absent: the blob routes answer cloud.config. */
   blobs?: BlobBucket;
   /** `false`: over the limit for `key` in `bucket`. Absent: no limits. */
@@ -139,7 +166,10 @@ const corsPath = (path: string) =>
   path === '/v1/fleet/request' ||
   path.startsWith(BLOBS_PATH) ||
   path === '/v1/account' ||
-  path === '/v1/telemetry/logs';
+  path === '/v1/telemetry/logs' ||
+  BILLING_CORS_PATHS.includes(path) ||
+  path === PLAN_PATH ||
+  path === CATALOG_PATH;
 
 /** CORS headers for an allowed origin; none for any other. */
 function corsHeaders(
@@ -199,6 +229,19 @@ export function depsFor(
     apiBase,
     verify: verifierFor(apiBase, env.WORKOS_CLIENT_ID),
     hub: ns ? (orgId) => ns.get(ns.idFromName(orgId)) : undefined,
+    // Fresh on every GET /v1/plan: the 60 s cache is for the hot paths.
+    plans: (orgId) => plansClient(env, orgId, { cacheMs: 0 }),
+    billing: (request, log) => {
+      const workos = new WorkosClient(env.WORKOS_API_KEY, apiBase);
+      return billingRoute(request, env, {
+        verify: verifierFor(apiBase, env.WORKOS_CLIENT_ID),
+        store: (orgId) => plansClient(env, orgId),
+        personalOrgId: async (userId) =>
+          (await workos.organizationByExternalId(personalExternalId(userId)))
+            ?.id ?? null,
+        log,
+      });
+    },
     blobs: env.BLOBS,
     oauthKv: env.OAUTH_KV,
     limit: async (bucket, key) => {
@@ -261,6 +304,21 @@ const routes: Record<string, Partial<Record<string, Route>>> = {
       await within(deps, 'user', caller.userId);
       const body = await readJson(request, MAX_BODY_BYTES);
       return fleetRequest(request.url, caller, body, deps.hub);
+    },
+  },
+  [PLAN_PATH]: {
+    GET: async (request, deps) =>
+      planRoute(request, {
+        verify: deps.verify,
+        plans: deps.plans ?? ((orgId) => plansClient({}, orgId)),
+        rateLimit: (userId) => within(deps, 'user', userId),
+        now: () => Date.now(),
+      }),
+  },
+  [CATALOG_PATH]: {
+    GET: async (request, deps) => {
+      await within(deps, 'public', clientIp(request));
+      return catalogRoute();
     },
   },
   // The app's error log, on to New Relic (src/telemetry/relay.ts). A token
@@ -372,6 +430,10 @@ async function dispatch(
         rateLimit: (userId) => within(d, 'user', userId),
         log,
       });
+    }
+    if (path.startsWith('/v1/billing/')) {
+      const billed = await deps().billing?.(request, log);
+      if (billed) return billed;
     }
     const methods = routes[path];
     if (!methods) throw new CloudError(404, 'cloud.not_found', 'no such route');

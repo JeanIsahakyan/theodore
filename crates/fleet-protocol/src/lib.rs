@@ -1014,6 +1014,10 @@ pub mod codes {
     /// The cloud couldn't check the token (its signing keys unreachable):
     /// close 1011, redial with backoff. Never fatal.
     pub const UNAVAILABLE: &str = "fleet.unavailable";
+    /// Over a limit of the org's plan (devices, file size; docs/cloud.md
+    /// "Plan limits"). The message is `"<limit>: <text> <upgrade_url>"`; a
+    /// device refused at hello is closed 4003 (fatal, like too_many_devices).
+    pub const LIMIT_REACHED: &str = "plan.limit_reached";
     // the device adapter's own
     pub const BAD_URL: &str = "fleet.bad_url";
     pub const TLS: &str = "fleet.tls";
@@ -1052,6 +1056,7 @@ pub mod codes {
         ("TOO_MANY_CONNECTIONS", TOO_MANY_CONNECTIONS),
         ("UPGRADE_REQUIRED", UPGRADE_REQUIRED),
         ("UNAVAILABLE", UNAVAILABLE),
+        ("LIMIT_REACHED", LIMIT_REACHED),
         ("BAD_URL", BAD_URL),
         ("TLS", TLS),
     ];

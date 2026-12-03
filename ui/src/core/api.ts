@@ -3,6 +3,7 @@ import { getTransport } from './transport';
 import { ACCOUNT_REQUIRED } from './accountGate';
 import type {
   AccountOrganization,
+  AccountPlan,
   AccountSignInRequest,
   AccountSignInStart,
   AccountSignInState,
@@ -597,6 +598,14 @@ export const api = {
   /** Deletes the active account in the cloud, then signs it out here;
    *  the next account becomes active, none: the gate closes. */
   accountDelete: () => call<AccountStatus>('account_delete'),
+  /** The active account's organization's plan and usage; `null`: none to
+   *  show (no cloud, or one without plans yet). Quiet: Settings just hides
+   *  the plan. */
+  accountPlan: () => call<AccountPlan | null>('account_plan', undefined, true),
+  /** A billing portal URL to open in the browser (org admins). Quiet: the
+   *  plan card says what failed. */
+  accountBillingPortal: () =>
+    call<string>('account_billing_portal', undefined, true),
   /** Brings the window forward after the browser hands the sign-in back.
    *  Cosmetic: a failure is ignored, never toasted. */
   focusWindow: (): Promise<null> =>

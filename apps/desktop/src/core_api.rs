@@ -722,6 +722,14 @@ pub trait CoreApi: Send + Sync {
     async fn account_delete(&self) -> Result<AccountStatus, CommandError> {
         Err(not_ready())
     }
+    /// The active account's organization's plan and usage; `None` hides it.
+    async fn account_plan(&self) -> Result<Option<theodore_contract::AccountPlan>, CommandError> {
+        Err(not_ready())
+    }
+    /// A billing portal URL for the active account's organization.
+    async fn account_billing_portal(&self) -> Result<String, CommandError> {
+        Err(not_ready())
+    }
     /// A `theodore://callback?…` sign-in redirect the OS opened the app
     /// with. Not a command: the shell's URL-scheme handler calls it. `true`
     /// when it belonged to the sign-in in progress (signed in or failed),
