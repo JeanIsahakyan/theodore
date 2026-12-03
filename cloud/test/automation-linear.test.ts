@@ -1,4 +1,3 @@
-import { createHmac } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import {
   connectUrl,
@@ -120,11 +119,23 @@ function ctxWith(
   };
 }
 
-function sign(body: string, secret = SECRET): string {
-  return createHmac('sha256', secret).update(body).digest('hex');
+/** HMAC-SHA256 hex with Web Crypto, as the Worker checks it. */
+async function sign(body: string, secret = SECRET): Promise<string> {
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    'raw',
+    enc.encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign'],
+  );
+  const mac = await crypto.subtle.sign('HMAC', key, enc.encode(body));
+  return [...new Uint8Array(mac)]
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
 }
 
-function webhook(payload: unknown, sig?: string): Request {
+async function webhook(payload: unknown, sig?: string): Promise<Request> {
   const body = JSON.stringify(payload);
   return new Request(
     'https://api.theodore.test/v1/automation/webhooks/linear',
@@ -132,7 +143,7 @@ function webhook(payload: unknown, sig?: string): Request {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
-        'linear-signature': sig ?? sign(body),
+        'linear-signature': sig ?? (await sign(body)),
         'linear-delivery': '0b0e8b0e-delivery',
         'linear-event': 'AgentSessionEvent',
       },
@@ -206,7 +217,7 @@ function issueEvent(
 }
 
 async function triggers(payload: unknown, ctx = ctxWith(fakeLinear().fetchFn)) {
-  const r = await linearProvider().handleWebhook(webhook(payload), ctx);
+  const r = await linearProvider().handleWebhook(await webhook(payload), ctx);
   expect(r.response.status).toBe(200);
   return r.triggers;
 }
@@ -214,7 +225,7 @@ async function triggers(payload: unknown, ctx = ctxWith(fakeLinear().fetchFn)) {
 describe('linear webhook: signature', () => {
   it('rejects a bad signature with 401 automation.bad_signature', async () => {
     const r = await linearProvider().handleWebhook(
-      webhook(sessionEvent('created'), sign('other body')),
+      await webhook(sessionEvent('created'), await sign('other body')),
       ctxWith(fakeLinear().fetchFn),
     );
     expect(r.response.status).toBe(401);
@@ -226,9 +237,9 @@ describe('linear webhook: signature', () => {
 
   it('rejects a signature made with another secret, and a missing one', async () => {
     const body = JSON.stringify(sessionEvent('created'));
-    for (const sig of [sign(body, 'wrong'), '', 'zz']) {
+    for (const sig of [await sign(body, 'wrong'), '', 'zz']) {
       const r = await linearProvider().handleWebhook(
-        webhook(sessionEvent('created'), sig),
+        await webhook(sessionEvent('created'), sig),
         ctxWith(fakeLinear().fetchFn),
       );
       expect(r.response.status).toBe(401);
@@ -237,7 +248,9 @@ describe('linear webhook: signature', () => {
 
   it('rejects a webhookTimestamp older than 60 s', async () => {
     const r = await linearProvider().handleWebhook(
-      webhook(sessionEvent('created', { webhookTimestamp: NOW - 61_000 })),
+      await webhook(
+        sessionEvent('created', { webhookTimestamp: NOW - 61_000 }),
+      ),
       ctxWith(fakeLinear().fetchFn),
     );
     expect(r.response.status).toBe(401);
@@ -246,7 +259,7 @@ describe('linear webhook: signature', () => {
 
   it('answers 404 when the webhook secret is not configured', async () => {
     const r = await linearProvider().handleWebhook(
-      webhook(sessionEvent('created')),
+      await webhook(sessionEvent('created')),
       ctxWith(fakeLinear().fetchFn, { env: { LINEAR_WEBHOOK_SECRET: '' } }),
     );
     expect(r.response.status).toBe(404);
@@ -255,7 +268,7 @@ describe('linear webhook: signature', () => {
   it('never logs the body or the signature', async () => {
     const logs: Array<[string, Record<string, unknown>]> = [];
     await linearProvider().handleWebhook(
-      webhook(sessionEvent('created')),
+      await webhook(sessionEvent('created')),
       ctxWith(fakeLinear().fetchFn, { logs }),
     );
     const text = JSON.stringify(logs);
