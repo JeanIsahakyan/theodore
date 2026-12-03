@@ -301,7 +301,7 @@ export const commands = {
 	takePendingSpace: () => typedError<string | null, CommandError>(__TAURI_INVOKE("take_pending_space")),
 	/**
 	 *  Shows a space's "turn finished" notification while the window is in the
-	 *  background; a click brings the window forward and emits `open-space`
+	 *  background, replacing the space's previous one; a click brings the window forward and emits `open-space`
 	 *  with the space id. `true` when the click will be reported, `false` when
 	 *  it can't be (the UI then opens the space on the next window focus).
 	 */
