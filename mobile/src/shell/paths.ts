@@ -9,10 +9,15 @@ export function spaceIdFromPath(path: string): string | null {
   }
 }
 
+/** `/computer/<device>/<id>`: a computer's own space, a root screen. */
+export function isComputerSpacePath(path: string): boolean {
+  return /^\/computer\/[^/?#]+\/[^/?#]+/.test(path);
+}
+
 /**
  * A route's name for telemetry: the path with every dynamic segment
  * dropped (`/space/rs_1` ─▶ `space`, `/s/abc` ─▶ `s`, `/sub-space/a/b` ─▶
- * `sub-space`, `/file/rs_1` ─▶ `file`, `/settings/about` ─▶
+ * `sub-space`, `/file/rs_1` ─▶ `file`, `/computer/dev_1/x` ─▶ `computer`, `/settings/about` ─▶
  * `settings/about`, `/` ─▶ `home`).
  */
 export function screenOfPath(path: string): string {
@@ -24,7 +29,7 @@ export function screenOfPath(path: string): string {
 }
 
 /** Routes whose next segment is an id, never reported. */
-const ID_ROUTES = new Set(['space', 's', 'sub-space', 'file']);
+const ID_ROUTES = new Set(['space', 's', 'sub-space', 'file', 'computer']);
 
 /**
  * The sheets as routes (iOS presents them as form sheets over the stack,

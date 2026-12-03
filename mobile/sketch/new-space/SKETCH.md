@@ -124,6 +124,7 @@ A tap applies it and goes back to the main step.
 before   Home ──Start──▶ push /space/id   [‹]
 after    Home ──Start──▶ /space/id, no slide   [☰] … [✎]
          drawer ───────▶ /space/id             [☰] … [✎]
+         drawer ───────▶ /computer/dev/id       [☰] … [✎]   a computer's space, same header
 ```
 
 - The space header is the main header's: menu, new space. A question
@@ -131,7 +132,27 @@ after    Home ──Start──▶ /space/id, no slide   [☰] … [✎]
   space; no bell, no list of questions. Only Claude via cloud's Allow /
   Deny requests (no chat) show on Home, as compact cards.
 - No iOS edge swipe back from a space; Android Back goes to Home.
-- Devices and Settings stay pushed with Back.
+- Devices and Settings stay pushed with Back; so does a sub-space.
+- A space a computer runs (not started or followed here) is a root screen
+  too: ☰, not Back.
+
+## One list (added after 0.1.48)
+
+```
+before   Today / Yesterday / …        the phone's spaces
+         On your computers            the computers' other spaces, apart
+after    Today
+           Fix the login redirect  ●
+           Zhan-mac · 2 sub-spaces, 1 running
+           Port the parser                       a computer's space, same row
+           mac-B, offline                        dimmed: its last known state
+         Yesterday · Previous 7 days · Older
+```
+
+- Every space once, by last activity: one the phone started is also listed
+  by its computer, and shows as the phone's row.
+- Under every title: its computer, then its live sub-spaces.
+- Search covers all of them (title, project, computer).
 
 ## Queue while it runs (added before 0.1.27)
 
