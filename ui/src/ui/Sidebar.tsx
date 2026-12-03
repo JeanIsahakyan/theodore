@@ -74,6 +74,7 @@ import {
   type SubtreeStats,
 } from './space/subspaces';
 import { RemoteStageMark } from './space/SpaceAgents';
+import { SourceBadge, type BadgeSource } from './space/SourceBadge';
 
 interface NavItem {
   key: string;
@@ -91,6 +92,9 @@ interface NavItem {
   pinned?: boolean;
   /** A space that runs on another device (docs/fleet.md): "on <host>". */
   device?: { label: string; title: string };
+  /** A space automation started (docs/spaces.md "Started by automation"):
+   *  its source's badge. */
+  source?: BadgeSource | null;
   /** A space row's hover button; disabled while its turn runs, as on the
    *  space page. */
   onArchive?: () => void;
@@ -485,6 +489,7 @@ export const Sidebar = observer(function Sidebar() {
                   ],
                   pinned: s.pinned ?? false,
                   device: deviceBadge(s),
+                  source: s.source,
                   onArchive: () => archiveFromSidebar(ui, s),
                   archiveDisabled: s.status === 'running',
                   depth: row.depth,
@@ -617,6 +622,7 @@ export const Sidebar = observer(function Sidebar() {
                       aria-label="Pinned"
                     />
                   )}
+                  {i.source && <SourceBadge source={i.source} />}
                   {i.device && <DeviceBadge {...i.device} />}
                   {i.from && (
                     <span

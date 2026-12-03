@@ -64,7 +64,7 @@ use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use theodore_contract::{
     AccountEntry, AccountOrganization, AccountOrganizationChoice, AccountOrganizationRef,
-    AccountSignInMethod, AccountSignInRequest, AccountSignInStart, AccountSignInState,
+    AccountPlan, AccountSignInMethod, AccountSignInRequest, AccountSignInStart, AccountSignInState,
     AccountStatus, AccountSwitchRequest, AccountUser, Ephemeral,
 };
 use theodore_ports::{
@@ -242,6 +242,25 @@ fn to_contract_org(o: theodore_ports::AccountOrganization) -> AccountOrganizatio
         name: o.name,
         role: o.role,
         personal: o.personal,
+    }
+}
+
+fn to_contract_plan(p: theodore_ports::AccountPlan) -> AccountPlan {
+    AccountPlan {
+        org_id: p.org_id,
+        plan: p.plan,
+        status: p.status,
+        seats: p.seats,
+        devices: p.limits.devices,
+        cloud_minutes_included: p.limits.cloud_minutes_per_month,
+        cloud_minutes_used: p.usage.cloud_minutes,
+        parallel_cloud_spaces: p.limits.parallel_cloud_spaces,
+        running_cloud_spaces: p.usage.running_cloud_spaces,
+        overage: p.limits.overage,
+        period_start_ms: p.period.start_ms,
+        period_end_ms: p.period.end_ms,
+        can_manage_billing: p.can_manage_billing,
+        upgrade_url: p.upgrade_url,
     }
 }
 
@@ -826,6 +845,20 @@ impl Core {
         self.emit(Ephemeral::AccountStatus {
             status: self.account_status_now(),
         });
+        // Another account or org: the team state is asked for again.
+        self.team_wake();
+    }
+
+    /// The active account's user id, its session's organization and, when
+    /// the cloud listed it, that organization (name, personal or not).
+    pub(crate) fn account_active_org(
+        &self,
+    ) -> Option<(String, String, Option<AccountOrganization>)> {
+        let a = self.accounts();
+        let slot = a.active_slot()?;
+        let org = slot.session.as_ref()?.organization_id.clone()?;
+        let listed = slot.organizations.iter().find(|o| o.id == org).cloned();
+        Some((slot.profile.id.clone(), org, listed))
     }
 
     /// Works out whether the app may do work now, and records it for the
@@ -1817,6 +1850,59 @@ impl Core {
             status: status.clone(),
         });
         Ok(status)
+    }
+
+    /// The active account's organization's plan and usage (cloud
+    /// `GET /v1/plan`, docs/plans.md). `None`: no cloud configured, or a
+    /// cloud without plans yet (404): Settings hides the plan.
+    pub async fn account_plan(&self) -> AppResult<Option<AccountPlan>> {
+        let Some(cfg) = self.account_config().await else {
+            return Ok(None);
+        };
+        if cfg.cloud_url.is_none() {
+            return Ok(None);
+        }
+        self.account_load().await;
+        let user_id = self
+            .account_active_user_id()
+            .ok_or(AppError::AccountRequired)?;
+        let token = self
+            .account_access_token_for(&user_id)
+            .await?
+            .ok_or(AppError::AccountRequired)?;
+        match self.0.deps.account.plan(&cfg, &token).await {
+            Ok(plan) => Ok(plan.map(to_contract_plan)),
+            Err(e) => {
+                let e = AppError::from(e);
+                tracing::warn!(error.code = e.code(), "couldn't read the plan");
+                Err(e)
+            }
+        }
+    }
+
+    /// A billing portal session for the active account's organization
+    /// (cloud `POST /v1/billing/portal`): the https URL the UI opens in
+    /// the browser. Org admins only; the app never shows a card form.
+    pub async fn account_billing_portal(&self) -> AppResult<String> {
+        let cfg = self.account_config().await.ok_or_else(not_configured)?;
+        self.account_load().await;
+        let user_id = self
+            .account_active_user_id()
+            .ok_or(AppError::AccountRequired)?;
+        let token = self
+            .account_access_token_for(&user_id)
+            .await?
+            .ok_or(AppError::AccountRequired)?;
+        self.0
+            .deps
+            .account
+            .billing_portal(&cfg, &token)
+            .await
+            .map_err(|e| {
+                let e = AppError::from(e);
+                tracing::warn!(error.code = e.code(), "couldn't open the billing portal");
+                e
+            })
     }
 
     /// Removes `user_id`'s slot, in memory and in the keychain; returns its

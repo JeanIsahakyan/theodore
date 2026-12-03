@@ -1112,10 +1112,13 @@ impl Core {
                     mode: Some(mode),
                 },
                 None,
-                Some(SpaceParent {
-                    space: me.id.clone(),
-                    depth,
-                }),
+                crate::usecases::spaces::NewSpaceExtras {
+                    parent: Some(SpaceParent {
+                        space: me.id.clone(),
+                        depth,
+                    }),
+                    ..Default::default()
+                },
             )
             .await
             .map_err(failed)?;

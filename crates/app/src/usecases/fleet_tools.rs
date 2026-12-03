@@ -328,6 +328,7 @@ impl Core {
                     agent,
                     model,
                     effort,
+                    machine: None,
                 }
             }
             Err(_) => RemotePick::default(),

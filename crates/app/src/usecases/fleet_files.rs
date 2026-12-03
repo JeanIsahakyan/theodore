@@ -110,12 +110,17 @@ impl Core {
             .as_ref()
             .map(|l| l.cloud_url.clone())
             .ok_or_else(|| refuse(codes::INTERNAL, "this device isn't connected to the cloud"))?;
-        let access_token = self
-            .account_access_token()
-            .await
-            .ok()
-            .flatten()
-            .ok_or_else(|| refuse(codes::INTERNAL, "this device isn't signed in"))?;
+        // A cloud container has no account: its shard token is its bearer.
+        let shard = self.fleet_shard().map(|s| s.token);
+        let access_token = match shard {
+            Some(t) => t,
+            None => self
+                .account_access_token()
+                .await
+                .ok()
+                .flatten()
+                .ok_or_else(|| refuse(codes::INTERNAL, "this device isn't signed in"))?,
+        };
         Ok(BlobAccess {
             cloud_url,
             access_token,

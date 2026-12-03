@@ -8,6 +8,13 @@ use theodore_contract::{ConfigEntry, ConfigLayer, RepoCommands};
 
 use super::Merged;
 
+/// Layers written by someone else (whoever can push to the repo; an org's
+/// admins): their commands wait for your approval, and they may not set
+/// what decides whether code runs here (`repo_may_not_set`).
+pub fn is_shared(layer: ConfigLayer) -> bool {
+    matches!(layer, ConfigLayer::Repo | ConfigLayer::Org)
+}
+
 /// Keys whose repo-layer value is gated: the commands, and `env`, which
 /// can change what any command runs (`PATH`, …).
 pub fn is_gated(key: &str) -> bool {
@@ -17,13 +24,13 @@ pub fn is_gated(key: &str) -> bool {
     ) || key.starts_with("spaces.env.")
 }
 
-/// The gated entries whose effective value comes from the repo layer, or
-/// `None` when there are none (nothing to ask about).
+/// The gated entries whose effective value comes from the repo or the org
+/// layer, or `None` when there are none (nothing to ask about).
 pub fn repo_commands(merged: &Merged, trusted_hash: Option<&str>) -> Option<RepoCommands> {
     let items: Vec<ConfigEntry> = merged
         .entries()
         .into_iter()
-        .filter(|e| e.layer == ConfigLayer::Repo && is_gated(&e.key))
+        .filter(|e| is_shared(e.layer) && is_gated(&e.key))
         .collect();
     if items.is_empty() {
         return None;
@@ -97,6 +104,28 @@ mod tests {
         let hb = repo_commands(&b, Some(&ha)).unwrap();
         assert_ne!(ha, hb.hash);
         assert!(!hb.trusted);
+    }
+
+    #[test]
+    fn org_commands_are_gated_like_the_repos() {
+        let m = merge(&[
+            layer(
+                ConfigLayer::Org,
+                "spaces: {setup: org-setup, check: org-check, env: {K: v}}",
+            ),
+            layer(ConfigLayer::Global, "spaces: {check: mine}"),
+        ]);
+        let rc = repo_commands(&m, None).unwrap();
+        let keys: Vec<&str> = rc.items.iter().map(|e| e.key.as_str()).collect();
+        assert_eq!(keys, ["spaces.env.K", "spaces.setup"]);
+        assert!(rc.items.iter().all(|e| e.layer == ConfigLayer::Org));
+        let both = merge(&[
+            layer(ConfigLayer::Org, "spaces: {setup: org-setup}"),
+            layer(ConfigLayer::Repo, "spaces: {run: pnpm dev}"),
+        ]);
+        let all = repo_commands(&both, None).unwrap();
+        assert_eq!(all.items.len(), 2);
+        assert!(repo_commands(&both, Some(&all.hash)).unwrap().trusted);
     }
 
     #[test]

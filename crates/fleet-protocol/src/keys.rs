@@ -53,6 +53,26 @@ impl DeviceKey {
         })
     }
 
+    /// A device key from its 32-byte ed25519 seed: the cloud device's,
+    /// made in the cloud and handed to its container
+    /// (`THEODORE_DEVICE_SEED`, docs/cloud-spaces.md "Container env").
+    /// Unlike [`DeviceKey::from_seed_for_vectors`] it has a PKCS#8 form, so
+    /// it can be stored like any device's ([`DeviceKey::to_secret`]).
+    pub fn from_seed(seed: &[u8; 32]) -> Result<Self, KeyError> {
+        let pair = Ed25519KeyPair::from_seed_unchecked(seed).map_err(|_| KeyError::Unreadable)?;
+        // PKCS#8 v2 (RFC 8410 / 5958) as ring writes it: version 1, the
+        // ed25519 OID, the seed, then the public key.
+        let mut doc = Vec::with_capacity(85);
+        doc.extend_from_slice(&[
+            0x30, 0x53, 0x02, 0x01, 0x01, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70,
+        ]);
+        doc.extend_from_slice(&PKCS8_SEED_MARK);
+        doc.extend_from_slice(seed);
+        doc.extend_from_slice(&[0xa1, 0x23, 0x03, 0x21, 0x00]);
+        doc.extend_from_slice(pair.public_key().as_ref());
+        Self::from_pkcs8(&doc)
+    }
+
     fn from_pkcs8(bytes: &[u8]) -> Result<Self, KeyError> {
         let pair = Ed25519KeyPair::from_pkcs8(bytes).map_err(|_| KeyError::Unreadable)?;
         let seed = seed_of_pkcs8(bytes, pair.public_key().as_ref()).ok_or(KeyError::Unreadable)?;
@@ -137,5 +157,32 @@ mod sha2_free {
             .map(|c| std::str::from_utf8(c).unwrap_or_default())
             .collect::<Vec<_>>()
             .join(" ")
+    }
+}
+
+#[cfg(test)]
+mod seed_tests {
+    use super::*;
+
+    #[test]
+    fn a_key_from_its_seed_is_the_same_key_and_round_trips_as_a_secret() {
+        let made = DeviceKey::generate().unwrap();
+        let again = DeviceKey::from_seed(made.seed()).unwrap();
+        assert_eq!(again.public_key(), made.public_key());
+        assert_eq!(again.seed(), made.seed());
+        // Stored like any device's key, read back the same.
+        let stored = DeviceKey::from_secret(again.to_secret()).unwrap();
+        assert_eq!(stored.public_key(), made.public_key());
+        let sig = stored.sign(b"hello");
+        assert!(verify(&made.public_key(), b"hello", &sig));
+    }
+
+    #[test]
+    fn the_vectors_seed_gives_the_vectors_key() {
+        let seed = [9u8; 32];
+        let a = DeviceKey::from_seed(&seed).unwrap();
+        let b = DeviceKey::from_seed_for_vectors(&seed).unwrap();
+        assert_eq!(a.public_key(), b.public_key());
+        assert!(!a.to_secret().is_empty());
     }
 }

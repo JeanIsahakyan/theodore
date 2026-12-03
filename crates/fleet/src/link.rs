@@ -34,6 +34,9 @@ const FATAL_CODES: [&str; 6] = [
     codes::TOO_MANY_DEVICES,
     codes::REMOVED,
 ];
+/// A refusal over a plan limit (docs/plans.md): fatal when it comes before
+/// the welcome or as a 4003 close reason (the devices limit).
+const PLAN_LIMIT_REACHED: &str = codes::LIMIT_REACHED;
 /// Close codes that end the link for good (unauthorized, forbidden).
 const FATAL_CLOSE: [u16; 2] = [4001, 4003];
 /// The socket refuses frames past this; anything over [`MAX_FRAME_BYTES`]
@@ -62,6 +65,8 @@ pub(crate) struct Link {
     info: DeviceInfo,
     spaces: Vec<SpaceCursor>,
     outbox: VecDeque<ClientMessage>,
+    /// The space this link is the cloud device's shard for (`hello.shard`).
+    shard: Option<String>,
     /// Failed dials since the last welcome.
     attempt: u32,
     commands: mpsc::UnboundedReceiver<FleetCommand>,
@@ -96,10 +101,16 @@ impl Link {
             info: cfg.info,
             spaces: cfg.spaces,
             outbox: VecDeque::new(),
+            shard: None,
             attempt: 0,
             commands,
             events,
         }
+    }
+
+    pub(crate) fn with_shard(mut self, shard: Option<String>) -> Self {
+        self.shard = shard;
+        self
     }
 
     pub(crate) async fn run(mut self) {
@@ -334,6 +345,13 @@ impl Link {
                         {
                             return End::Fatal { code, message };
                         }
+                        // Refused at the door over a plan limit (devices):
+                        // redialing can't help until the plan changes.
+                        ServerMessage::Error { code, message, .. }
+                            if !s.welcomed && code == PLAN_LIMIT_REACHED =>
+                        {
+                            return End::Fatal { code, message };
+                        }
                         ServerMessage::Error { code, message, .. } if !s.welcomed => {
                             return End::Lost(format!("{code}: {message}"));
                         }
@@ -348,14 +366,18 @@ impl Link {
                                 warn!("fleet: the challenge isn't a 32-byte nonce, dropped the socket");
                                 return End::Lost("the challenge isn't a 32-byte nonce".into());
                             };
-                            let hello = ClientMessage::Hello {
+                            let mut hello = ClientMessage::Hello {
                                 protocol: PROTOCOL_VERSION,
                                 device_id: self.device_id.clone(),
                                 public_key: self.key.public_key(),
                                 signature,
                                 info: self.info.clone(),
                                 spaces: self.spaces.clone(),
+                                shard: None,
                             };
+                            if let ClientMessage::Hello { shard, .. } = &mut hello {
+                                shard.clone_from(&self.shard);
+                            }
                             s.info = Some(self.info.clone());
                             if let Err(end) = self.send(&mut ws, hello).await {
                                 return end;
@@ -473,7 +495,7 @@ fn closed(frame: Option<tokio_tungstenite::tungstenite::protocol::CloseFrame>) -
     let code = u16::from(frame.code);
     let reason = frame.reason.to_string();
     if FATAL_CLOSE.contains(&code) {
-        let code = if FATAL_CODES.contains(&reason.as_str()) {
+        let code = if FATAL_CODES.contains(&reason.as_str()) || reason == PLAN_LIMIT_REACHED {
             reason.clone()
         } else {
             codes::UNAUTHORIZED.to_string()

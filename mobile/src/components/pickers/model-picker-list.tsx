@@ -38,10 +38,11 @@ import {
   SheetBack,
   SheetDivider,
   SheetHeading,
+  SheetNote,
   SheetRow,
   SheetTitle,
 } from './sheet-rows';
-import { useModelSheet, useSpaceMode } from './use-picker';
+import { useModelSheet, useModesNote, useSpaceMode } from './use-picker';
 
 type Step = 'main' | 'all' | 'effort' | 'mode';
 
@@ -53,10 +54,11 @@ export function ModelPickerList({
   onClose: () => void;
 }) {
   const p = usePalette();
-  const { agents, top, sections, effort, canReset, empty } =
+  const { agents, top, sections, effort, canReset, empty, setBy } =
     useModelSheet(space);
   // A space's next message's mode; Home's is in the computer sheet.
   const spaceMode = useSpaceMode(space);
+  const modesNote = useModesNote(spaceMode?.hostModes ?? []);
   const [step, setStep] = useState<Step>('main');
   const [query, setQuery] = useState('');
 
@@ -149,6 +151,7 @@ export function ModelPickerList({
             }}
           />
         ))}
+        {setBy ? <SheetNote>{setBy}</SheetNote> : null}
       </View>
     );
   }
@@ -170,6 +173,7 @@ export function ModelPickerList({
             }}
           />
         ))}
+        {modesNote ? <SheetNote>{modesNote}</SheetNote> : null}
       </View>
     );
   }
@@ -194,6 +198,7 @@ export function ModelPickerList({
           onPress={() => pickModel(r)}
         />
       ))}
+      {setBy ? <SheetNote>{setBy}</SheetNote> : null}
       {top.more || effort.choices.length > 0 || modeLabel ? (
         <SheetDivider />
       ) : null}

@@ -305,6 +305,39 @@ optional note on top of what's picked or typed, rather than required.
 (`get_issue`) and leaves it out for a closed one; when the host can't say,
 it's left out after a Continue, the earlier round's PR having closed it.
 
+#### Started by automation
+
+A space another device's automation started (GitHub, Linear, Slack, a
+schedule; docs/automation.md) arrives as a fleet `start_space` with a
+`source` (protocol 15, docs/fleet.md "Started by automation"). It is an
+ordinary space plus `Space.source`, and it ships by itself:
+
+```
+start_space{source}
+  source.branch set ─▶ start_from: Branch(branch) (resolved from the cache,
+                       worktree on its tip, fork_sha = tip, base = source.base
+                       or the default) ─ same as "Start from a branch"
+  else              ─▶ a new <login>/<slug> off source.base or the default
+  GitHub issue of the same repo ─▶ Space.issue = n (the PR says "Closes #n")
+
+turn ends (Done) ─▶ idle, no question, a checkpoint not shipped yet?
+  draft_pr  no PR ─▶ Open draft PR into base (body: "Started from <kind>:
+                     [title](url)", "Closes #n")      PR open ─▶ Push to it
+  push            ─▶ Push to the branch; no PR needed, none opened
+  none            ─▶ nothing
+  failure         ─▶ Space.error "Automation couldn't ship this space: …" and a
+                     note for the next turn; never a crash. Nothing ever merges.
+```
+
+- Backgrounded after the turn's end (`space_source.rs`); a turn that changed
+  nothing (checkpoint = last ship / fork / base) ships nothing.
+- `Space.pr_url`: the PR's web link, set with `pr` (Open PR, an adopted PR),
+  cleared by Continue. The mirrored row carries `source` and `pr_url`.
+- The sidebar row and the header show a badge (GitHub / Linear / Slack /
+  Schedule icon, the source's title on hover); a click opens `source.url`.
+- No store migration: the space row is JSON and both fields default to
+  `null`, so earlier rows load as they were.
+
 ### Space page — drafting
 
 Chat left, changes right. The diff is the whole branch vs its base, the same
@@ -1011,6 +1044,39 @@ Mode is picked next to Send (Ask · Plan · Edit · Run, `M` cycles) and sticky 
 is unchanged from before: Claude's Edit already pre-approves Bash, Codex's
 `workspace-write` already runs commands in its own sandbox; Run lifts the
 remaining prompts and limits.
+
+### Org policy
+
+In a team org (docs/team.md) the org's policy limits agents, models,
+modes and effort. The core checks it, so it holds however a run starts:
+this computer, a phone through the fleet, a parent space, the headless
+cloud host.
+
+```
+space start ─┐                       cached policy of the active team org
+turn start ──┴─▶ agent · model · mode · effort ─▶ check
+                 (defaults filled in first)          │
+                       ok ◀──────────────────────────┤
+                       refused ◀─────────────────────┘
+                         start: nothing made (no worktree, no row)
+                         turn: the message isn't stored; the space's error
+                               says why ("Acme allows only Claude and Codex.")
+                         code team.policy_blocked, audit `policy_blocked`
+```
+
+| Rule | Passes when |
+| --- | --- |
+| agents | the agent is listed |
+| models | an exact id allows only itself; an alias (`opus`, `sonnet`, `haiku`, `fable`) allows every id it is a whole dash-separated part of (`claude-opus-4-1`, not `opusx`); the agent's unknown default model doesn't pass while models are limited |
+| modes | the mode is listed |
+| max effort | low < medium < high < xhigh < max; an effort outside that range (`ultracode`, Codex's `minimal`) counts as above any cap; no effort set passes |
+| cloud hours | counted by the cloud: only a headless host asks it (`GET /v1/team/policy/check`) |
+
+- No team org, or no policy cached yet: nothing is enforced. Offline, the
+  cached policy applies.
+- A running turn is never stopped; the next one is checked.
+- The pickers (new space, model, mode, effort) disable what the policy
+  refuses, with "Set by <org>".
 
 - **Stop** cancels the run (SIGTERM → 5 s → SIGKILL, existing lifecycle), waits
   for the process to go, then checkpoints whatever was edited as "turn N

@@ -212,6 +212,12 @@ impl Core {
                     .await?
             }
             (ConfigLayer::Repo, None) => self.save_repo_on_host(&project, &ed, &req.text).await?,
+            // Synced from the cloud: edited in Settings → Organization.
+            (ConfigLayer::Org, _) => {
+                return Err(AppError::Invalid(
+                    "the org config is edited in Settings → Organization → Config".into(),
+                ));
+            }
         };
 
         // Repo commands you just wrote are yours: allowed. A local or global

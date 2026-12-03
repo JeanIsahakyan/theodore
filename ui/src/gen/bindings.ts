@@ -272,13 +272,104 @@ export const commands = {
 	 *  (docs/cloud.md "Account deletion"); local projects and spaces stay.
 	 */
 	accountDelete: () => typedError<AccountStatus, CommandError>(__TAURI_INVOKE("account_delete")),
+	/**
+	 *  The active account's organization's plan and usage (cloud
+	 *  `GET /v1/plan`); `None` hides the plan (no cloud, or a cloud without
+	 *  plans yet).
+	 */
+	accountPlan: () => typedError<{
+	org_id: string,
+	/**  `free`, `pro`, `team`. */
+	plan: string,
+	/**  `none`, `active`, `trialing`, `past_due`, `canceled`. */
+	status: string,
+	seats: number,
+	/**  Devices per user. */
+	devices: number,
+	/**  Cloud minutes included this billing month (Team: pooled over seats). */
+	cloud_minutes_included: number,
+	/**  Cloud minutes used this billing month. */
+	cloud_minutes_used: number,
+	/**  Cloud spaces that may run at once, and running now. */
+	parallel_cloud_spaces: number,
+	running_cloud_spaces: number,
+	/**  Past the included minutes: billed per hour (`true`) or refused. */
+	overage: boolean,
+	/**  The billing month, unix ms; usage resets at its end. */
+	period_start_ms: number,
+	period_end_ms: number,
+	/**  The user may manage billing (an org admin): "Manage billing". */
+	can_manage_billing: boolean,
+	/**  Where "Compare plans" points. */
+	upgrade_url: string,
+} | null, CommandError>(__TAURI_INVOKE("account_plan")),
+	/**
+	 *  A billing portal session (cloud `POST /v1/billing/portal`): the https
+	 *  URL the UI opens in the browser. Org admins only.
+	 */
+	accountBillingPortal: () => typedError<string, CommandError>(__TAURI_INVOKE("account_billing_portal")),
+	/**
+	 *  Settings → Cloud (docs/cloud-spaces.md "Agent tokens: the vault"): the
+	 *  agents with a token stored in the cloud, never a value.
+	 */
+	cloudSecrets: () => typedError<CloudSecretsStatus, CommandError>(__TAURI_INVOKE("cloud_secrets")),
+	/**
+	 *  Stores (or replaces) one agent's token in the cloud; the value is sent
+	 *  once and never kept or logged here.
+	 */
+	cloudSecretPut: (req: CloudSecretPutRequest) => typedError<CloudSecretsStatus, CommandError>(__TAURI_INVOKE("cloud_secret_put", { req })),
+	cloudSecretRemove: (agent: string) => typedError<CloudSecretsStatus, CommandError>(__TAURI_INVOKE("cloud_secret_remove", { agent })),
+	/**  Sends this computer's GitHub token once so the cloud learns the login. */
+	cloudGithubLink: () => typedError<CloudSecretsStatus, CommandError>(__TAURI_INVOKE("cloud_github_link")),
+	cloudGithubUnlink: () => typedError<CloudSecretsStatus, CommandError>(__TAURI_INVOKE("cloud_github_unlink")),
+	/**  Teams: the team as known now (cached; no network call). */
+	teamView: () => typedError<TeamView, CommandError>(__TAURI_INVOKE("team_view")),
+	/**  Asks the cloud for the team's state now (window focus). */
+	teamRefresh: () => typedError<TeamView, CommandError>(__TAURI_INVOKE("team_refresh")),
+	/**  Creates a team org and switches to it. */
+	teamCreate: (req: TeamCreateRequest) => typedError<TeamView, CommandError>(__TAURI_INVOKE("team_create", { req })),
+	/**  Leaves the team org, back to the personal one. */
+	teamLeave: () => typedError<TeamView, CommandError>(__TAURI_INVOKE("team_leave")),
+	/**  Members, invites and seats. */
+	teamMembers: () => typedError<TeamMembers, CommandError>(__TAURI_INVOKE("team_members")),
+	/**  Invites someone by email (admins). */
+	teamInvite: (req: TeamInviteRequest) => typedError<TeamInvite, CommandError>(__TAURI_INVOKE("team_invite", { req })),
+	/**  Revokes an invite (admins). */
+	teamRevokeInvite: (id: string) => typedError<null, CommandError>(__TAURI_INVOKE("team_revoke_invite", { id })),
+	/**  Changes a member's role (admins). */
+	teamSetRole: (req: TeamSetRoleRequest) => typedError<TeamMember, CommandError>(__TAURI_INVOKE("team_set_role", { req })),
+	/**  Removes a member (admins); one's own id leaves. */
+	teamRemoveMember: (userId: string) => typedError<null, CommandError>(__TAURI_INVOKE("team_remove_member", { userId })),
+	/**  The team inbox's repos (admins). */
+	teamSetRepos: (repos: string[]) => typedError<TeamView, CommandError>(__TAURI_INVOKE("team_set_repos", { repos })),
+	/**  Assigns a PR's reviewer: a member or an agent review. */
+	teamAssign: (req: TeamAssignRequest) => typedError<TeamView, CommandError>(__TAURI_INVOKE("team_assign", { req })),
+	/**  Adds or edits an org skill (admins). */
+	teamPutSkill: (req: TeamSkillRequest) => typedError<TeamView, CommandError>(__TAURI_INVOKE("team_put_skill", { req })),
+	/**  Deletes an org skill (admins). */
+	teamDeleteSkill: (name: string) => typedError<TeamView, CommandError>(__TAURI_INVOKE("team_delete_skill", { name })),
+	/**  The org config checked with the app's own parser. */
+	teamCheckConfig: (yaml: string) => typedError<TeamConfigCheck, CommandError>(__TAURI_INVOKE("team_check_config", { yaml })),
+	/**  Saves the org config; `None` clears it (admins). */
+	teamSetConfig: (yaml: string | null) => typedError<TeamView, CommandError>(__TAURI_INVOKE("team_set_config", { yaml })),
+	/**  Saves the org's policy (admins). */
+	teamSetPolicy: (policy: TeamPolicy) => typedError<TeamView, CommandError>(__TAURI_INVOKE("team_set_policy", { policy })),
+	/**  A page of the org's audit (members: their own rows). */
+	teamAudit: (query: AuditQuery) => typedError<AuditPage, CommandError>(__TAURI_INVOKE("team_audit", { query })),
+	/**  The team repos' open PRs, read with this member's host token. */
+	teamInbox: () => typedError<TeamRepoPrs[], CommandError>(__TAURI_INVOKE("team_inbox")),
+	/**
+	 *  Saves the org's audit as CSV or JSON where the save dialog says.
+	 *  `None`: cancelled.
+	 */
+	teamAuditExport: (req: TeamAuditExportRequest) => typedError<string | null, CommandError>(__TAURI_INVOKE("team_audit_export", { req })),
 	fleetStatus: () => typedError<FleetStatus, CommandError>(__TAURI_INVOKE("fleet_status")),
 	fleetSetSettings: (req: FleetSettingsRequest) => typedError<FleetStatus, CommandError>(__TAURI_INVOKE("fleet_set_settings", { req })),
 	fleetTrustDevice: (req: FleetTrustRequest) => typedError<FleetStatus, CommandError>(__TAURI_INVOKE("fleet_trust_device", { req })),
 	fleetRemoveDevice: (deviceId: string) => typedError<FleetStatus, CommandError>(__TAURI_INVOKE("fleet_remove_device", { deviceId })),
 	fleetRehome: (deviceId: string, accept: boolean) => typedError<FleetStatus, CommandError>(__TAURI_INVOKE("fleet_rehome", { deviceId, accept })),
 	fleetDelegate: (deviceId: string, on: boolean) => typedError<FleetStatus, CommandError>(__TAURI_INVOKE("fleet_delegate", { deviceId, on })),
-	fleetStartSpace: (req: FleetStartRequest) => typedError<FleetRemoteSpace, CommandError>(__TAURI_INVOKE("fleet_start_space", { req })),
+	fleetStartSpace: (req: FleetStartRequest, machine: "small" | "standard" | "large" | null) => typedError<FleetRemoteSpace, CommandError>(__TAURI_INVOKE("fleet_start_space", { req, machine })),
 	fleetSend: (req: FleetSendRequest) => typedError<null, CommandError>(__TAURI_INVOKE("fleet_send", { req })),
 	fleetStop: (space: string) => typedError<null, CommandError>(__TAURI_INVOKE("fleet_stop", { space })),
 	fleetAnswer: (req: FleetAnswerRequest) => typedError<null, CommandError>(__TAURI_INVOKE("fleet_answer", { req })),
@@ -289,6 +380,17 @@ export const commands = {
 	fleetConfirms: () => typedError<FleetConfirm[], CommandError>(__TAURI_INVOKE("fleet_confirms")),
 	fleetConfirm: (req: FleetConfirmAnswer) => typedError<null, CommandError>(__TAURI_INVOKE("fleet_confirm", { req })),
 	fleetSetAuto: (req: FleetAutoRequest) => typedError<FleetStatus, CommandError>(__TAURI_INVOKE("fleet_set_auto", { req })),
+	automationStatus: () => typedError<AutomationStatus, CommandError>(__TAURI_INVOKE("automation_status")),
+	automationConnect: (provider: AutomationProvider) => typedError<string, CommandError>(__TAURI_INVOKE("automation_connect", { provider })),
+	automationDisconnect: (req: AutomationDisconnectRequest) => typedError<AutomationStatus, CommandError>(__TAURI_INVOKE("automation_disconnect", { req })),
+	automationRepos: () => typedError<AutomationRepo[], CommandError>(__TAURI_INVOKE("automation_repos")),
+	automationSetRepo: (req: AutomationRepoRequest) => typedError<AutomationRepo, CommandError>(__TAURI_INVOKE("automation_set_repo", { req })),
+	automationSchedules: () => typedError<AutomationSchedule[], CommandError>(__TAURI_INVOKE("automation_schedules")),
+	automationSaveSchedule: (req: AutomationScheduleRequest) => typedError<AutomationSchedule, CommandError>(__TAURI_INVOKE("automation_save_schedule", { req })),
+	automationDeleteSchedule: (id: string) => typedError<null, CommandError>(__TAURI_INVOKE("automation_delete_schedule", { id })),
+	automationRuns: (limit: number) => typedError<AutomationRun[], CommandError>(__TAURI_INVOKE("automation_runs", { limit })),
+	automationStopRun: (id: string) => typedError<null, CommandError>(__TAURI_INVOKE("automation_stop_run", { id })),
+	automationSetLocal: (on: boolean) => typedError<AutomationStatus, CommandError>(__TAURI_INVOKE("automation_set_local", { on })),
 	/**
 	 *  Brings the main window forward: the browser sign-in finishes in another
 	 *  app, and the user should land back in Theodore without hunting for it.
@@ -398,6 +500,38 @@ export type AccountOrganizationRef = {
 	id: string,
 	/**  The user's role slug in it (`admin`, `member`, …). */
 	role: string | null,
+};
+
+/**
+ *  `account_plan`: the active account's organization's plan and usage
+ *  (cloud `GET /v1/plan`, docs/plans.md), for Settings → Account. Plan
+ *  and status are the cloud's strings, so a plan added later still shows.
+ */
+export type AccountPlan = {
+	org_id: string,
+	/**  `free`, `pro`, `team`. */
+	plan: string,
+	/**  `none`, `active`, `trialing`, `past_due`, `canceled`. */
+	status: string,
+	seats: number,
+	/**  Devices per user. */
+	devices: number,
+	/**  Cloud minutes included this billing month (Team: pooled over seats). */
+	cloud_minutes_included: number,
+	/**  Cloud minutes used this billing month. */
+	cloud_minutes_used: number,
+	/**  Cloud spaces that may run at once, and running now. */
+	parallel_cloud_spaces: number,
+	running_cloud_spaces: number,
+	/**  Past the included minutes: billed per hour (`true`) or refused. */
+	overage: boolean,
+	/**  The billing month, unix ms; usage resets at its end. */
+	period_start_ms: number,
+	period_end_ms: number,
+	/**  The user may manage billing (an org admin): "Manage billing". */
+	can_manage_billing: boolean,
+	/**  Where "Compare plans" points. */
+	upgrade_url: string,
 };
 
 export type AccountSignInMethod =
@@ -670,6 +804,243 @@ export type Attachment = {
 	path: string,
 };
 
+export type AuditFormat = "csv" | "json";
+
+export type AuditKind = "space_started" | "turn" | "shipped" | "space_archived" | "policy_blocked";
+
+/**  A page of `GET /v1/team/audit`. */
+export type AuditPage = {
+	events?: AuditRow[],
+	cursor?: string | null,
+};
+
+/**  The filters of `GET /v1/team/audit`. Times are unix ms. */
+export type AuditQuery = {
+	from?: number | null,
+	to?: number | null,
+	/**  A member's user id. */
+	user?: string | null,
+	cursor?: string | null,
+	/**  At most 500. */
+	limit?: number | null,
+};
+
+/**  One row of `GET /v1/team/audit`: an event and whose it is. */
+export type AuditRow = {
+	id: string,
+	at: number,
+	kind: AuditKind,
+	space_id: string,
+	space_title?: string | null,
+	project?: string | null,
+	where: AuditWhere,
+	device_name?: string | null,
+	agent?: string | null,
+	model?: string | null,
+	mode?: string | null,
+	effort?: string | null,
+	pr_url?: string | null,
+	tools?: { [key in string]: number } | null,
+	user_id?: string,
+	email?: string,
+};
+
+/**  Where the core that recorded an event runs. */
+export type AuditWhere = "computer" | "cloud";
+
+/**
+ *  This computer, as Settings → Integrations shows it for "Run automation
+ *  on this computer".
+ */
+export type AutomationComputer = {
+	/**  The fleet's id for this computer; `None` until it joined the fleet. */
+	device_id: string | null,
+	name: string,
+	/**  This computer's fingerprint (empty until it has a fleet key). */
+	fingerprint: string,
+	/**  The automation device is pinned here with auto mode Edit (or more). */
+	runs_automation: boolean,
+	/**
+	 *  Pinned here, but auto mode is off or ended: starts would wait for a
+	 *  person's yes.
+	 */
+	pinned_without_auto: boolean,
+	/**  `accept_remote` is on: without it nothing from another device runs. */
+	accepts_remote: boolean,
+	/**  The fleet is on and connected now. */
+	connected: boolean,
+};
+
+export type AutomationConnection = {
+	provider: AutomationProvider,
+	/**  Installation id / Linear org id / Slack team id. */
+	account_id: string,
+	account_name: string,
+	connected_ms: number,
+};
+
+/**
+ *  The org's automation device: kind `mcp` on the wire, "Theodore
+ *  Automation".
+ */
+export type AutomationDevice = {
+	id: string,
+	name: string,
+	fingerprint: string,
+};
+
+export type AutomationDeviceKind = "cloud" | "computer" |
+/**  A value from a newer cloud. */
+"other";
+
+export type AutomationDisconnectRequest = {
+	provider: AutomationProvider,
+	account_id: string,
+};
+
+/**  The caller's linked identity at a provider (the GitHub login). */
+export type AutomationIdentity = {
+	provider: AutomationProvider,
+	login: string,
+};
+
+/**  A provider an org connects (an install, a workspace). */
+export type AutomationProvider = "github" | "linear" | "slack";
+
+/**  One repo the connected installs can see, and its automation settings. */
+export type AutomationRepo = {
+	/**  `owner/repo`. */
+	repo: string,
+	provider: AutomationProvider,
+	enabled: boolean,
+	run_on: AutomationRunOn,
+	/**  The computer for `computer_first` (or the fallback). */
+	device_id: string | null,
+	agent: string | null,
+	model: string | null,
+	/**  The Linear team whose issues run on this repo. */
+	linear_team: string | null,
+	/**  Slack channels whose requests run on this repo. */
+	slack_channels: string[],
+};
+
+/**  `automation_set_repo`: `PUT /v1/automation/repos/{owner}/{repo}`. */
+export type AutomationRepoRequest = {
+	/**  `owner/repo`. */
+	repo: string,
+	enabled: boolean,
+	run_on: AutomationRunOn,
+	device_id: string | null,
+	agent: string | null,
+	model: string | null,
+	linear_team: string | null,
+	slack_channels: string[],
+};
+
+/**  One run (`RunView`), newest first in `automation_runs`. */
+export type AutomationRun = {
+	id: string,
+	provider: AutomationSourceKind,
+	repo: string,
+	title: string,
+	/**  The issue, PR, Slack thread or schedule page. */
+	url: string,
+	status: AutomationRunStatus,
+	/**  `rs_…` once started. */
+	space: string | null,
+	device: AutomationRunDevice | null,
+	pr_url: string | null,
+	/**  A refusal or failure code (`automation.*`, `plan.*`, `fleet.*`). */
+	error: string | null,
+	created_ms: number,
+	updated_ms: number,
+	/**
+	 *  Filled in here, not by the cloud: the local space id when this
+	 *  computer hosts `space`.
+	 */
+	local_space: string | null,
+};
+
+export type AutomationRunDevice = {
+	id: string,
+	kind: AutomationDeviceKind,
+	name: string,
+};
+
+/**  Where a run goes first. */
+export type AutomationRunOn = "cloud_first" | "computer_first";
+
+/**  `RunStatus` (cloud/src/automation/types.ts). */
+export type AutomationRunStatus =
+/**  Accepted, not dispatched yet. */
+"queued" |
+/**  `start_space` sent. */
+"starting" | "running" |
+/**  A question waits for a person. */
+"waiting" |
+/**  The turn ended. */
+"idle" |
+/**  Ended and shipped, or nothing to ship. */
+"done" | "failed" | "stopped" |
+/**  Never started: not linked, not entitled, not opted in, no target. */
+"refused" |
+/**  A value from a newer cloud. */
+"other";
+
+/**
+ *  A schedule: a cron (5 fields, ≥ 1 h apart) in a timezone runs a task
+ *  on a repo.
+ */
+export type AutomationSchedule = {
+	id: string,
+	repo: string,
+	cron: string,
+	/**  IANA, e.g. `Europe/Berlin`. */
+	timezone: string,
+	task: string,
+	enabled: boolean,
+	run_on: AutomationRunOn,
+	device_id: string | null,
+	next_run_ms: number | null,
+	last_run_id: string | null,
+};
+
+/**  `automation_save_schedule`: `POST` (no id) or `PUT /{id}`. */
+export type AutomationScheduleRequest = {
+	/**  `None`: a new schedule. */
+	id: string | null,
+	repo: string,
+	cron: string,
+	timezone: string,
+	task: string,
+	enabled: boolean,
+	run_on: AutomationRunOn,
+	device_id: string | null,
+};
+
+/**  What started a run (`RunView.provider`). */
+export type AutomationSourceKind = "github" | "linear" | "slack" | "schedule" |
+/**  A value from a newer cloud. */
+"other";
+
+/**  `automation_status`: everything Settings → Integrations needs. */
+export type AutomationStatus = {
+	/**
+	 *  A Theodore cloud and account are configured in this build; `false`
+	 *  hides the feature.
+	 */
+	available: boolean,
+	/**  Someone is signed in to the Theodore account. */
+	signed_in: boolean,
+	/**  The org's plan includes automation (Pro/Team). */
+	entitled: boolean,
+	upgrade_url: string | null,
+	device: AutomationDevice | null,
+	connections: AutomationConnection[],
+	identities: AutomationIdentity[],
+	computer: AutomationComputer,
+};
+
 /**  One background task of a space's agent: running, or ended a moment ago. */
 export type BackgroundTask = {
 	/**  The CLI's task id: what Stop names. */
@@ -748,6 +1119,8 @@ export type CheckConfigRequest = {
 	text: string,
 };
 
+export type CheckRollup = "none" | "pending" | "pass" | "fail";
+
 /**
  *  One UI error or event, forwarded to the core's log. The core rate-limits
  *  and dedupes these, then redacts them like every other record.
@@ -767,6 +1140,42 @@ export type ClientLog = {
 };
 
 export type ClientLogLevel = "error" | "warn" | "info";
+
+/**  One agent with a token stored in the cloud; never its value. */
+export type CloudSecret = {
+	/**  `claude`, `codex` or `gemini`. */
+	agent: string,
+	kind: CloudSecretKind,
+	/**  Unix ms it was stored. */
+	updated_ms: number,
+};
+
+/**  What a stored agent token is. */
+export type CloudSecretKind =
+/**  A provider API key (`sk-ant-api…`, an OpenAI key, a Gemini key). */
+"api_key" |
+/**  Claude only: a subscription token from `claude setup-token`. */
+"oauth_token";
+
+/**
+ *  `cloud_secret_put`: stores (or replaces) one agent's token. The value
+ *  goes to the cloud once and is never kept, shown back or logged.
+ */
+export type CloudSecretPutRequest = {
+	agent: string,
+	kind: CloudSecretKind,
+	value: string,
+};
+
+export type CloudSecretsStatus = {
+	/**  The agents with a token stored; one missing is not connected. */
+	agents: CloudSecret[],
+	/**
+	 *  The GitHub login linked from this computer (`cloud_github_link`),
+	 *  as this computer last heard it; `None`: not linked from here.
+	 */
+	github_login: string | null,
+};
 
 export type CodeHover = {
 	/**  Markdown. */
@@ -995,6 +1404,12 @@ export type ConfigFile = {
 
 /**  Which file a config value came from. Later layers win, key by key. */
 export type ConfigLayer =
+/**
+ *  The team org's config (docs/team.md), synced from the Theodore
+ *  cloud: the lowest layer. Its commands need your approval, as the
+ *  repo layer's do.
+ */
+"org" |
 /**  `~/.theodore/config.yaml`. */
 "global" |
 /**
@@ -1166,6 +1581,11 @@ background?: boolean } |
 server_trouble?: boolean } |
 /**  The Theodore account signed in, signed out, or its session ended. */
 { type: "account_status"; status: AccountStatus } |
+/**
+ *  The team's synced state changed: a sync, an admin edit, an account
+ *  or org switch (docs/team.md).
+ */
+{ type: "team_state"; view: TeamView } |
 /**  Fleet connection, settings or the device list changed (docs/fleet.md). */
 { type: "fleet_status"; status: FleetStatus } |
 /**  A fleet space appeared or changed (status, last reply, question). */
@@ -1379,6 +1799,36 @@ export type FleetAutoRequest = {
 	host_device?: string | null,
 };
 
+/**  One machine size as the cloud device offers it to this user now. */
+export type FleetCloudMachine = {
+	size: FleetMachineSize,
+	/**  Thousandths of a vCPU (500 = half a vCPU). */
+	cpu_millis: number,
+	memory_mib: number,
+	disk_gib: number,
+	/**  The user's plan allows this size; `false`: shown, disabled. */
+	allowed: boolean,
+};
+
+/**  What the cloud device says about running spaces there for this user. */
+export type FleetCloudOffer = {
+	machines: FleetCloudMachine[],
+	/**  `free`, `pro`, `team` (display only). */
+	plan: string,
+	/**  Container minutes used this billing period. */
+	minutes_used: number,
+	/**  Minutes the plan includes this period; 0 when unknown. */
+	minutes_included: number,
+	/**  Cloud spaces that may run at once, and how many run now. */
+	parallel_limit: number,
+	running: number,
+	/**
+	 *  Agents whose token is stored in the cloud (`claude`, `codex`,
+	 *  `gemini`).
+	 */
+	agents_connected: string[],
+};
+
 /**
  *  A request from a device whose key the cloud holds (kind `mcp`: Claude
  *  via the cloud) that would edit or run here: it waits for a person on
@@ -1490,6 +1940,12 @@ export type FleetDevice = {
 	 *  Changed with `fleet_set_auto { host_device }`.
 	 */
 	mcp_auto?: FleetMcpAuto[],
+	/**
+	 *  Only on the `cloud` device (Theodore Cloud, docs/cloud-spaces.md):
+	 *  its machine sizes and the plan's hours, for the pickers' cost hint.
+	 *  Shown, never trusted for a decision: the cloud enforces its quota.
+	 */
+	cloud?: FleetCloudOffer | null,
 };
 
 /**
@@ -1524,6 +1980,12 @@ export type FleetDraftPut = {
 export type FleetLineKind = "started" | "status" | "turn" | "tool" | "reply" | "ended" | "question" | "gap" |
 /**  A sub-space the space started on its host: `<id> · <title> · <status>`. */
 "sub_space";
+
+/**
+ *  The container size a cloud space runs on (docs/cloud-spaces.md
+ *  "Machines and plans").
+ */
+export type FleetMachineSize = "small" | "standard" | "large";
 
 /**  A computer's auto mode for one Claude via cloud device, as it lists it. */
 export type FleetMcpAuto = {
@@ -1751,6 +2213,8 @@ export type Hunk = {
 };
 
 export type HunkId = string;
+
+export type InboxReason = "review_requested" | "team_review_requested" | "assigned" | "authored" | "mentioned" | "updated_after_review";
 
 export type InterdiffClass = "new" | "changed" | "unchanged" |
 /**
@@ -2013,6 +2477,54 @@ export type Person = {
 
 export type PrId = string;
 
+/**
+ *  Host-neutral PR reference. `host_id` is opaque (GitHub node id, GitLab
+ *  project id + iid, …); the domain never looks inside it.
+ */
+export type PrRef = {
+	repo: RepoRef,
+	number: number,
+	host_id: string | null,
+};
+
+export type PrState = "draft" | "open" | "merged" | "closed";
+
+/**  One row in the inbox / PR lists. */
+export type PrSummary = {
+	pr: PrRef,
+	title: string,
+	author: Person,
+	state: PrState,
+	base_ref: string,
+	head_ref: string,
+	head_sha: Sha,
+	additions: number,
+	deletions: number,
+	changed_files: number,
+	reasons: InboxReason[],
+	checks: CheckRollup,
+	approvals: number,
+	required_approvals: number | null,
+	updated_at: number,
+	url: string,
+	review_decision?: ReviewDecision | null,
+	/**
+	 *  True when the host reports the PR as not cleanly mergeable (merge
+	 *  conflicts with the base branch).
+	 */
+	conflicts?: boolean,
+	/**
+	 *  When the PR was opened (GitHub/GitLab `createdAt`). `None` for a host
+	 *  or code path that doesn't fill it yet.
+	 */
+	created_at?: number | null,
+	/**
+	 *  This PR's place in a same-repo PR chain (plan "Stack"), computed app-
+	 *  side from the PR rows already in the store — not host data.
+	 */
+	stack?: StackInfo | null,
+};
+
 /**  Why a file shows no preview. */
 export type PreviewGap = "missing" | "binary" | "too_large";
 
@@ -2221,6 +2733,12 @@ export type RevertSpaceFileRequest = {
 	paths: string[],
 	from: SpaceRevertFrom,
 };
+
+/**
+ *  Host-level rollup of the PR's reviews (GitHub's `reviewDecision`; GitLab
+ *  has no 1:1 equivalent — derived best-effort from approvals).
+ */
+export type ReviewDecision = "approved" | "changes_requested" | "review_required";
 
 export type ReviewEvent = "COMMENT" | "APPROVE" | "REQUEST_CHANGES";
 
@@ -2690,6 +3208,20 @@ export type Space = {
 	 *  cleared when the next launch resumes it.
 	 */
 	restart_pause?: SpaceRestartPause | null,
+	/**
+	 *  What started the space when automation did (docs/automation.md,
+	 *  fleet protocol 15): the issue, PR, thread or schedule it came
+	 *  from, shown as a badge, and how its turns ship by themselves.
+	 *  `None` for a space a person or an agent started.
+	 */
+	source?: SpaceSource | null,
+	/**
+	 *  The web URL of `pr`, kept with it (`None` while there is no PR,
+	 *  or from before it was recorded): the mirrored row carries it, so
+	 *  the cloud's automation device and the phone read the PR link from
+	 *  the host's own signed row.
+	 */
+	pr_url?: string | null,
 };
 
 export type SpaceAnswerItem = {
@@ -3044,6 +3576,42 @@ export type SpaceShipped = {
 };
 
 /**
+ *  `Space::source`: the fleet's `SpaceSource` (protocol 15) as the host
+ *  keeps it, same fields in the same order.
+ */
+export type SpaceSource = {
+	kind: SpaceSourceKind,
+	/**  The issue, PR, Slack thread or schedule page (https). */
+	url: string,
+	/**  "owner/repo#12: Fix login": the badge's tooltip. */
+	title: string,
+	/**  `owner/name` of the repo the space works on. */
+	repo: string,
+	/**  The existing branch the space works on, when it was given one. */
+	branch?: string | null,
+	/**  The base of the branch and the PR; `None`: the project's default. */
+	base?: string | null,
+	ship: SpaceSourceShip,
+	/**  The automation run that started it. */
+	run_id: string,
+};
+
+/**  Where an automation-started space comes from. */
+export type SpaceSourceKind = "github" | "linear" | "slack" | "schedule";
+
+/**
+ *  What the host does when a turn of an automation-started space ends with
+ *  changes (docs/spaces.md "Started by automation").
+ */
+export type SpaceSourceShip =
+/**  Open a draft PR into `base`; later turns push to it. */
+"draft_pr" |
+/**  Push to the space's branch; no PR is opened. */
+"push" |
+/**  Nothing ships by itself. */
+"none";
+
+/**
  *  Where a new space's work starts (docs/spaces.md §3 "New space"), instead
  *  of a fresh branch off the project's default.
  */
@@ -3179,6 +3747,19 @@ export type SpaceUpdate = {
 };
 
 /**
+ *  One PR's place in a same-repo chain of stacked PRs (plan "Stack"): the
+ *  parent this PR is based on, and the children based on it. Computed by
+ *  `theodore_domain::stack::compute_stacks` from the PR rows already synced
+ *  — no extra host call.
+ */
+export type StackInfo = {
+	/**  The PR this one is based on (`head_ref` of that PR == this `base_ref`). */
+	base_pr: number | null,
+	/**  PRs based on this one (`base_ref` of those PRs == this `head_ref`). */
+	children: number[],
+};
+
+/**
  *  `stage_report_files`: a report's attached files, copied into one
  *  folder under the reports folder for you to add on GitHub yourself
  *  (docs/telemetry.md "Attachments"). Nothing is uploaded.
@@ -3243,6 +3824,200 @@ export type TaskDecision = {
 };
 
 export type TaskId = string;
+
+/**
+ *  `pr` is the wire's `PrRef` string (`github:owner/name#123`).
+ *  `assignee: None` unassigns.
+ */
+export type TeamAssignRequest = {
+	pr: string,
+	assignee: TeamAssignee | null,
+};
+
+/**
+ *  Who reviews a PR: a member, or Theodore's AI review run on a member's
+ *  computer (`runner_user_id`).
+ */
+export type TeamAssignee = { kind: "user"; user_id: string } | { kind: "agent"; runner_user_id: string };
+
+/**  `pr` is a `PrRef` string: `github:owner/name#123`. */
+export type TeamAssignment = {
+	pr: string,
+	assignee: TeamAssignee,
+	assigned_by?: string,
+	assigned_at?: number,
+	state: TeamAssignmentState,
+	done_at?: number | null,
+};
+
+export type TeamAssignmentState = "open" | "done";
+
+export type TeamAuditExportRequest = {
+	query: AuditQuery,
+	format: AuditFormat,
+};
+
+/**  The org config checked with the app's own parser, before saving. */
+export type TeamConfigCheck = {
+	/**
+	 *  Invalid YAML, unknown keys, badly typed sections, keys an org may
+	 *  not set: one line each. Empty: fine.
+	 */
+	warnings: string[],
+	/**  Gated keys (commands, `env`): each member is asked before they run. */
+	commands: string[],
+};
+
+export type TeamCreateRequest = {
+	name: string,
+};
+
+export type TeamInvite = {
+	id: string,
+	email: string,
+	role: TeamRole,
+	invited_by?: string,
+	expires_at?: number,
+};
+
+export type TeamInviteRequest = {
+	email: string,
+	role: TeamRole,
+};
+
+export type TeamMember = {
+	user_id: string,
+	email?: string,
+	name?: string | null,
+	role: TeamRole,
+	joined_at?: number,
+};
+
+/**  A per-member exception to the policy. */
+export type TeamMemberOverride = {
+	cloud_hours?: number | null,
+};
+
+/**  `GET /v1/team/members`. */
+export type TeamMembers = {
+	members?: TeamMember[],
+	invites?: TeamInvite[],
+	seats?: TeamSeats,
+};
+
+/**  What the org allows. `None` on a list: no limit on it. */
+export type TeamPolicy = {
+	/**  Agent ids (`claude`, `codex`, `gemini`). */
+	agents?: string[] | null,
+	/**  Exact model ids or family aliases (`opus` allows every Opus id). */
+	models?: string[] | null,
+	/**  `ask`, `plan`, `edit`, `run`. */
+	modes?: string[] | null,
+	/**  `low` < `medium` < `high` < `xhigh` < `max`. */
+	max_effort?: string | null,
+	cloud_hours_per_member?: number | null,
+	member_overrides?: { [key in string]: TeamMemberOverride },
+};
+
+/**  Whether this account can read a repo of the team inbox. */
+export type TeamRepoAccess = "ok" |
+/**  The host token can't read it (or it doesn't exist). */
+"no_access" |
+/**  Not a host this build reads, or the host failed: `error` says. */
+"error";
+
+/**
+ *  One repo of the team inbox: its open PRs, read with this member's own
+ *  host token.
+ */
+export type TeamRepoPrs = {
+	/**  `github:owner/name`. */
+	repo: string,
+	access: TeamRepoAccess,
+	prs: PrSummary[],
+	error: string | null,
+};
+
+/**  A member's role in a team organization. */
+export type TeamRole = "owner" | "admin" | "member";
+
+export type TeamSeats = {
+	used: number,
+	purchased: number,
+};
+
+export type TeamSetRoleRequest = {
+	user_id: string,
+	role: TeamRole,
+};
+
+/**  An org skill (`org:<name>` to agents). */
+export type TeamSkill = {
+	name: string,
+	description?: string,
+	body?: string,
+	updated_at?: number,
+};
+
+export type TeamSkillRequest = {
+	/**  `[a-z0-9-]{1,64}`. */
+	name: string,
+	description: string,
+	/**  Markdown, at most 32 KiB. */
+	body: string,
+};
+
+/**  `GET /v1/team/state` of a team org. */
+export type TeamState = {
+	org_id: string,
+	rev?: number,
+	role: TeamRole,
+	repos?: string[],
+	assignments?: TeamAssignment[],
+	skills?: TeamSkill[],
+	config_yaml?: string | null,
+	policy?: TeamPolicy,
+};
+
+/**  Whether teams apply to the active account right now. */
+export type TeamStatus =
+/**
+ *  No cloud URL, nobody signed in, or no team client in this mode:
+ *  everything team-related is hidden and does nothing.
+ */
+"off" |
+/**  A personal org, or an org without the Team plan: "Create a team". */
+"personal" |
+/**  A team org: `state` holds what it shares. */
+"team";
+
+/**
+ *  The team as this computer knows it: pushed as the `team_state` event
+ *  whenever it changes, and answered by `team_view`.
+ */
+export type TeamView = {
+	status: TeamStatus,
+	/**  The active account's organization. */
+	org_id: string | null,
+	/**  Its name, as the account's organization list has it ("Acme"). */
+	org_name: string | null,
+	/**  The active account's user id: whose assignments are "mine". */
+	me: string | null,
+	/**
+	 *  The last state synced for this org (cached: also offline and right
+	 *  after a start). `None` until one arrived.
+	 */
+	state: TeamState | null,
+	/**  When `state` was last confirmed by the cloud (unix ms). */
+	synced_at: number | null,
+	/**  The last sync failed: `state` is the cached one. */
+	stale: boolean,
+	/**
+	 *  Where the plan can be bought, once the cloud refused for it
+	 *  (`402 plan.limit_reached`).
+	 */
+	upgrade_url: string | null,
+};
 
 export type TelemetryChoice = {
 	usage: boolean,

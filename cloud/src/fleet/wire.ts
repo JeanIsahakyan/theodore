@@ -7,11 +7,15 @@
  */
 import type {
   ClientMessage,
+  CloudMachine,
+  CloudOffer,
   Delegation,
   DeviceInfo,
   DraftBody,
   FleetAgentInfo,
+  FleetMode,
   FleetModelInfo,
+  MachineSize,
   McpAutoState,
   RemoteAsk,
   RemoteConfirm,
@@ -35,6 +39,9 @@ import {
   MAX_AGENT_LABEL_CHARS,
   MAX_AGENT_MODELS,
   MAX_AGENTS,
+  MAX_CLOUD_AGENTS,
+  MAX_CLOUD_MACHINES,
+  MAX_CLOUD_PLAN_CHARS,
   MAX_EFFORT_CHARS,
   MAX_EVENT_BYTES,
   MAX_MODEL_EFFORTS,
@@ -135,6 +142,10 @@ function oneOf<T extends string>(o: Obj, k: string, allowed: readonly T[]): T {
 }
 
 const MODES = ['ask', 'plan', 'edit', 'run'] as const;
+/** `MachineSize` (protocol 15). */
+export const MACHINE_SIZES = ['small', 'standard', 'large'] as const;
+/** Agents a cloud device may say are connected (`CloudAgent`). */
+const CLOUD_AGENTS = ['claude', 'codex', 'gemini'] as const;
 /** `QueuedMessageAction`. */
 const QUEUED_ACTIONS = ['send', 'cancel'] as const;
 const MCP_AUTOS = ['off', 'edit', 'full'] as const;
@@ -160,6 +171,12 @@ export const V13 = 13;
 /** Protocol 14: composer drafts (`draft_put`, `drafts_sync`, `drafts`;
  *  docs/fleet.md "Drafts"). */
 export const V14 = 14;
+/** Protocol 15: the `cloud` device (kind, `DeviceInfo.cloud`), shard
+ *  hellos (`Hello.shard`) and `StartSpace.machine` (docs/cloud-spaces.md). */
+export const V15 = 15;
+
+/** A cloud space id as an origin makes them (`rs_<uuid>`). */
+export const SPACE_ID = /^rs_[0-9A-Za-z-]{1,64}$/;
 
 /** A device id as the cloud issues them. */
 const DEVICE_ID = /^dev_[0-9a-f-]{36}$/;
@@ -207,12 +224,16 @@ export const hosts = (kind: DeviceInfo['kind']) => HOST_KINDS.includes(kind);
  * Kinds a connection of `protocol` may say it is: 3 knows only hosts. `mcp`
  * is the cloud's own device (src/mcp/): only its in-process connection
  * (`internal`) says it, and it says nothing else; a socket never may.
+ * `cloud` likewise: only a shard connection (a cloud space's container,
+ * with a shard token) says it, and nothing else.
  */
 const kindsFor = (
   protocol: number,
   internal: boolean,
+  shard: boolean,
 ): readonly DeviceInfo['kind'][] => {
   if (internal) return ['mcp'];
+  if (shard) return ['cloud'];
   return protocol >= 4 ? [...HOST_KINDS, 'mobile', 'web'] : HOST_KINDS;
 };
 
@@ -224,6 +245,8 @@ export function protocolToSee(kind: DeviceInfo['kind']): number {
       return 4;
     case 'mcp':
       return 5;
+    case 'cloud':
+      return V15;
     default:
       return 3;
   }
@@ -277,16 +300,52 @@ function mcpAuto(v: unknown): McpAutoState {
   };
 }
 
+/** One size of a `CloudOffer`. */
+function cloudMachine(v: unknown): CloudMachine {
+  const o = obj(v, 'machine');
+  return {
+    size: oneOf(o, 'size', MACHINE_SIZES),
+    cpu_millis: uint(o, 'cpu_millis'),
+    memory_mib: uint(o, 'memory_mib'),
+    disk_gib: uint(o, 'disk_gib'),
+    allowed: bool(o, 'allowed'),
+  };
+}
+
+/** `DeviceInfo.cloud` (protocol 15): every field bounded. */
+export function cloudOffer(v: unknown): CloudOffer {
+  const o = obj(v, 'cloud');
+  return {
+    machines: arr(o, 'machines', MAX_CLOUD_MACHINES).map(cloudMachine),
+    plan: str(o, 'plan', MAX_CLOUD_PLAN_CHARS),
+    minutes_used: uint(o, 'minutes_used'),
+    minutes_included: uint(o, 'minutes_included'),
+    parallel_limit: uint(o, 'parallel_limit'),
+    running: uint(o, 'running'),
+    agents_connected: arr(o, 'agents_connected', MAX_CLOUD_AGENTS).map((x) => {
+      if (
+        typeof x !== 'string' ||
+        !(CLOUD_AGENTS as readonly string[]).includes(x)
+      ) {
+        throw bad(`agents_connected must hold ${CLOUD_AGENTS.join(', ')}`);
+      }
+      return x;
+    }),
+  };
+}
+
 function deviceInfo(
   v: unknown,
   protocol: number,
   internal: boolean,
+  shard = false,
 ): DeviceInfo {
   const o = obj(v, 'info');
+  const kind = oneOf(o, 'kind', kindsFor(protocol, internal, shard));
   const info: DeviceInfo = {
     name: str(o, 'name', 100),
     os: oneOf(o, 'os', ['macos', 'linux', 'windows', 'ios', 'android']),
-    kind: oneOf(o, 'kind', kindsFor(protocol, internal)),
+    kind,
     app_version: str(o, 'app_version', 64),
     projects: arr(o, 'projects', 200).map((p) => {
       const po = obj(p, 'project');
@@ -305,6 +364,15 @@ function deviceInfo(
         ? []
         : arr(o, 'mcp_auto', MAX_MCP_AUTO).map(mcpAuto),
   };
+  // Protocol 15, and only a cloud device's; anyone else's is dropped.
+  if (
+    protocol >= V15 &&
+    kind === 'cloud' &&
+    o.cloud !== undefined &&
+    o.cloud !== null
+  ) {
+    info.cloud = cloudOffer(o.cloud);
+  }
   if (JSON.stringify(info).length > MAX_INFO_BYTES) {
     throw new BadMessage(codes.TOO_LARGE, 'device info too large');
   }
@@ -418,12 +486,15 @@ function pushToken(o: Obj): string {
  * One frame from a device, checked. `protocol`: the connection's, once its
  * hello was accepted (it decides which device kinds an `announce` may say).
  * `internal`: the cloud's own MCP device, in process (kind `mcp` only).
+ * `shard`: a cloud space's container, with a shard token (kind `cloud`
+ * only, and its hello must name its space; nobody else's may).
  * Throws [`BadMessage`].
  */
 export function parseClient(
   raw: string,
   protocol = PROTOCOL_VERSION,
   internal = false,
+  shard = false,
 ): ClientMessage {
   let v: unknown;
   try {
@@ -447,14 +518,21 @@ export function parseClient(
           `protocol ${MIN_PROTOCOL_VERSION} to ${PROTOCOL_VERSION} only`,
         );
       }
+      // Protocol 15: a shard names the one space it hosts; only a shard.
+      const space = v >= V15 ? optStr(o, 'shard', 128) : null;
+      if (shard && (space === null || !SPACE_ID.test(space))) {
+        throw bad('a shard hello names its space');
+      }
+      if (!shard && space !== null) throw bad('only a shard names a space');
       return {
         type: 'hello',
         protocol: v,
         device_id: optStr(o, 'device_id', 64),
         public_key: str(o, 'public_key', 64),
         signature: str(o, 'signature', 128),
-        info: deviceInfo(o.info, v, internal),
+        info: deviceInfo(o.info, v, internal, shard),
         spaces: arr(o, 'spaces', 10_000).map(cursor),
+        ...(space !== null ? { shard: space } : {}),
       };
     }
     case 'reauth':
@@ -469,7 +547,7 @@ export function parseClient(
     case 'announce':
       return {
         type: 'announce',
-        info: deviceInfo(o.info, protocol, internal),
+        info: deviceInfo(o.info, protocol, internal, shard),
       };
     case 'request':
       return { type: 'request', envelope: envelope(o.envelope) };
@@ -631,6 +709,14 @@ export function peekRequest(body: string): Routing {
     optStr(op, 'model', MAX_MODEL_ID_CHARS);
     optStr(op, 'effort', MAX_EFFORT_CHARS);
   }
+  // Protocol 15: the container size of a start on a cloud device.
+  if (
+    kind === 'start_space' &&
+    op.machine !== undefined &&
+    op.machine !== null
+  ) {
+    oneOf(op, 'machine', MACHINE_SIZES);
+  }
   if (kind === 'confirm') {
     str(op, 'confirm_id');
     bool(op, 'allow');
@@ -653,6 +739,56 @@ export function peekRequest(body: string): Routing {
     parent: kind === 'start_space' ? optStr(op, 'parent') : null,
     depth: kind === 'start_space' ? uint(op, 'depth') : 0,
     ask_id: kind === 'answer' ? str(op, 'ask_id') : null,
+  };
+}
+
+/**
+ * What the cloud device reads of a request to it (docs/cloud-spaces.md
+ * "Start"): it decides a start itself, and routes an op on any space by
+ * the `rs_` space it names. Call after [`peekRequest`] accepted the body.
+ */
+export interface CloudOpFields {
+  /** start_space, send: the mode asked for (send: null keeps the space's). */
+  mode: FleetMode | null;
+  /** start_space */
+  project_id: string | null;
+  agent: string | null;
+  machine: MachineSize | null;
+  /** The space an op on any space names ('' for none, list_spaces). */
+  space: string;
+  /** list_spaces: the project filter. */
+  project: string | null;
+}
+
+export function peekCloudOp(body: string): CloudOpFields {
+  const o = parseBody(body, 'request body');
+  const op = obj(o.op, 'op');
+  const kind = op.op;
+  const mode =
+    (kind === 'start_space' || kind === 'send') &&
+    op.mode !== undefined &&
+    op.mode !== null
+      ? oneOf(op, 'mode', MODES)
+      : null;
+  return {
+    mode,
+    project_id: kind === 'start_space' ? str(op, 'project_id', 128) : null,
+    agent:
+      kind === 'start_space' || kind === 'send'
+        ? optStr(op, 'agent', MAX_AGENT_ID_CHARS)
+        : null,
+    machine:
+      kind === 'start_space' && op.machine !== undefined && op.machine !== null
+        ? oneOf(op, 'machine', MACHINE_SIZES)
+        : null,
+    space:
+      typeof kind === 'string' &&
+      onAnySpace(kind) &&
+      kind !== 'list_spaces' &&
+      kind !== 'merge_child'
+        ? str(op, 'space', MAX_ANY_SPACE_ID_CHARS)
+        : '',
+    project: kind === 'list_spaces' ? optStr(op, 'project', 100) : null,
   };
 }
 

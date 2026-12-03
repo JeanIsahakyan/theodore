@@ -7,6 +7,7 @@ import { useState } from 'react';
 import { Button } from '@heroui/react';
 import { useRootStore } from '../../stores/context';
 import { CLOUD_CLAUDE_WARNING } from './fleet';
+import { CLOUD_TRUST_WARNING } from './cloud';
 
 /** "a1b2 c3d4 …" — all 8 groups, wrapping rather than clipped — in a box
  *  to read aloud and compare. */
@@ -32,7 +33,7 @@ export function TrustConfirm({
   fingerprint: string;
   /** The key `fingerprint` is of. */
   publicKey: string;
-  /** `FleetDevice.kind`, when known: `mcp` adds its warning. */
+  /** `FleetDevice.kind`, when known: `mcp` and `cloud` add their warning. */
   kind?: string;
   onCancel: () => void;
   onTrusted?: () => void;
@@ -60,10 +61,16 @@ export function TrustConfirm({
         fingerprint:
       </span>
       <Fingerprint value={fingerprint} />
-      <span className="text-xs text-muted">
-        A trusted device can start and steer spaces here, within the highest
-        mode set in Settings → Devices.
-      </span>
+      {kind === 'cloud' ? (
+        <span role="note" className="fleet-cloud-warning text-xs text-warning">
+          {CLOUD_TRUST_WARNING}
+        </span>
+      ) : (
+        <span className="text-xs text-muted">
+          A trusted device can start and steer spaces here, within the highest
+          mode set in Settings → Devices.
+        </span>
+      )}
       {kind === 'mcp' && (
         <span role="note" className="fleet-mcp-warning text-xs text-warning">
           {CLOUD_CLAUDE_WARNING}

@@ -298,8 +298,9 @@ export class FleetStore {
   /** Starts a space on another device; it is listed at once. */
   async start(
     req: Parameters<typeof api.fleetStartSpace>[0],
+    machine: Parameters<typeof api.fleetStartSpace>[1] = null,
   ): Promise<FleetRemoteSpace> {
-    const space = await api.fleetStartSpace(req);
+    const space = await api.fleetStartSpace(req, machine);
     this.upsertSpace(space);
     return space;
   }

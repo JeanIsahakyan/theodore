@@ -86,6 +86,20 @@ export function SheetHeading({ children }: { children: string }) {
   );
 }
 
+/** A muted line under rows: "Set by Acme" (a team policy hides some). */
+export function SheetNote({ children }: { children: string }) {
+  const p = usePalette();
+  return (
+    <Text
+      color={p.muted}
+      style={{ typography: 'bodySmall' }}
+      modifiers={[padding(24, 8, 24, 4)]}
+    >
+      {children}
+    </Text>
+  );
+}
+
 export function SheetDivider() {
   return <HorizontalDivider modifiers={[padding(24, 8, 24, 8)]} />;
 }

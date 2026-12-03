@@ -77,6 +77,8 @@ import { useAccounts } from './accounts/use-accounts';
 import { useSheet } from './pickers/sheet-host';
 import { UNREACHABLE_TITLE } from '../ui/load';
 import { spaceTitle } from '../ui/logic';
+import { SourceBadge } from '../ui/SourceBadge';
+import { sourceBadge } from '../ui/source';
 import { Button } from '../ui/native';
 import { SkeletonRows } from '../ui/Skeleton';
 import {
@@ -197,6 +199,8 @@ function SpaceItem({
   const devices = useFleetState((s) => s.devices);
   const subs = useFleetState((s) => s.mirrors[space.space]?.subSpaces);
   const summary = useMemo(() => subSpaceSummary(subs), [subs]);
+  const source = useFleetState((s) => s.mirrors[space.space]?.space?.source);
+  const badge = useMemo(() => sourceBadge(source), [source]);
   const items = useMemo(() => spaceMenuItems(space, devices), [space, devices]);
   const [hovered, setHovered] = useState(false);
   // Its computer offline (and known): its last state, dimmed.
@@ -207,6 +211,7 @@ function SpaceItem({
   const detail = rowDetail(space.hostName, online, summary);
   const label = [
     title,
+    badge?.a11y ?? null,
     `on ${online ? space.hostName : `${space.hostName}, offline`}`,
     dot ? DOT_LABEL[dot] : null,
     summary,
@@ -256,6 +261,7 @@ function SpaceItem({
               </Text>
             ) : null}
           </View>
+          {badge ? <SourceBadge badge={badge} testID="space-source" /> : null}
           {dot ? (
             <View className={`h-2 w-2 rounded-full ${DOT_CLASS[dot]}`} />
           ) : null}

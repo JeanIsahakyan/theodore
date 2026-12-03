@@ -34,9 +34,11 @@ import {
   untilLabel,
 } from './fleet';
 import { AutoControl } from './AutoControl';
+import { CLOUD_SUBTITLE, CLOUD_TRUST_WARNING, isCloud } from './cloud';
 import { Fingerprint, TrustConfirm } from './TrustConfirm';
 import { isBuildMode } from '../space/mode';
 import { RUN_ELSEWHERE } from '../space/spaces';
+import { ErrorOrUpgrade } from '../PlanCard';
 
 const swallow = () => {
   // toasted by api.ts
@@ -135,7 +137,7 @@ const ThisDevice = observer(function ThisDevice() {
       </div>
       {status.enabled && !status.connected && status.error && (
         <div role="alert" className="fleet-error px-4 pb-3 text-xs text-danger">
-          {status.error}
+          <ErrorOrUpgrade text={status.error} />
         </div>
       )}
       <Separator />
@@ -200,7 +202,7 @@ function KindIcon({ device }: { device: FleetDevice }) {
       ? Smartphone
       : device.kind === 'web'
         ? Globe
-        : device.kind === 'mcp'
+        : device.kind === 'mcp' || device.kind === 'cloud'
           ? Cloud
           : device.kind === 'daemon'
             ? Server
@@ -267,6 +269,7 @@ const DelegateRow = observer(function DelegateRow({
 
 /** What a device does for the fleet, in a few words. */
 function roleLabel(device: FleetDevice, now: number): string {
+  if (isCloud(device)) return CLOUD_SUBTITLE;
   if (isCloudClaude(device)) {
     if (device.auto && autoOn(device.auto, device.auto_until_ms, now)) {
       return `asks and plans; ${AUTO_LABEL[device.auto]} ${untilLabel(device.auto_until_ms, now)}`;
@@ -287,6 +290,8 @@ const DeviceRow = observer(function DeviceRow({
   now: number;
 }) {
   const fleet = useRootStore().fleet;
+  // Theodore Cloud is never offline: it wakes a container per space.
+  const online = device.online || isCloud(device);
   const [confirm, setConfirm] = useState<'trust' | 'remove' | null>(null);
   const [busy, setBusy] = useState(false);
   const run = (op: () => Promise<void>) => {
@@ -303,8 +308,8 @@ const DeviceRow = observer(function DeviceRow({
     >
       <div className="flex items-center gap-3">
         <span
-          aria-label={device.online ? 'Online' : 'Offline'}
-          className={`fleet-dot size-2 shrink-0 rounded-full ${device.online ? 'bg-success' : 'bg-muted/50'}`}
+          aria-label={online ? 'Online' : 'Offline'}
+          className={`fleet-dot size-2 shrink-0 rounded-full ${online ? 'bg-success' : 'bg-muted/50'}`}
         />
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="flex items-center gap-2 text-sm font-medium">
@@ -318,7 +323,7 @@ const DeviceRow = observer(function DeviceRow({
           </span>
           <span className="fleet-device-meta text-xs text-muted">
             {kindLabel(device)} ·{' '}
-            {lastSeenLabel(device.last_seen_ms, device.online, now)} ·{' '}
+            {lastSeenLabel(device.last_seen_ms, online, now)} ·{' '}
             {roleLabel(device, now)}
           </span>
           <span className="text-xs text-muted">
@@ -330,6 +335,14 @@ const DeviceRow = observer(function DeviceRow({
               className="fleet-mcp-warning text-xs text-warning"
             >
               {CLOUD_CLAUDE_WARNING}
+            </span>
+          )}
+          {isCloud(device) && !device.this_device && (
+            <span
+              role="note"
+              className="fleet-cloud-warning text-xs text-warning"
+            >
+              {CLOUD_TRUST_WARNING}
             </span>
           )}
         </div>
@@ -360,11 +373,9 @@ const DeviceRow = observer(function DeviceRow({
               size="sm"
               variant="ghost"
               className="fleet-remove"
-              isDisabled={confirm !== null || device.online}
+              isDisabled={confirm !== null || online}
               aria-describedby={
-                device.online
-                  ? `fleet-remove-why-${device.device_id}`
-                  : undefined
+                online ? `fleet-remove-why-${device.device_id}` : undefined
               }
               onPress={() => setConfirm('remove')}
             >
@@ -410,7 +421,7 @@ const DeviceRow = observer(function DeviceRow({
       {!device.this_device && canFollow(device) && device.trusted && (
         <DelegateRow device={device} />
       )}
-      {!device.this_device && device.online && (
+      {!device.this_device && online && !isCloud(device) && (
         <span
           id={`fleet-remove-why-${device.device_id}`}
           className="fleet-remove-why text-xs text-muted"

@@ -501,8 +501,11 @@ impl Core {
             Some(sp) => {
                 let wt = std::path::Path::new(&sp.worktree);
                 let home = &self.0.deps.claude_home;
-                expand_skill(&p.text, |id| space_skill_content(id, wt, home))
-                    .unwrap_or_else(|| p.text.clone())
+                let org = self.team_org_skills_dir();
+                expand_skill(&p.text, |id| {
+                    space_skill_content(id, wt, home, org.as_deref())
+                })
+                .unwrap_or_else(|| p.text.clone())
             }
             None => p.text.clone(),
         };

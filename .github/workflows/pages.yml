@@ -78,10 +78,13 @@ jobs:
       # version and download links into /download; a token lifts the
       # anonymous rate limit. Without it the page falls back to the release
       # page and the browser asks again.
+      # The pricing page is "coming soon" until the repo variable
+      # PRICING_LIVE is "1" (docs/cloud-launch.md, PLANS_BILLING).
       - name: build
         run: pnpm -C site build
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VITE_PRICING_LIVE: ${{ vars.PRICING_LIVE }}
 
       - name: deploy ${{ github.event_name != 'workflow_run' && github.ref == 'refs/heads/staging' && 'staging' || 'production' }}
         if: env.CAN_DEPLOY == 'true' && github.event_name != 'pull_request'

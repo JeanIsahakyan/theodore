@@ -12,6 +12,7 @@
  *   pick     only on the device it was made for, parts it still lists
  * ```
  */
+import { cloudEntry, isCloud } from './cloud';
 import type { FleetAgentView, FleetDeviceView } from '../fleet/types';
 import type { FleetMode } from '../gen/fleet';
 import { NO_PICK, running, type Pick } from './agents';
@@ -182,11 +183,17 @@ export function deviceRows(
       (d) =>
         !d.thisDevice &&
         d.trusted &&
-        (d.kind === 'desktop' || d.kind === 'daemon'),
+        (d.kind === 'desktop' || d.kind === 'daemon' || isCloud(d.kind)),
     )
     .map((d) => {
       const enabled = ok.has(d.deviceId);
       const n = d.projects.length;
+      // Theodore Cloud: its repositories, never offline.
+      if (isCloud(d.kind)) {
+        const entry = cloudEntry([d]);
+        const detail = entry?.kind === 'cloud' ? entry.detail : '';
+        return { device: d, enabled, detail };
+      }
       const detail = enabled
         ? `${n} project${n === 1 ? '' : 's'} · up to ${MODE_LABEL[d.maxMode]}`
         : !d.online

@@ -7,13 +7,16 @@ import {
   CircleInfo,
   Cpu,
   Cubes3,
+  Cloud,
   Display,
   Flask,
   Gear,
   Keyboard,
+  ListCheck,
   Lock,
   LogoGithub,
   Person,
+  Persons,
   PlugConnection,
   Sparkles,
   Palette,
@@ -64,10 +67,15 @@ import { AccountCard } from './AccountCard';
 import { AgentAccounts } from './settings/AgentAccounts';
 import { SignInHint } from './AgentMenu';
 import { DevicesPage } from './fleet/DevicesPage';
+import { CloudSettingsPage } from './settings/CloudSettingsPage';
 import { buildLabel, buildReport, builtAtIso } from './buildStamp';
 import { DeviceLoginPanel } from './DeviceLoginPanel';
 import { IntegrationsPage } from './linear/IntegrationsPage';
+import { AutomationIntegrations } from './automation/AutomationIntegrations';
+import { AutomationRunsPage } from './automation/AutomationRunsPage';
+import { isCloud } from './fleet/cloud';
 import { MyReports } from './MyReports';
+import { OrganizationPage } from './team/OrganizationPage';
 import { PrivacyCard } from './Privacy';
 import { SandboxBadge } from './sandbox/SandboxBadge';
 import { SandboxPage } from './sandbox/SandboxPage';
@@ -93,10 +101,13 @@ export const AI_TITLE: Record<(typeof AI_KEYS)[number], string> = {
 /** Settings pages. */
 const PAGES: { id: Page; title: string; icon: ReactNode }[] = [
   { id: 'account', title: 'Account', icon: <Person /> },
+  { id: 'organization', title: 'Organization', icon: <Persons /> },
   { id: 'appearance', title: 'Appearance', icon: <Palette /> },
   { id: 'agents', title: 'Agents', icon: <Cpu /> },
   { id: 'devices', title: 'Devices', icon: <Display /> },
+  { id: 'cloud', title: 'Cloud', icon: <Cloud /> },
   { id: 'integrations', title: 'Integrations', icon: <PlugConnection /> },
+  { id: 'automation', title: 'Automation runs', icon: <ListCheck /> },
   { id: 'about', title: 'About & updates', icon: <CircleInfo /> },
   { id: 'sandbox', title: 'Sandbox', icon: <Cubes3 /> },
   { id: 'spaces', title: 'Spaces', icon: <Sparkles /> },
@@ -106,11 +117,18 @@ const PAGES: { id: Page; title: string; icon: ReactNode }[] = [
 const SUB: Record<Page, string> = {
   account:
     'Your Theodore account and code host sign-ins. Tokens live in the system keychain.',
+  organization:
+    'Your team: members, shared repos, skills, config, policies and the audit log.',
   appearance: 'How Theodore looks. System follows macOS.',
   agents: 'Agent CLIs on this computer, and which one handles each task.',
   devices:
     'Your computers running Theodore: start, steer and answer spaces across them.',
-  integrations: 'Other tools Theodore can link PRs to.',
+  cloud:
+    'Spaces that run in Theodore’s cloud: the agents they run, the GitHub account they push as, and your hours.',
+  integrations:
+    'Connect GitHub, Linear and Slack so an agent picks up work, and other tools Theodore links PRs to.',
+  automation:
+    'What automation started from GitHub, Linear, Slack and schedules, newest first.',
   updates: 'Version, release channel and updates.',
   about: 'Version, release channel and updates.',
   sandbox: 'The simulated host this window runs against: faults and timeline.',
@@ -136,6 +154,10 @@ export const SettingsNav = observer(function SettingsNav({
 }) {
   const store = useRootStore();
   const ui = useUi();
+  // Whether the cloud has automation on decides its pages: asked once here.
+  useEffect(() => {
+    if (store.fleet.available) void store.automation.loadStatus();
+  }, [store, store.fleet.available]);
   // Esc leaves Settings, as the hint by "Back" says (inputs and dialogs keep
   // their own Esc: `useViewKeys` skips them).
   useViewKeys(
@@ -147,15 +169,24 @@ export const SettingsNav = observer(function SettingsNav({
     [],
   );
   const labs = isLabsVisible(store);
-  // Integrations holds only Linear: it goes with the Linear lab.
   const linear = isLinearOn(store);
-  // Devices exist only where a cloud and an account are configured.
+  // Devices and automation exist only where a cloud and an account are
+  // configured (the fleet's status says so).
   const fleet = store.fleet.available;
+  // Each cloud feature shows only when the cloud has it on (its flags):
+  // the cloud device is listed (CLOUD_SPACES), automation's status answers
+  // (AUTOMATION_ENABLED; off: 404 ─▶ unavailable).
+  const cloud = fleet && store.fleet.devices.some(isCloud);
+  const automation = store.automation.available;
+  // Integrations: automation's connections, and Linear with its lab.
   const pages = visibleSettingsPages(PAGES, store.ephemeral.sandbox).filter(
     (p) =>
       (p.id !== 'spaces' || labs) &&
-      (p.id !== 'integrations' || linear) &&
-      (p.id !== 'devices' || fleet),
+      (p.id !== 'integrations' || linear || automation) &&
+      (p.id !== 'automation' || automation) &&
+      (p.id !== 'devices' || fleet) &&
+      (p.id !== 'cloud' || cloud) &&
+      (p.id !== 'organization' || store.team.visible),
   );
   return (
     <aside className="sidebar settings-nav flex w-64 shrink-0 flex-col overflow-hidden border-r border-separator bg-background">
@@ -1120,6 +1151,10 @@ export const SettingsPage = observer(function SettingsPage({
         </div>
         {shown === 'account' ? (
           <AccountPage />
+        ) : page === 'organization' ? (
+          store.team.visible ? (
+            <OrganizationPage />
+          ) : null
         ) : page === 'appearance' ? (
           <section className="flex flex-col gap-2">
             <Typography.Heading level={6}>Theme</Typography.Heading>
@@ -1129,10 +1164,17 @@ export const SettingsPage = observer(function SettingsPage({
           <AgentsPage />
         ) : page === 'devices' ? (
           <DevicesPage />
-        ) : page === 'integrations' ? (
-          isLinearOn(store) ? (
-            <IntegrationsPage />
+        ) : page === 'cloud' ? (
+          store.fleet.available && store.fleet.devices.some(isCloud) ? (
+            <CloudSettingsPage />
           ) : null
+        ) : page === 'integrations' ? (
+          <>
+            {store.automation.available && <AutomationIntegrations />}
+            {isLinearOn(store) && <IntegrationsPage />}
+          </>
+        ) : page === 'automation' ? (
+          <AutomationRunsPage />
         ) : page === 'sandbox' ? (
           <SandboxPage />
         ) : page === 'spaces' ? (

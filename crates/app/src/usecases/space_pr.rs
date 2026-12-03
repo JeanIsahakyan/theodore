@@ -102,6 +102,7 @@ impl Core {
                 None => template_with_goal(&template, &space.goal),
             },
         };
+        let body = crate::usecases::space_source::with_source(body, space.source.as_ref());
         with_footer(
             &with_closes(body, closes),
             &space.id,
@@ -442,6 +443,7 @@ impl Core {
                 "worktree_head": (start != tip).then_some(&tip),
                 "worktree": wt.path.display().to_string(),
                 "pr": null,
+                "pr_url": null,
                 "shipped": null,
                 // The new branch starts on the tip, not on the adopted one.
                 "fork_sha": null,

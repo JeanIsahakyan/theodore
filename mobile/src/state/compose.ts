@@ -17,8 +17,11 @@
  */
 import { create } from 'zustand';
 import { createDataStorage } from '../fleet/data';
+import type { Policy } from '../team/types';
+import { policyAgents, policyCurrent } from '../ui/teamPolicy';
+import { policyOf, useTeam } from './team';
 import type { FleetSnapshot } from '../fleet/types';
-import type { FleetMode } from '../gen/fleet';
+import type { FleetMode, MachineSize } from '../gen/fleet';
 import { NO_PICK, spaceOwn, type Pick as AgentPick } from '../ui/agents';
 import {
   NO_DRAFT,
@@ -64,6 +67,9 @@ export interface ComposeState {
   spaceModes: Record<string, SpaceModePick>;
   /** Bumped by "new space": Home clears its goal and focuses the field. */
   fresh: number;
+  /** Theodore Cloud's size picked for Home's next space (not kept across
+   *  restarts); `null`: the plan's first allowed. */
+  machine: MachineSize | null;
 }
 
 /** A mode picked for a space's next message, and the space's own mode when
@@ -81,6 +87,7 @@ const initial: ComposeState = {
   spacePicks: {},
   spaceModes: {},
   fresh: 0,
+  machine: null,
 };
 
 export const useCompose = create<ComposeState>(() => initial);
@@ -104,22 +111,33 @@ export function pickerContext(
   fleet: Pick<FleetSnapshot, 'devices' | 'spaces' | 'mirrors'>,
   c: Pick<ComposeState, 'home' | 'spacePicks'>,
   space: string | null,
+  /** The org's team policy: what it disallows isn't offered. */
+  policy: Policy | null = null,
 ): PickerContext {
   if (space === null) {
     const r = resolveHome(startableDevices(fleet.devices), c.home);
-    return { agents: r.device?.agents ?? [], pick: r.pick, current: NO_PICK };
+    return {
+      agents: policyAgents(r.device?.agents ?? [], policy),
+      pick: r.pick,
+      current: NO_PICK,
+    };
   }
   const s = fleet.spaces.find((x) => x.space === space);
   const host = fleet.devices.find((d) => d.deviceId === s?.hostDevice);
   return {
-    agents: host?.agents ?? [],
+    agents: policyAgents(host?.agents ?? [], policy),
     pick: c.spacePicks[space] ?? NO_PICK,
-    current: spaceOwn(fleet.mirrors[space]?.space),
+    current: policyCurrent(spaceOwn(fleet.mirrors[space]?.space), policy),
   };
 }
 
 const context = (space: string | null) =>
-  pickerContext(useFleetState.getState(), useCompose.getState(), space);
+  pickerContext(
+    useFleetState.getState(),
+    useCompose.getState(),
+    space,
+    policyOf(useTeam.getState()),
+  );
 
 /** The pick of `space` (null: Home's draft, pinned to the device shown). */
 export function setPick(space: string | null, pick: AgentPick): void {
@@ -241,6 +259,11 @@ export function noteStarted(deviceId: string, projectId: string): void {
   }));
 }
 
+/** Home: the cloud's machine size for the next space. */
+export function setMachine(machine: MachineSize): void {
+  useCompose.setState({ machine });
+}
+
 /** "New space": Home's goal cleared, its composer focused. */
 export function requestNewSpace(): void {
   useCompose.setState((c) => ({ fresh: c.fresh + 1 }));
@@ -271,6 +294,7 @@ export async function restorePicks(
     recent: [],
     spacePicks: {},
     spaceModes: {},
+    machine: null,
   });
   if (scope === null) return;
   const last = await store.load(scope);

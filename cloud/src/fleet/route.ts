@@ -11,6 +11,10 @@
  *      caller {userId, orgId, sessionId, expMs} in x-theodore-fleet-caller
  *      (any incoming one replaced; the token itself isn't forwarded;
  *       the 101 echoes `bearer` when the token came as a subprotocol)
+ *   + Bearer tcs1.<claims>.<hmac>                 (a cloud space's container)
+ *   ─▶ verifyShardToken(CLOUD_SHARD_SECRET) ─▶ OrgHub(claims.org)
+ *      caller {userId: claims.user, orgId, expMs: claims.exp_ms,
+ *              shard: {space, device}}  (docs/cloud-spaces.md "Shards")
  *
  * POST /v1/fleet/request {device_id, envelope} + Bearer <access JWT>
  *   ─▶ verify ─▶ org_id? ─▶ OrgHub /v1/fleet/request + caller
@@ -22,6 +26,7 @@
  * ```
  */
 import { bearer, type Caller } from '../auth';
+import { SHARD_TOKEN_PREFIX, verifyShardToken } from '../cloud/contract';
 import { CloudError } from '../errors';
 import type { FleetCaller, Hub } from './hub';
 import { BadMessage, parseHttpRequest } from './wire';
@@ -119,17 +124,57 @@ export function requestCaller(
   return fleetCaller(token, verify);
 }
 
+/**
+ * A cloud space's container: its shard token checked (the HMAC, the
+ * expiry), and the caller it is. Null for any other bearer.
+ */
+async function shardCaller(
+  request: Request,
+  secret: string | undefined,
+): Promise<FleetCaller | null> {
+  const header = request.headers.get('authorization') ?? '';
+  if (!header.startsWith(`Bearer ${SHARD_TOKEN_PREFIX}`)) return null;
+  const claims = await verifyShardToken(
+    secret ?? '',
+    header.slice('Bearer '.length).trim(),
+    Date.now(),
+  );
+  if (!claims) {
+    throw new CloudError(401, 'fleet.unauthorized', 'shard token refused');
+  }
+  return {
+    userId: claims.user,
+    orgId: claims.org,
+    expMs: claims.exp_ms,
+    shard: { space: claims.space, device: claims.device },
+  };
+}
+
 export async function fleetConnect(
   request: Request,
   verify: (token: string) => Promise<Caller>,
   hubFor: HubFor | undefined,
   webOrigins: readonly string[] = [],
+  shardSecret?: string,
 ): Promise<Response> {
   if (request.headers.get('upgrade')?.toLowerCase() !== 'websocket') {
     throw new CloudError(
       426,
       'fleet.upgrade_required',
       'expected a WebSocket upgrade',
+    );
+  }
+  const shard = await shardCaller(request, shardSecret);
+  if (shard) {
+    if (!hubFor) {
+      throw new CloudError(500, 'cloud.config', 'the fleet is not configured');
+    }
+    const headers = new Headers(request.headers);
+    headers.delete('authorization');
+    headers.delete('sec-websocket-protocol');
+    headers.set(CALLER_HEADER, JSON.stringify(shard));
+    return hubFor(shard.orgId).fetch(
+      new Request(request.url, { method: 'GET', headers }),
     );
   }
   let found: { token: string; echo: string | null };

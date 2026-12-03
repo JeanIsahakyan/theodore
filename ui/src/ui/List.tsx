@@ -52,6 +52,7 @@ import { Avatar, Btn, Empty, Hints, K } from './bits';
 import { useContextMenu, type ContextMenuItem } from './ContextMenu';
 import { ListSearchBar } from './ListSearchBar';
 import { Peek } from './Peek';
+import { TeamInbox } from './team/TeamInbox';
 import { matchesSearch, prSearchText } from './search';
 import { PrStatusIcon, prStatusLabel } from './StatusIcon';
 import { latinKey, useViewKeys } from './keys';
@@ -1145,36 +1146,40 @@ export const Inbox = observer(function Inbox() {
         />
       )}
       <div ref={pageRef} className="flex min-h-0 flex-1">
-        <ListBody
-          groups={visibleGroups}
-          sel={ui.selected}
-          picked={ui.picked}
-          onSelect={(id) => ui.select(id)}
-          onOpen={(id) => ui.go({ name: 'review', pr: id })}
-          props={display.props}
-          empty={
-            store.ephemeral.inboxLoading ? (
-              <div className="flex-1">
-                <RowsSkeleton rows={6} />
-              </div>
-            ) : (
-              <Empty
-                icon={<CodePullRequest />}
-                title="Inbox is empty"
-                text="Wait for a review request to show up here, or open a pull request by link."
-                action={
-                  <Btn
-                    tone="tertiary"
-                    icon={<Link className="size-4" />}
-                    onPress={() => ui.newTab()}
-                  >
-                    Open a PR link…
-                  </Btn>
-                }
-              />
-            )
-          }
-        />
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <ListBody
+            groups={visibleGroups}
+            sel={ui.selected}
+            picked={ui.picked}
+            onSelect={(id) => ui.select(id)}
+            onOpen={(id) => ui.go({ name: 'review', pr: id })}
+            props={display.props}
+            empty={
+              store.ephemeral.inboxLoading ? (
+                <div className="flex-1">
+                  <RowsSkeleton rows={6} />
+                </div>
+              ) : (
+                <Empty
+                  icon={<CodePullRequest />}
+                  title="Inbox is empty"
+                  text="Wait for a review request to show up here, or open a pull request by link."
+                  action={
+                    <Btn
+                      tone="tertiary"
+                      icon={<Link className="size-4" />}
+                      onPress={() => ui.newTab()}
+                    >
+                      Open a PR link…
+                    </Btn>
+                  }
+                />
+              )
+            }
+          />
+          {/* The team's shared repos (docs/team.md): only in a team org. */}
+          <TeamInbox />
+        </div>
         {ui.peek && fits && ui.selected && <Peek id={ui.selected} />}
       </div>
       <ListHints />
