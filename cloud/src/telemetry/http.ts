@@ -28,10 +28,31 @@ const ROUTES = new Set([
   '/.well-known/oauth-authorization-server',
 ]);
 
+const TEAM_HEADS = new Set([
+  'orgs',
+  'state',
+  'members',
+  'invites',
+  'repos',
+  'assignments',
+  'skills',
+  'config',
+  'policy',
+  'audit',
+]);
+
 /** A known route as itself; anything else is `other` (paths aren't logged). */
 export function routeLabel(path: string): string {
   if (ROUTES.has(path)) return path;
   if (path.startsWith('/v1/fleet/blobs/')) return '/v1/fleet/blobs/*';
+  if (path.startsWith('/v1/team/')) {
+    // The first segment only: the rest can be a user id or a skill name.
+    const [head = '', ...rest] = path.slice('/v1/team/'.length).split('/');
+    if (TEAM_HEADS.has(head)) {
+      return `/v1/team/${head}${rest.length > 0 ? '/*' : ''}`;
+    }
+    return '/v1/team/*';
+  }
   if (path.startsWith('/mcp/')) return '/mcp/*';
   if (path.startsWith('/oauth/')) return '/oauth/*';
   if (path.startsWith('/.well-known/')) return '/.well-known/*';

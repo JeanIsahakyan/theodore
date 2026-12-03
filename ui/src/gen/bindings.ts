@@ -322,6 +322,47 @@ export const commands = {
 	/**  Sends this computer's GitHub token once so the cloud learns the login. */
 	cloudGithubLink: () => typedError<CloudSecretsStatus, CommandError>(__TAURI_INVOKE("cloud_github_link")),
 	cloudGithubUnlink: () => typedError<CloudSecretsStatus, CommandError>(__TAURI_INVOKE("cloud_github_unlink")),
+	/**  Teams: the team as known now (cached; no network call). */
+	teamView: () => typedError<TeamView, CommandError>(__TAURI_INVOKE("team_view")),
+	/**  Asks the cloud for the team's state now (window focus). */
+	teamRefresh: () => typedError<TeamView, CommandError>(__TAURI_INVOKE("team_refresh")),
+	/**  Creates a team org and switches to it. */
+	teamCreate: (req: TeamCreateRequest) => typedError<TeamView, CommandError>(__TAURI_INVOKE("team_create", { req })),
+	/**  Leaves the team org, back to the personal one. */
+	teamLeave: () => typedError<TeamView, CommandError>(__TAURI_INVOKE("team_leave")),
+	/**  Members, invites and seats. */
+	teamMembers: () => typedError<TeamMembers, CommandError>(__TAURI_INVOKE("team_members")),
+	/**  Invites someone by email (admins). */
+	teamInvite: (req: TeamInviteRequest) => typedError<TeamInvite, CommandError>(__TAURI_INVOKE("team_invite", { req })),
+	/**  Revokes an invite (admins). */
+	teamRevokeInvite: (id: string) => typedError<null, CommandError>(__TAURI_INVOKE("team_revoke_invite", { id })),
+	/**  Changes a member's role (admins). */
+	teamSetRole: (req: TeamSetRoleRequest) => typedError<TeamMember, CommandError>(__TAURI_INVOKE("team_set_role", { req })),
+	/**  Removes a member (admins); one's own id leaves. */
+	teamRemoveMember: (userId: string) => typedError<null, CommandError>(__TAURI_INVOKE("team_remove_member", { userId })),
+	/**  The team inbox's repos (admins). */
+	teamSetRepos: (repos: string[]) => typedError<TeamView, CommandError>(__TAURI_INVOKE("team_set_repos", { repos })),
+	/**  Assigns a PR's reviewer: a member or an agent review. */
+	teamAssign: (req: TeamAssignRequest) => typedError<TeamView, CommandError>(__TAURI_INVOKE("team_assign", { req })),
+	/**  Adds or edits an org skill (admins). */
+	teamPutSkill: (req: TeamSkillRequest) => typedError<TeamView, CommandError>(__TAURI_INVOKE("team_put_skill", { req })),
+	/**  Deletes an org skill (admins). */
+	teamDeleteSkill: (name: string) => typedError<TeamView, CommandError>(__TAURI_INVOKE("team_delete_skill", { name })),
+	/**  The org config checked with the app's own parser. */
+	teamCheckConfig: (yaml: string) => typedError<TeamConfigCheck, CommandError>(__TAURI_INVOKE("team_check_config", { yaml })),
+	/**  Saves the org config; `None` clears it (admins). */
+	teamSetConfig: (yaml: string | null) => typedError<TeamView, CommandError>(__TAURI_INVOKE("team_set_config", { yaml })),
+	/**  Saves the org's policy (admins). */
+	teamSetPolicy: (policy: TeamPolicy) => typedError<TeamView, CommandError>(__TAURI_INVOKE("team_set_policy", { policy })),
+	/**  A page of the org's audit (members: their own rows). */
+	teamAudit: (query: AuditQuery) => typedError<AuditPage, CommandError>(__TAURI_INVOKE("team_audit", { query })),
+	/**  The team repos' open PRs, read with this member's host token. */
+	teamInbox: () => typedError<TeamRepoPrs[], CommandError>(__TAURI_INVOKE("team_inbox")),
+	/**
+	 *  Saves the org's audit as CSV or JSON where the save dialog says.
+	 *  `None`: cancelled.
+	 */
+	teamAuditExport: (req: TeamAuditExportRequest) => typedError<string | null, CommandError>(__TAURI_INVOKE("team_audit_export", { req })),
 	fleetStatus: () => typedError<FleetStatus, CommandError>(__TAURI_INVOKE("fleet_status")),
 	fleetSetSettings: (req: FleetSettingsRequest) => typedError<FleetStatus, CommandError>(__TAURI_INVOKE("fleet_set_settings", { req })),
 	fleetTrustDevice: (req: FleetTrustRequest) => typedError<FleetStatus, CommandError>(__TAURI_INVOKE("fleet_trust_device", { req })),
@@ -752,6 +793,50 @@ export type Attachment = {
 	path: string,
 };
 
+export type AuditFormat = "csv" | "json";
+
+export type AuditKind = "space_started" | "turn" | "shipped" | "space_archived" | "policy_blocked";
+
+/**  A page of `GET /v1/team/audit`. */
+export type AuditPage = {
+	events?: AuditRow[],
+	cursor?: string | null,
+};
+
+/**  The filters of `GET /v1/team/audit`. Times are unix ms. */
+export type AuditQuery = {
+	from?: number | null,
+	to?: number | null,
+	/**  A member's user id. */
+	user?: string | null,
+	cursor?: string | null,
+	/**  At most 500. */
+	limit?: number | null,
+};
+
+/**  One row of `GET /v1/team/audit`: an event and whose it is. */
+export type AuditRow = {
+	id: string,
+	at: number,
+	kind: AuditKind,
+	space_id: string,
+	space_title?: string | null,
+	project?: string | null,
+	where: AuditWhere,
+	device_name?: string | null,
+	agent?: string | null,
+	model?: string | null,
+	mode?: string | null,
+	effort?: string | null,
+	pr_url?: string | null,
+	tools?: { [key in string]: number } | null,
+	user_id?: string,
+	email?: string,
+};
+
+/**  Where the core that recorded an event runs. */
+export type AuditWhere = "computer" | "cloud";
+
 /**  One background task of a space's agent: running, or ended a moment ago. */
 export type BackgroundTask = {
 	/**  The CLI's task id: what Stop names. */
@@ -829,6 +914,8 @@ export type CheckConfigRequest = {
 	layer: ConfigLayer,
 	text: string,
 };
+
+export type CheckRollup = "none" | "pending" | "pass" | "fail";
 
 /**
  *  One UI error or event, forwarded to the core's log. The core rate-limits
@@ -1113,6 +1200,12 @@ export type ConfigFile = {
 
 /**  Which file a config value came from. Later layers win, key by key. */
 export type ConfigLayer =
+/**
+ *  The team org's config (docs/team.md), synced from the Theodore
+ *  cloud: the lowest layer. Its commands need your approval, as the
+ *  repo layer's do.
+ */
+"org" |
 /**  `~/.theodore/config.yaml`. */
 "global" |
 /**
@@ -1284,6 +1377,11 @@ background?: boolean } |
 server_trouble?: boolean } |
 /**  The Theodore account signed in, signed out, or its session ended. */
 { type: "account_status"; status: AccountStatus } |
+/**
+ *  The team's synced state changed: a sync, an admin edit, an account
+ *  or org switch (docs/team.md).
+ */
+{ type: "team_state"; view: TeamView } |
 /**  Fleet connection, settings or the device list changed (docs/fleet.md). */
 { type: "fleet_status"; status: FleetStatus } |
 /**  A fleet space appeared or changed (status, last reply, question). */
@@ -1912,6 +2010,8 @@ export type Hunk = {
 
 export type HunkId = string;
 
+export type InboxReason = "review_requested" | "team_review_requested" | "assigned" | "authored" | "mentioned" | "updated_after_review";
+
 export type InterdiffClass = "new" | "changed" | "unchanged" |
 /**
  *  Present at the baseline, no counterpart now — reverted, or no
@@ -2173,6 +2273,54 @@ export type Person = {
 
 export type PrId = string;
 
+/**
+ *  Host-neutral PR reference. `host_id` is opaque (GitHub node id, GitLab
+ *  project id + iid, …); the domain never looks inside it.
+ */
+export type PrRef = {
+	repo: RepoRef,
+	number: number,
+	host_id: string | null,
+};
+
+export type PrState = "draft" | "open" | "merged" | "closed";
+
+/**  One row in the inbox / PR lists. */
+export type PrSummary = {
+	pr: PrRef,
+	title: string,
+	author: Person,
+	state: PrState,
+	base_ref: string,
+	head_ref: string,
+	head_sha: Sha,
+	additions: number,
+	deletions: number,
+	changed_files: number,
+	reasons: InboxReason[],
+	checks: CheckRollup,
+	approvals: number,
+	required_approvals: number | null,
+	updated_at: number,
+	url: string,
+	review_decision?: ReviewDecision | null,
+	/**
+	 *  True when the host reports the PR as not cleanly mergeable (merge
+	 *  conflicts with the base branch).
+	 */
+	conflicts?: boolean,
+	/**
+	 *  When the PR was opened (GitHub/GitLab `createdAt`). `None` for a host
+	 *  or code path that doesn't fill it yet.
+	 */
+	created_at?: number | null,
+	/**
+	 *  This PR's place in a same-repo PR chain (plan "Stack"), computed app-
+	 *  side from the PR rows already in the store — not host data.
+	 */
+	stack?: StackInfo | null,
+};
+
 /**  Why a file shows no preview. */
 export type PreviewGap = "missing" | "binary" | "too_large";
 
@@ -2381,6 +2529,12 @@ export type RevertSpaceFileRequest = {
 	paths: string[],
 	from: SpaceRevertFrom,
 };
+
+/**
+ *  Host-level rollup of the PR's reviews (GitHub's `reviewDecision`; GitLab
+ *  has no 1:1 equivalent — derived best-effort from approvals).
+ */
+export type ReviewDecision = "approved" | "changes_requested" | "review_required";
 
 export type ReviewEvent = "COMMENT" | "APPROVE" | "REQUEST_CHANGES";
 
@@ -3339,6 +3493,19 @@ export type SpaceUpdate = {
 };
 
 /**
+ *  One PR's place in a same-repo chain of stacked PRs (plan "Stack"): the
+ *  parent this PR is based on, and the children based on it. Computed by
+ *  `theodore_domain::stack::compute_stacks` from the PR rows already synced
+ *  — no extra host call.
+ */
+export type StackInfo = {
+	/**  The PR this one is based on (`head_ref` of that PR == this `base_ref`). */
+	base_pr: number | null,
+	/**  PRs based on this one (`base_ref` of those PRs == this `head_ref`). */
+	children: number[],
+};
+
+/**
  *  `stage_report_files`: a report's attached files, copied into one
  *  folder under the reports folder for you to add on GitHub yourself
  *  (docs/telemetry.md "Attachments"). Nothing is uploaded.
@@ -3403,6 +3570,200 @@ export type TaskDecision = {
 };
 
 export type TaskId = string;
+
+/**
+ *  `pr` is the wire's `PrRef` string (`github:owner/name#123`).
+ *  `assignee: None` unassigns.
+ */
+export type TeamAssignRequest = {
+	pr: string,
+	assignee: TeamAssignee | null,
+};
+
+/**
+ *  Who reviews a PR: a member, or Theodore's AI review run on a member's
+ *  computer (`runner_user_id`).
+ */
+export type TeamAssignee = { kind: "user"; user_id: string } | { kind: "agent"; runner_user_id: string };
+
+/**  `pr` is a `PrRef` string: `github:owner/name#123`. */
+export type TeamAssignment = {
+	pr: string,
+	assignee: TeamAssignee,
+	assigned_by?: string,
+	assigned_at?: number,
+	state: TeamAssignmentState,
+	done_at?: number | null,
+};
+
+export type TeamAssignmentState = "open" | "done";
+
+export type TeamAuditExportRequest = {
+	query: AuditQuery,
+	format: AuditFormat,
+};
+
+/**  The org config checked with the app's own parser, before saving. */
+export type TeamConfigCheck = {
+	/**
+	 *  Invalid YAML, unknown keys, badly typed sections, keys an org may
+	 *  not set: one line each. Empty: fine.
+	 */
+	warnings: string[],
+	/**  Gated keys (commands, `env`): each member is asked before they run. */
+	commands: string[],
+};
+
+export type TeamCreateRequest = {
+	name: string,
+};
+
+export type TeamInvite = {
+	id: string,
+	email: string,
+	role: TeamRole,
+	invited_by?: string,
+	expires_at?: number,
+};
+
+export type TeamInviteRequest = {
+	email: string,
+	role: TeamRole,
+};
+
+export type TeamMember = {
+	user_id: string,
+	email?: string,
+	name?: string | null,
+	role: TeamRole,
+	joined_at?: number,
+};
+
+/**  A per-member exception to the policy. */
+export type TeamMemberOverride = {
+	cloud_hours?: number | null,
+};
+
+/**  `GET /v1/team/members`. */
+export type TeamMembers = {
+	members?: TeamMember[],
+	invites?: TeamInvite[],
+	seats?: TeamSeats,
+};
+
+/**  What the org allows. `None` on a list: no limit on it. */
+export type TeamPolicy = {
+	/**  Agent ids (`claude`, `codex`, `gemini`). */
+	agents?: string[] | null,
+	/**  Exact model ids or family aliases (`opus` allows every Opus id). */
+	models?: string[] | null,
+	/**  `ask`, `plan`, `edit`, `run`. */
+	modes?: string[] | null,
+	/**  `low` < `medium` < `high` < `xhigh` < `max`. */
+	max_effort?: string | null,
+	cloud_hours_per_member?: number | null,
+	member_overrides?: { [key in string]: TeamMemberOverride },
+};
+
+/**  Whether this account can read a repo of the team inbox. */
+export type TeamRepoAccess = "ok" |
+/**  The host token can't read it (or it doesn't exist). */
+"no_access" |
+/**  Not a host this build reads, or the host failed: `error` says. */
+"error";
+
+/**
+ *  One repo of the team inbox: its open PRs, read with this member's own
+ *  host token.
+ */
+export type TeamRepoPrs = {
+	/**  `github:owner/name`. */
+	repo: string,
+	access: TeamRepoAccess,
+	prs: PrSummary[],
+	error: string | null,
+};
+
+/**  A member's role in a team organization. */
+export type TeamRole = "owner" | "admin" | "member";
+
+export type TeamSeats = {
+	used: number,
+	purchased: number,
+};
+
+export type TeamSetRoleRequest = {
+	user_id: string,
+	role: TeamRole,
+};
+
+/**  An org skill (`org:<name>` to agents). */
+export type TeamSkill = {
+	name: string,
+	description?: string,
+	body?: string,
+	updated_at?: number,
+};
+
+export type TeamSkillRequest = {
+	/**  `[a-z0-9-]{1,64}`. */
+	name: string,
+	description: string,
+	/**  Markdown, at most 32 KiB. */
+	body: string,
+};
+
+/**  `GET /v1/team/state` of a team org. */
+export type TeamState = {
+	org_id: string,
+	rev?: number,
+	role: TeamRole,
+	repos?: string[],
+	assignments?: TeamAssignment[],
+	skills?: TeamSkill[],
+	config_yaml?: string | null,
+	policy?: TeamPolicy,
+};
+
+/**  Whether teams apply to the active account right now. */
+export type TeamStatus =
+/**
+ *  No cloud URL, nobody signed in, or no team client in this mode:
+ *  everything team-related is hidden and does nothing.
+ */
+"off" |
+/**  A personal org, or an org without the Team plan: "Create a team". */
+"personal" |
+/**  A team org: `state` holds what it shares. */
+"team";
+
+/**
+ *  The team as this computer knows it: pushed as the `team_state` event
+ *  whenever it changes, and answered by `team_view`.
+ */
+export type TeamView = {
+	status: TeamStatus,
+	/**  The active account's organization. */
+	org_id: string | null,
+	/**  Its name, as the account's organization list has it ("Acme"). */
+	org_name: string | null,
+	/**  The active account's user id: whose assignments are "mine". */
+	me: string | null,
+	/**
+	 *  The last state synced for this org (cached: also offline and right
+	 *  after a start). `None` until one arrived.
+	 */
+	state: TeamState | null,
+	/**  When `state` was last confirmed by the cloud (unix ms). */
+	synced_at: number | null,
+	/**  The last sync failed: `state` is the cached one. */
+	stale: boolean,
+	/**
+	 *  Where the plan can be bought, once the cloud refused for it
+	 *  (`402 plan.limit_reached`).
+	 */
+	upgrade_url: string | null,
+};
 
 export type TelemetryChoice = {
 	usage: boolean,

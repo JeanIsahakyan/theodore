@@ -1025,6 +1025,47 @@ Settings ─▶ Cloud ─▶ /settings/cloud
   lists the cloud row but has no Machine step yet: a start from it uses
   the plan's default size.
 
+### Team
+
+The Team plan (docs/team.md) on phone and web: read-only views and
+policy-aware pickers. Managing (members, repos, skills, config, policy,
+audit export) is the desktop's.
+
+```text
+session (user, org) ─▶ src/state/team.ts (useTeam)
+   cached copy  <data storage> theodore.team.<user>.<org>  {v, orgName, state}
+   ─▶ GET /v1/team/state  If-None-Match: "<rev>"   (src/team/client.ts)
+        200 ─▶ shown + written   304 ─▶ kept   error ─▶ the copy stays ("Offline")
+   refetch: org switch, foreground, every 60 s while active
+   an account leaving this device ─▶ its copies removed (accountHooks)
+```
+
+| Settings → Organization (under the switcher) | Shows |
+| --- | --- |
+| Team org | "Acme · 7 of 10 seats"; Members (name / email, role), "2 pending invites"; Policy ("Agents: Claude, Codex · Max effort: high · Cloud hours: 20 / member"); Assigned to me (open, mine or an agent review my computer runs; a tap opens the PR on github.com); My activity (own audit rows, 30 days). "Manage on desktop." |
+| Personal org, `{team:false}` | "Teams: create one in Theodore on your computer." |
+| Not personal, 402 `plan.limit_reached` (from `GET /v1/team/members`) | "Acme has no Team plan." + Upgrade to Team (the `upgrade_url`), never on iOS: sold on the web |
+
+Members and activity are fetched while the page is open (`GET
+/v1/team/members`, `GET /v1/team/audit?from=<30 d>&user=<me>`), again on
+every state refresh.
+
+```text
+policy (src/ui/teamPolicy.ts, pure, tested)
+  pickers   policyAgents(): agents, models (ids or family aliases: opus,
+            sonnet, haiku, fable), efforts ≤ max_effort (Ultracode counts
+            above max) ─▶ a disallowed default gives way to the next allowed
+            policyModes(): Home's computer Mode, a space's Mode step
+            hidden ─▶ "Set by Acme" under the sheet's rows
+  start / send  policyPicks(): names what the host's own default would get
+                wrong; checkPolicy() ─▶ Blocked.message over the composer,
+                nothing sent ("Acme allows only Claude and Codex.")
+```
+
+- UX, not the boundary: the host computer checks the same policy
+  (`team_policy::check`). No policy cached ─▶ nothing hidden.
+- Effort order low < medium < high < xhigh < max; `null` anywhere: any.
+
 ### Styling: Uniwind (Tailwind v4)
 
 New shell code is styled with `className` (Uniwind, `metro.config.js`);

@@ -34,6 +34,8 @@ export type SettingsPage =
   /** Settings → Cloud (docs/cloud-spaces.md): agent tokens, GitHub link
    *  and usage for cloud spaces; listed with Devices. */
   | 'cloud'
+  /** Settings → Organization (docs/team.md); hidden while teams are off. */
+  | 'organization'
   | 'integrations'
   /** Old id: it is the same page as `about`. */
   | 'updates'

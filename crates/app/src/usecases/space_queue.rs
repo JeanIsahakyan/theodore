@@ -503,8 +503,9 @@ impl Core {
         };
         let worktree = std::path::PathBuf::from(&space.worktree);
         let claude_home = &self.0.deps.claude_home;
+        let org = self.team_org_skills_dir();
         let ask = crate::usecases::skills::expand_skill(&text, |id| {
-            crate::usecases::skills::space_skill_content(id, &worktree, claude_home)
+            crate::usecases::skills::space_skill_content(id, &worktree, claude_home, org.as_deref())
         })
         .unwrap_or_else(|| text.clone());
         let id = uuid::Uuid::new_v4().to_string();

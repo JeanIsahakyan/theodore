@@ -4475,6 +4475,331 @@ impl theodore_ports::FleetPort for FakeFleet {
     }
 }
 
+// ── team ──────────────────────────────────────────────────────────────────
+
+/// The Team plan's cloud (docs/team.md) in memory: one org's state, its
+/// members and the audit events posted. Every call is recorded by route
+/// (`calls`), with the token it carried (`tokens`); `fail_next` makes the
+/// next call fail.
+pub struct FakeTeam {
+    pub state: Mutex<Option<theodore_domain::team::TeamState>>,
+    pub members: Mutex<theodore_domain::team::TeamMembers>,
+    pub audit: Mutex<Vec<theodore_domain::team::AuditEvent>>,
+    pub created_org: Mutex<Option<String>>,
+    calls: Mutex<Vec<String>>,
+    tokens: Mutex<Vec<String>>,
+    fail: Mutex<VecDeque<theodore_ports::TeamError>>,
+    /// `fail_always`: every call fails with it while set (the background
+    /// poll can't eat it, as it can a `fail_next`).
+    failing: Mutex<Option<theodore_ports::TeamError>>,
+}
+
+impl FakeTeam {
+    pub fn new() -> Arc<Self> {
+        Arc::new(Self {
+            state: Mutex::new(None),
+            members: Mutex::new(Default::default()),
+            audit: Mutex::new(Vec::new()),
+            created_org: Mutex::new(None),
+            calls: Mutex::new(Vec::new()),
+            tokens: Mutex::new(Vec::new()),
+            fail: Mutex::new(VecDeque::new()),
+            failing: Mutex::new(None),
+        })
+    }
+
+    pub fn fail_always(&self, e: Option<theodore_ports::TeamError>) {
+        *self.failing.lock().unwrap() = e;
+    }
+
+    pub fn set_state(&self, state: Option<theodore_domain::team::TeamState>) {
+        *self.state.lock().unwrap() = state;
+    }
+
+    /// Changes the state as an admin elsewhere would: `rev` goes up.
+    pub fn edit(&self, f: impl FnOnce(&mut theodore_domain::team::TeamState)) {
+        let mut s = self.state.lock().unwrap();
+        let st = s.as_mut().expect("a team state");
+        f(st);
+        st.rev += 1;
+    }
+
+    pub fn fail_next(&self, e: theodore_ports::TeamError) {
+        self.fail.lock().unwrap().push_back(e);
+    }
+
+    pub fn calls(&self) -> Vec<String> {
+        self.calls.lock().unwrap().clone()
+    }
+
+    pub fn tokens(&self) -> Vec<String> {
+        self.tokens.lock().unwrap().clone()
+    }
+
+    pub fn posted(&self) -> Vec<theodore_domain::team::AuditEvent> {
+        self.audit.lock().unwrap().clone()
+    }
+
+    fn enter(
+        &self,
+        auth: &theodore_ports::TeamAuth,
+        call: String,
+    ) -> theodore_ports::TeamResult<()> {
+        self.calls.lock().unwrap().push(call);
+        self.tokens.lock().unwrap().push(auth.access_token.clone());
+        if let Some(e) = self.failing.lock().unwrap().clone() {
+            return Err(e);
+        }
+        match self.fail.lock().unwrap().pop_front() {
+            Some(e) => Err(e),
+            None => Ok(()),
+        }
+    }
+
+    fn bump(&self, f: impl FnOnce(&mut theodore_domain::team::TeamState)) -> u64 {
+        let mut s = self.state.lock().unwrap();
+        match s.as_mut() {
+            Some(st) => {
+                f(st);
+                st.rev += 1;
+                st.rev
+            }
+            None => 0,
+        }
+    }
+}
+
+#[async_trait]
+impl theodore_ports::TeamPort for FakeTeam {
+    async fn state(
+        &self,
+        auth: &theodore_ports::TeamAuth,
+        etag: Option<&str>,
+    ) -> theodore_ports::TeamResult<theodore_ports::TeamFetched> {
+        self.enter(auth, format!("state {}", etag.unwrap_or("-")))?;
+        let s = self.state.lock().unwrap().clone();
+        Ok(match s {
+            None => theodore_ports::TeamFetched::NoTeam,
+            Some(st) => {
+                let tag = format!("\"{}\"", st.rev);
+                if etag == Some(tag.as_str()) {
+                    theodore_ports::TeamFetched::NotModified
+                } else {
+                    theodore_ports::TeamFetched::State {
+                        state: Box::new(st),
+                        etag: Some(tag),
+                    }
+                }
+            }
+        })
+    }
+    async fn create_org(
+        &self,
+        auth: &theodore_ports::TeamAuth,
+        name: &str,
+    ) -> theodore_ports::TeamResult<String> {
+        self.enter(auth, format!("create_org {name}"))?;
+        Ok(self
+            .created_org
+            .lock()
+            .unwrap()
+            .clone()
+            .unwrap_or_else(|| "org_team".into()))
+    }
+    async fn members(
+        &self,
+        auth: &theodore_ports::TeamAuth,
+    ) -> theodore_ports::TeamResult<theodore_domain::team::TeamMembers> {
+        self.enter(auth, "members".into())?;
+        Ok(self.members.lock().unwrap().clone())
+    }
+    async fn invite(
+        &self,
+        auth: &theodore_ports::TeamAuth,
+        email: &str,
+        role: theodore_domain::team::TeamRole,
+    ) -> theodore_ports::TeamResult<theodore_domain::team::TeamInvite> {
+        self.enter(auth, format!("invite {email} {}", role.as_str()))?;
+        let invite = theodore_domain::team::TeamInvite {
+            id: format!("inv_{email}"),
+            email: email.into(),
+            role,
+            invited_by: "me".into(),
+            expires_at: 0,
+        };
+        self.members.lock().unwrap().invites.push(invite.clone());
+        Ok(invite)
+    }
+    async fn revoke_invite(
+        &self,
+        auth: &theodore_ports::TeamAuth,
+        id: &str,
+    ) -> theodore_ports::TeamResult<()> {
+        self.enter(auth, format!("revoke_invite {id}"))?;
+        self.members.lock().unwrap().invites.retain(|i| i.id != id);
+        Ok(())
+    }
+    async fn set_role(
+        &self,
+        auth: &theodore_ports::TeamAuth,
+        user_id: &str,
+        role: theodore_domain::team::TeamRole,
+    ) -> theodore_ports::TeamResult<theodore_domain::team::TeamMember> {
+        self.enter(auth, format!("set_role {user_id} {}", role.as_str()))?;
+        let mut m = self.members.lock().unwrap();
+        let member = m
+            .members
+            .iter_mut()
+            .find(|m| m.user_id == user_id)
+            .ok_or_else(|| theodore_ports::TeamError::Cloud {
+                status: 404,
+                code: "team.not_found".into(),
+                message: "no such member".into(),
+            })?;
+        member.role = role;
+        Ok(member.clone())
+    }
+    async fn remove_member(
+        &self,
+        auth: &theodore_ports::TeamAuth,
+        user_id: &str,
+    ) -> theodore_ports::TeamResult<()> {
+        self.enter(auth, format!("remove_member {user_id}"))?;
+        self.members
+            .lock()
+            .unwrap()
+            .members
+            .retain(|m| m.user_id != user_id);
+        Ok(())
+    }
+    async fn set_repos(
+        &self,
+        auth: &theodore_ports::TeamAuth,
+        repos: &[String],
+    ) -> theodore_ports::TeamResult<u64> {
+        self.enter(auth, format!("set_repos {}", repos.join(",")))?;
+        Ok(self.bump(|s| s.repos = repos.to_vec()))
+    }
+    async fn assign(
+        &self,
+        auth: &theodore_ports::TeamAuth,
+        pr: &str,
+        assignee: Option<&theodore_domain::team::TeamAssignee>,
+    ) -> theodore_ports::TeamResult<(Option<theodore_domain::team::TeamAssignment>, u64)> {
+        self.enter(auth, format!("assign {pr}"))?;
+        let a = assignee.map(|a| theodore_domain::team::TeamAssignment {
+            pr: pr.into(),
+            assignee: a.clone(),
+            assigned_by: "me".into(),
+            assigned_at: 1,
+            state: theodore_domain::team::TeamAssignmentState::Open,
+            done_at: None,
+        });
+        let rev = self.bump(|s| {
+            s.assignments.retain(|x| x.pr != pr);
+            s.assignments.extend(a.clone());
+        });
+        Ok((a, rev))
+    }
+    async fn assignment_done(
+        &self,
+        auth: &theodore_ports::TeamAuth,
+        pr: &str,
+    ) -> theodore_ports::TeamResult<(Option<theodore_domain::team::TeamAssignment>, u64)> {
+        self.enter(auth, format!("done {pr}"))?;
+        let mut out = None;
+        let rev = self.bump(|s| {
+            if let Some(a) = s.assignments.iter_mut().find(|a| a.pr == pr) {
+                a.state = theodore_domain::team::TeamAssignmentState::Done;
+                a.done_at = Some(2);
+                out = Some(a.clone());
+            }
+        });
+        Ok((out, rev))
+    }
+    async fn put_skill(
+        &self,
+        auth: &theodore_ports::TeamAuth,
+        name: &str,
+        description: &str,
+        body: &str,
+    ) -> theodore_ports::TeamResult<u64> {
+        self.enter(auth, format!("put_skill {name}"))?;
+        Ok(self.bump(|s| {
+            s.skills.retain(|k| k.name != name);
+            s.skills.push(theodore_domain::team::TeamSkill {
+                name: name.into(),
+                description: description.into(),
+                body: body.into(),
+                updated_at: 1,
+            });
+        }))
+    }
+    async fn delete_skill(
+        &self,
+        auth: &theodore_ports::TeamAuth,
+        name: &str,
+    ) -> theodore_ports::TeamResult<u64> {
+        self.enter(auth, format!("delete_skill {name}"))?;
+        Ok(self.bump(|s| s.skills.retain(|k| k.name != name)))
+    }
+    async fn put_config(
+        &self,
+        auth: &theodore_ports::TeamAuth,
+        yaml: Option<&str>,
+    ) -> theodore_ports::TeamResult<u64> {
+        self.enter(auth, "put_config".into())?;
+        Ok(self.bump(|s| s.config_yaml = yaml.map(str::to_string)))
+    }
+    async fn put_policy(
+        &self,
+        auth: &theodore_ports::TeamAuth,
+        policy: &theodore_domain::team::TeamPolicy,
+    ) -> theodore_ports::TeamResult<u64> {
+        self.enter(auth, "put_policy".into())?;
+        Ok(self.bump(|s| s.policy = policy.clone()))
+    }
+    async fn post_audit(
+        &self,
+        auth: &theodore_ports::TeamAuth,
+        events: &[theodore_domain::team::AuditEvent],
+    ) -> theodore_ports::TeamResult<u32> {
+        self.enter(auth, format!("post_audit {}", events.len()))?;
+        let mut a = self.audit.lock().unwrap();
+        for e in events {
+            if !a.iter().any(|x| x.id == e.id) {
+                a.push(e.clone());
+            }
+        }
+        Ok(events.len() as u32)
+    }
+    async fn audit(
+        &self,
+        auth: &theodore_ports::TeamAuth,
+        _query: &theodore_domain::team::AuditQuery,
+    ) -> theodore_ports::TeamResult<theodore_domain::team::AuditPage> {
+        self.enter(auth, "audit".into())?;
+        Ok(Default::default())
+    }
+    async fn audit_export(
+        &self,
+        auth: &theodore_ports::TeamAuth,
+        _query: &theodore_domain::team::AuditQuery,
+        format: theodore_domain::team::AuditFormat,
+    ) -> theodore_ports::TeamResult<Vec<u8>> {
+        self.enter(auth, format!("audit_export {}", format.as_str()))?;
+        Ok(b"id\n".to_vec())
+    }
+    async fn policy_check(
+        &self,
+        auth: &theodore_ports::TeamAuth,
+        _check: &theodore_ports::PolicyCheck<'_>,
+    ) -> theodore_ports::TeamResult<Result<(), theodore_domain::team::TeamBlocked>> {
+        self.enter(auth, "policy_check".into())?;
+        Ok(Ok(()))
+    }
+}
+
 // ── fixtures ──────────────────────────────────────────────────────────────
 
 pub struct Fixtures {
@@ -4504,6 +4829,8 @@ pub struct Fixtures {
     pub code_intel: Arc<FakeCodeIntel>,
     /// Wired only by [`Fixtures::deps_with_fleet`]; `deps` has `NoFleet`.
     pub fleet: Arc<FakeFleet>,
+    /// Wired only by [`Fixtures::deps_with_team`]; `deps` has `NoTeam`.
+    pub team: Arc<FakeTeam>,
 }
 
 impl Fixtures {
@@ -4578,6 +4905,15 @@ impl Fixtures {
             data_dir: self.data_dir.path().to_path_buf(),
             code_intel: None,
             fleet: Arc::new(theodore_ports::NoFleet),
+            team: Arc::new(theodore_ports::NoTeam),
+        }
+    }
+
+    /// `deps` with the [`FakeTeam`] wired in.
+    pub fn deps_with_team(&self) -> Deps {
+        Deps {
+            team: self.team.clone(),
+            ..self.deps()
         }
     }
 }
@@ -4611,6 +4947,7 @@ pub fn fixtures() -> Fixtures {
         tools: FakeRunTools::new(),
         code_intel: FakeCodeIntel::new(),
         fleet: FakeFleet::new(),
+        team: FakeTeam::new(),
     }
 }
 

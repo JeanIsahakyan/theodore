@@ -154,6 +154,9 @@ pub(crate) struct Inner {
     pub report_drafts: crate::usecases::report::ReportDrafts,
     /// The fleet: link, devices, hosted and remote spaces (`usecases::fleet`).
     pub fleet: crate::usecases::fleet::FleetState,
+    /// The Team plan: the synced view, the poll loop's wake, the audit
+    /// queue's lock (`usecases::team`).
+    pub team: crate::usecases::team::TeamRuntime,
     /// Sub-spaces: the running turns' text so far, the start lock
     /// (`usecases::space_children`).
     pub sub_spaces: crate::usecases::space_children::SubSpaceState,
@@ -227,6 +230,7 @@ impl Core {
             reports: std::sync::Mutex::new(None),
             report_drafts: Default::default(),
             fleet: Default::default(),
+            team: Default::default(),
             sub_spaces: Default::default(),
             agent_limits: Default::default(),
             updater: std::sync::RwLock::new(None),
@@ -298,6 +302,10 @@ impl Core {
         {
             let core = core.clone();
             tokio::spawn(async move { core.fleet_resume().await });
+        }
+        {
+            let core = core.clone();
+            tokio::spawn(async move { core.team_run().await });
         }
 
         (

@@ -15,6 +15,7 @@ import {
   Lock,
   LogoGithub,
   Person,
+  Persons,
   PlugConnection,
   Sparkles,
   Palette,
@@ -70,6 +71,7 @@ import { buildLabel, buildReport, builtAtIso } from './buildStamp';
 import { DeviceLoginPanel } from './DeviceLoginPanel';
 import { IntegrationsPage } from './linear/IntegrationsPage';
 import { MyReports } from './MyReports';
+import { OrganizationPage } from './team/OrganizationPage';
 import { PrivacyCard } from './Privacy';
 import { SandboxBadge } from './sandbox/SandboxBadge';
 import { SandboxPage } from './sandbox/SandboxPage';
@@ -95,6 +97,7 @@ export const AI_TITLE: Record<(typeof AI_KEYS)[number], string> = {
 /** Settings pages. */
 const PAGES: { id: Page; title: string; icon: ReactNode }[] = [
   { id: 'account', title: 'Account', icon: <Person /> },
+  { id: 'organization', title: 'Organization', icon: <Persons /> },
   { id: 'appearance', title: 'Appearance', icon: <Palette /> },
   { id: 'agents', title: 'Agents', icon: <Cpu /> },
   { id: 'devices', title: 'Devices', icon: <Display /> },
@@ -109,6 +112,8 @@ const PAGES: { id: Page; title: string; icon: ReactNode }[] = [
 const SUB: Record<Page, string> = {
   account:
     'Your Theodore account and code host sign-ins. Tokens live in the system keychain.',
+  organization:
+    'Your team: members, shared repos, skills, config, policies and the audit log.',
   appearance: 'How Theodore looks. System follows macOS.',
   agents: 'Agent CLIs on this computer, and which one handles each task.',
   devices:
@@ -161,7 +166,8 @@ export const SettingsNav = observer(function SettingsNav({
       (p.id !== 'spaces' || labs) &&
       (p.id !== 'integrations' || linear) &&
       (p.id !== 'devices' || fleet) &&
-      (p.id !== 'cloud' || fleet),
+      (p.id !== 'cloud' || fleet) &&
+      (p.id !== 'organization' || store.team.visible),
   );
   return (
     <aside className="sidebar settings-nav flex w-64 shrink-0 flex-col overflow-hidden border-r border-separator bg-background">
@@ -1126,6 +1132,10 @@ export const SettingsPage = observer(function SettingsPage({
         </div>
         {shown === 'account' ? (
           <AccountPage />
+        ) : page === 'organization' ? (
+          store.team.visible ? (
+            <OrganizationPage />
+          ) : null
         ) : page === 'appearance' ? (
           <section className="flex flex-col gap-2">
             <Typography.Heading level={6}>Theme</Typography.Heading>

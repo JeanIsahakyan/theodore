@@ -447,6 +447,13 @@ async fn compose(
         )),
         code_intel,
         fleet,
+        // Teams need the account, which fixture, sandbox and headless modes
+        // don't have.
+        team: if !headless && cfg.fixtures.is_none() && cfg.sandbox.is_none() {
+            Arc::new(theodore_team_http::HttpTeam::new())
+        } else {
+            Arc::new(theodore_ports::NoTeam)
+        },
     };
     let (core, receivers) = Core::start(deps);
     if let Some(sb) = &sandbox {

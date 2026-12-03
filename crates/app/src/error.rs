@@ -1,7 +1,7 @@
 //! App-level errors. Command handlers (shell side) turn these into
 //! `contract::CommandError`.
 
-use theodore_ports::{AccountError, GitError, HostError, StoreError};
+use theodore_ports::{AccountError, GitError, HostError, StoreError, TeamError};
 
 #[derive(Debug, thiserror::Error)]
 pub enum AppError {
@@ -37,6 +37,14 @@ pub enum AppError {
     /// this Mac, so there's no local copy to work from.
     #[error("You're offline and this project hasn't been downloaded to this Mac yet")]
     Offline,
+    /// The Team plan's cloud refused or couldn't be reached (docs/team.md).
+    /// Never signs anyone out.
+    #[error("{}", .0.user_message())]
+    Team(#[from] TeamError),
+    /// The org's policy doesn't allow this agent, model, mode or effort:
+    /// its message names the org.
+    #[error("{}", .0.message)]
+    PolicyBlocked(theodore_domain::team::TeamBlocked),
 }
 
 impl AppError {
@@ -61,6 +69,8 @@ impl AppError {
             AppError::AccountRequired => "account.required",
             AppError::OfflineNotCached => "app.offline_not_cached",
             AppError::Offline => "app.offline",
+            AppError::Team(e) => e.code(),
+            AppError::PolicyBlocked(_) => theodore_domain::team::POLICY_BLOCKED_CODE,
         }
     }
 
@@ -93,6 +103,10 @@ impl AppError {
                 | AppError::AccountRequired
                 | AppError::OfflineNotCached
                 | AppError::Offline
+                | AppError::PolicyBlocked(_)
+                | AppError::Team(TeamError::Network(_))
+                | AppError::Team(TeamError::PlanRequired { .. })
+                | AppError::Team(TeamError::Cloud { .. })
                 | AppError::Git(theodore_ports::GitError::Network(_))
                 | AppError::Grouper(GrouperError::Offline(_))
                 | AppError::Git(theodore_ports::GitError::Refused(_))

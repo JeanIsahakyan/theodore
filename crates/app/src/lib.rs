@@ -43,6 +43,8 @@ mod code_intel_tests;
 mod fleet_cloud_tests;
 #[cfg(test)]
 mod fleet_tests;
+#[cfg(test)]
+mod team_tests;
 
 #[cfg(test)]
 mod git_integration_tests;

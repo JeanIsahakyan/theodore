@@ -154,6 +154,23 @@ impl Core {
             }
         };
 
+        // The org's policy, before anything is made (docs/spaces.md "Org
+        // policy"): a refusal leaves no worktree and no row behind.
+        {
+            let store = &self.0.deps.store;
+            let model = crate::agent_defaults::run_model(store, agent, req.model.clone()).await;
+            let effort = crate::agent_defaults::run_effort(store, agent, req.effort.clone()).await;
+            self.team_enforce(crate::usecases::team_policy::PolicyRun {
+                space_id: &id,
+                space_title: None,
+                project: Some(project.repo.slug()),
+                agent,
+                model: model.as_deref(),
+                mode: req.mode.unwrap_or(SpaceMode::Edit),
+                effort: effort.as_deref(),
+            })
+            .await?;
+        }
         let wt = self
             .0
             .deps
@@ -276,6 +293,13 @@ impl Core {
         .await?;
         drop(ports_guard);
         self.spawn_space_code(&space, &project);
+        self.team_audit_space(
+            &space,
+            theodore_domain::team::AuditKind::SpaceStarted,
+            None,
+            None,
+        )
+        .await;
         theodore_telemetry::product(theodore_telemetry::ProductEvent::SpaceCreated {
             mode: crate::usecases::telemetry::wire_str(&space.mode),
             from: from.to_string(),
@@ -551,6 +575,40 @@ impl Core {
                 .flatten()
         });
 
+        // The org's policy, at every turn (docs/spaces.md "Org policy"): the
+        // model and effort the run would get, defaults filled in. A refusal
+        // stores nothing but the space's error.
+        {
+            let store = &self.0.deps.store;
+            let run_model = crate::agent_defaults::run_model(store, agent, model.clone()).await;
+            let run_effort = crate::agent_defaults::run_effort(store, agent, effort.clone()).await;
+            if let Err(e) = self
+                .team_enforce(crate::usecases::team_policy::PolicyRun {
+                    space_id: &space.id,
+                    space_title: space.title.clone(),
+                    project: Some(project.repo.slug()),
+                    agent,
+                    model: run_model.as_deref(),
+                    mode,
+                    effort: run_effort.as_deref(),
+                })
+                .await
+            {
+                let _ = self
+                    .apply(vec![NewAction {
+                        model: models::SPACE.into(),
+                        model_id: space.id.clone(),
+                        action: SyncActionCode::C,
+                        data: Some(serde_json::json!({
+                            "error": e.user_message(),
+                            "updated_at": message.at,
+                        })),
+                    }])
+                    .await;
+                return Err(e);
+            }
+        }
+
         let message_id = message.id.clone();
         let now = message.at;
         let run_id = format!("space:{}:{message_id}", space.id);
@@ -703,9 +761,12 @@ impl Core {
         // turn's instructions, and the attached files are listed after it;
         // the transcript keeps the text as typed.
         let claude_home = &self.0.deps.claude_home;
+        let org_skills = self.team_org_skills_dir();
         let ask = prompt.unwrap_or_else(|| {
-            expand_skill(&text, |id| space_skill_content(id, &wt.path, claude_home))
-                .unwrap_or_else(|| text.clone())
+            expand_skill(&text, |id| {
+                space_skill_content(id, &wt.path, claude_home, org_skills.as_deref())
+            })
+            .unwrap_or_else(|| text.clone())
         });
         // Files another device sent live in the space's own `.context/`:
         // named by path for the agent, images handed to it like any
@@ -1148,6 +1209,13 @@ impl Core {
         let core = self.clone();
         let id = space.id.clone();
         tokio::spawn(async move { core.fleet_draft_archived(&id).await });
+        self.team_audit_space(
+            &space,
+            theodore_domain::team::AuditKind::SpaceArchived,
+            None,
+            None,
+        )
+        .await;
         Ok(())
     }
 
@@ -2390,6 +2458,22 @@ async fn drive_turn(core: &Core, turn: Turn) {
     } else {
         TurnEnd::Done
     };
+    // The audit's record of the turn: what ran and its tool calls by name.
+    if core.team_active_org().is_some() {
+        let mut ran = space.clone();
+        ran.agent = agent;
+        ran.model = reply.model.clone();
+        ran.effort = reply.effort.clone();
+        ran.mode = mode;
+        let tools = crate::usecases::team_audit::tool_counts(&reply.activity);
+        core.team_audit_space(
+            &ran,
+            theodore_domain::team::AuditKind::Turn,
+            None,
+            Some(tools),
+        )
+        .await;
+    }
     let mut kept = kept;
     if checking {
         let _ = core.apply(actions).await;

@@ -11,8 +11,9 @@
  *        ─▶ each other org: members besides the user?
  *             yes (shared) ─▶ OrgHub purge {scope: user}, R2 blobs the user uploaded
  *             no  (sole)   ─▶ goes like the personal org (3)
+ *        and OrgTeam purge {scope: user}: assignments unassigned, audit email blanked
  *   3 ─▶ personal + sole orgs: OrgHub purge {scope: org}, every R2 blob of the org,
- *        WorkOS DELETE the org
+ *        OrgTeam purge {scope: org}, WorkOS DELETE the org
  *   4 ─▶ PostHog: the person and its events (best effort, never blocks)
  *   5 ─▶ WorkOS DELETE the user (memberships, sessions go with it)
  *   ─▶ 204
@@ -26,6 +27,7 @@ import type { Deps } from './index';
 import { purgeCloudState } from './cloud/state';
 import { purgeBlobs } from './fleet/blobs';
 import { purgeInHub } from './fleet/route';
+import { purgeInTeam } from './team/route';
 import { revokeUserGrants } from './mcp/oauth';
 import { personalExternalId } from './orgs';
 import { WorkosError } from './workos';
@@ -102,6 +104,15 @@ export async function deleteAccount(
       Promise.all(
         gone.map((org) => purgeInHub(hub, origin, userId, org, 'org')),
       ),
+    );
+  }
+  const team = deps.team;
+  if (team) {
+    await step('teams', () =>
+      Promise.all([
+        ...shared.map((org) => purgeInTeam(team, origin, userId, org, 'user')),
+        ...gone.map((org) => purgeInTeam(team, origin, userId, org, 'org')),
+      ]),
     );
   }
   const blobs = deps.blobs;

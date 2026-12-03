@@ -135,6 +135,7 @@ import { TerminalDrawer, TerminalToggle } from './Terminal';
 import { reportChat, reportCommand } from '../reportChat';
 import { useDrawerHeight } from './drawerHeight';
 import { ErrorOrUpgrade } from '../PlanCard';
+import { allowedOr, modeBlock, policedItems } from '../team/policy';
 import {
   stageLabel,
   autoArchiveDays,
@@ -1156,9 +1157,13 @@ const SpaceComposer = observer(function SpaceComposer({
   const hostMax = host?.max_mode;
   // None from a host too old to list them: the chip stays hidden.
   const hostAgents = host?.agents ?? [];
-  const modes = hostMax
-    ? MODES.filter((m) => modesUpTo(hostMax).includes(m.id))
-    : MODES;
+  const policy = store.team.policy;
+  const org = store.team.orgName;
+  const modes = policedItems(
+    hostMax ? MODES.filter((m) => modesUpTo(hostMax).includes(m.id)) : MODES,
+    policy ? (m) => modeBlock(org, policy, m) : null,
+    org,
+  );
   const planHere = actionablePlan(space);
   const [revising, setRevising] = useState(false);
   useEffect(() => {
@@ -1227,9 +1232,13 @@ const SpaceComposer = observer(function SpaceComposer({
     focus: () => input.current?.focus(),
     cycleMode: () => {
       if (locked) return;
-      // Past what the host allows, back to the first mode.
+      // Past what the host (or the org) allows, back to the first mode.
       const next = nextMode(mode);
-      pickMode(modes.some((m) => m.id === next) ? next : modes[0]!.id);
+      pickMode(
+        modes.some((m) => m.id === next && !m.disabled)
+          ? next
+          : allowedOr(modes[0]!.id, modes),
+      );
     },
   };
   // A blank space is waiting for you: focus lands in the box the moment it
@@ -1423,6 +1432,7 @@ const SpaceComposer = observer(function SpaceComposer({
                   own({ agent: a });
                 }}
                 isDisabled={locked}
+                policed
                 modelOf={(a) => spaceOwnModel(space, a, picked)}
                 onPickModel={(a, model) => {
                   setPicked({ agent: a, model });
@@ -1637,10 +1647,20 @@ export const NewSpaceModal = observer(function NewSpaceModal() {
   const [pickedModel, setPickedModel] = useState<ModelPick | null>(null);
   const [pickedEffort, setPickedEffort] = useState<EffortPick | null>(null);
   const [mode, setMode] = useState<SpaceMode>('edit');
-  const shownMode = target ? capMode(mode, target.max_mode) : mode;
-  const modeItems = target
-    ? MODES.filter((m) => modesUpTo(target.max_mode).includes(m.id))
-    : MODES;
+  const policy = store.team.policy;
+  const org = store.team.orgName;
+  const modeItems = policedItems(
+    target
+      ? MODES.filter((m) => modesUpTo(target.max_mode).includes(m.id))
+      : MODES,
+    policy ? (m) => modeBlock(org, policy, m) : null,
+    org,
+  );
+  // A mode the org refuses gives way to the first it allows.
+  const shownMode = allowedOr(
+    target ? capMode(mode, target.max_mode) : mode,
+    modeItems,
+  );
   const offered = useEnabledAgents();
   const catalog = useAgentModels(offered);
   const [skills, setSkills] = useState<SkillInfo[]>([]);
@@ -1774,7 +1794,7 @@ export const NewSpaceModal = observer(function NewSpaceModal() {
         agent: current,
         model: shown?.model?.id ?? null,
         effort: shown?.effort ?? null,
-        mode,
+        mode: shownMode,
         start_from: startFrom,
       });
       store.drafts.clear(NEW_SPACE);
@@ -1925,6 +1945,7 @@ export const NewSpaceModal = observer(function NewSpaceModal() {
                   value={agent}
                   onChange={setAgent}
                   repo={repo}
+                  policed
                   modelOf={modelOf}
                   onPickModel={(a, model) =>
                     setPickedModel({ agent: a, model })

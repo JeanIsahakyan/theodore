@@ -962,6 +962,39 @@ is unchanged from before: Claude's Edit already pre-approves Bash, Codex's
 `workspace-write` already runs commands in its own sandbox; Run lifts the
 remaining prompts and limits.
 
+### Org policy
+
+In a team org (docs/team.md) the org's policy limits agents, models,
+modes and effort. The core checks it, so it holds however a run starts:
+this computer, a phone through the fleet, a parent space, the headless
+cloud host.
+
+```
+space start ─┐                       cached policy of the active team org
+turn start ──┴─▶ agent · model · mode · effort ─▶ check
+                 (defaults filled in first)          │
+                       ok ◀──────────────────────────┤
+                       refused ◀─────────────────────┘
+                         start: nothing made (no worktree, no row)
+                         turn: the message isn't stored; the space's error
+                               says why ("Acme allows only Claude and Codex.")
+                         code team.policy_blocked, audit `policy_blocked`
+```
+
+| Rule | Passes when |
+| --- | --- |
+| agents | the agent is listed |
+| models | an exact id allows only itself; an alias (`opus`, `sonnet`, `haiku`, `fable`) allows every id it is a whole dash-separated part of (`claude-opus-4-1`, not `opusx`); the agent's unknown default model doesn't pass while models are limited |
+| modes | the mode is listed |
+| max effort | low < medium < high < xhigh < max; an effort outside that range (`ultracode`, Codex's `minimal`) counts as above any cap; no effort set passes |
+| cloud hours | counted by the cloud: only a headless host asks it (`GET /v1/team/policy/check`) |
+
+- No team org, or no policy cached yet: nothing is enforced. Offline, the
+  cached policy applies.
+- A running turn is never stopped; the next one is checked.
+- The pickers (new space, model, mode, effort) disable what the policy
+  refuses, with "Set by <org>".
+
 - **Stop** cancels the run (SIGTERM → 5 s → SIGKILL, existing lifecycle), waits
   for the process to go, then checkpoints whatever was edited as "turn N
   (stopped)". Until then the space is still running: Undo and a new turn wait.

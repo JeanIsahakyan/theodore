@@ -17,6 +17,9 @@
  */
 import { create } from 'zustand';
 import { createDataStorage } from '../fleet/data';
+import type { Policy } from '../team/types';
+import { policyAgents, policyCurrent } from '../ui/teamPolicy';
+import { policyOf, useTeam } from './team';
 import type { FleetSnapshot } from '../fleet/types';
 import type { FleetMode, MachineSize } from '../gen/fleet';
 import { NO_PICK, spaceOwn, type Pick as AgentPick } from '../ui/agents';
@@ -108,22 +111,33 @@ export function pickerContext(
   fleet: Pick<FleetSnapshot, 'devices' | 'spaces' | 'mirrors'>,
   c: Pick<ComposeState, 'home' | 'spacePicks'>,
   space: string | null,
+  /** The org's team policy: what it disallows isn't offered. */
+  policy: Policy | null = null,
 ): PickerContext {
   if (space === null) {
     const r = resolveHome(startableDevices(fleet.devices), c.home);
-    return { agents: r.device?.agents ?? [], pick: r.pick, current: NO_PICK };
+    return {
+      agents: policyAgents(r.device?.agents ?? [], policy),
+      pick: r.pick,
+      current: NO_PICK,
+    };
   }
   const s = fleet.spaces.find((x) => x.space === space);
   const host = fleet.devices.find((d) => d.deviceId === s?.hostDevice);
   return {
-    agents: host?.agents ?? [],
+    agents: policyAgents(host?.agents ?? [], policy),
     pick: c.spacePicks[space] ?? NO_PICK,
-    current: spaceOwn(fleet.mirrors[space]?.space),
+    current: policyCurrent(spaceOwn(fleet.mirrors[space]?.space), policy),
   };
 }
 
 const context = (space: string | null) =>
-  pickerContext(useFleetState.getState(), useCompose.getState(), space);
+  pickerContext(
+    useFleetState.getState(),
+    useCompose.getState(),
+    space,
+    policyOf(useTeam.getState()),
+  );
 
 /** The pick of `space` (null: Home's draft, pinned to the device shown). */
 export function setPick(space: string | null, pick: AgentPick): void {

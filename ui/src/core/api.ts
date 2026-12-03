@@ -146,6 +146,21 @@ import type {
   UnmirrorSpaceRequest,
   UpdateInfo,
   WriteTerminalRequest,
+  AuditPage,
+  AuditQuery,
+  TeamAssignRequest,
+  TeamAuditExportRequest,
+  TeamConfigCheck,
+  TeamCreateRequest,
+  TeamInvite,
+  TeamInviteRequest,
+  TeamMember,
+  TeamMembers,
+  TeamPolicy,
+  TeamRepoPrs,
+  TeamSetRoleRequest,
+  TeamSkillRequest,
+  TeamView,
 } from '../gen/contract';
 
 /** A fresh operation id: 16 lowercase hex chars. Sent with every command
@@ -626,6 +641,46 @@ export const api = {
     call<CloudSecretsStatus>('cloud_github_link', undefined, true),
   cloudGithubUnlink: () =>
     call<CloudSecretsStatus>('cloud_github_unlink', undefined, true),
+  /** Team plan (docs/team.md). `teamView` is the cached view, no network;
+   *  `teamRefresh` asks the cloud again. Quiet: the Organization page and
+   *  the store show their own failures (`team.plan_required` is a page,
+   *  not a toast). */
+  teamView: () => call<TeamView>('team_view', undefined, true),
+  teamRefresh: () => call<TeamView>('team_refresh', undefined, true),
+  teamCreate: (req: TeamCreateRequest) =>
+    call<TeamView>('team_create', { req }, true),
+  teamLeave: () => call<TeamView>('team_leave'),
+  teamMembers: () => call<TeamMembers>('team_members', undefined, true),
+  teamInvite: (req: TeamInviteRequest) =>
+    call<TeamInvite>('team_invite', { req }, true),
+  teamRevokeInvite: (id: string) => call<null>('team_revoke_invite', { id }),
+  teamSetRole: (req: TeamSetRoleRequest) =>
+    call<TeamMember>('team_set_role', { req }),
+  teamRemoveMember: (userId: string) =>
+    call<null>('team_remove_member', { userId }),
+  teamSetRepos: (repos: string[]) =>
+    call<TeamView>('team_set_repos', { repos }),
+  teamAssign: (req: TeamAssignRequest) =>
+    call<TeamView>('team_assign', { req }),
+  teamPutSkill: (req: TeamSkillRequest) =>
+    call<TeamView>('team_put_skill', { req }),
+  teamDeleteSkill: (name: string) =>
+    call<TeamView>('team_delete_skill', { name }),
+  /** The app's own parser over the org config. Quiet: it runs as you type. */
+  teamCheckConfig: (yaml: string) =>
+    call<TeamConfigCheck>('team_check_config', { yaml }, true),
+  teamSetConfig: (yaml: string | null) =>
+    call<TeamView>('team_set_config', { yaml }),
+  teamSetPolicy: (policy: TeamPolicy) =>
+    call<TeamView>('team_set_policy', { policy }),
+  teamAudit: (query: AuditQuery) =>
+    call<AuditPage>('team_audit', { query }, true),
+  /** The shell asks where to save and writes the file: its path, `null`
+   *  when the dialog was cancelled. */
+  teamAuditExport: (req: TeamAuditExportRequest) =>
+    call<string | null>('team_audit_export', { req }),
+  /** Quiet: the inbox's Team section says what failed in place. */
+  teamInbox: () => call<TeamRepoPrs[]>('team_inbox', undefined, true),
   /** Brings the window forward after the browser hands the sign-in back.
    *  Cosmetic: a failure is ignored, never toasted. */
   focusWindow: (): Promise<null> =>

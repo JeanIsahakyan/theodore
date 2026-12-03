@@ -61,9 +61,9 @@ pub(crate) struct SpaceConfig {
 
 impl SpaceConfig {
     /// Whether the effective value of `key` may be used: anything not from
-    /// the repo, or the repo's once allowed (and not "Not now").
+    /// the repo (or the org), or theirs once allowed (and not "Not now").
     pub fn allowed(&self, key: &str) -> bool {
-        if self.merged.layer_of(key) != Some(ConfigLayer::Repo) || !trust::is_gated(key) {
+        if !self.merged.layer_of(key).is_some_and(trust::is_shared) || !trust::is_gated(key) {
             return true;
         }
         !self.denied && self.repo.as_ref().is_none_or(|r| r.trusted)
@@ -217,8 +217,14 @@ impl Core {
         let mut layers = self.project_layers(project, Some(&space.base_sha)).await;
         match layers.iter().position(|l| l.layer == ConfigLayer::Repo) {
             Some(repo) => layers[repo] = layer,
-            // After the global file, always first.
-            None => layers.insert(1.min(layers.len()), layer),
+            // Right after the global file (the org's, if any, comes first).
+            None => {
+                let at = layers
+                    .iter()
+                    .position(|l| l.layer == ConfigLayer::Global)
+                    .map_or(0, |g| g + 1);
+                layers.insert(at.min(layers.len()), layer)
+            }
         }
         // A denial was about the base's commands, and a set it allowed
         // still has to match by hash.

@@ -17,7 +17,7 @@
 # Account: Theodore's own Cloudflare account (docs/cloud.md "Accounts"); its
 # id is only in the CLOUDFLARE_ACCOUNT_ID GitHub secret. The migrations
 # below (v1 OrgHub, plans-v1 Plans, v2 the SpaceContainer classes, v3
-# UserVault; only new_sqlite_classes) are all a fresh account needs: no
+# UserVault, team-v1 OrgTeam; only new_sqlite_classes) are all a fresh account needs: no
 # renames or deletes.
 #
 # Telemetry (docs/telemetry.md "Cloud"): THEODORE_OTLP_ENDPOINT (var, per
@@ -94,6 +94,11 @@ image_build_context = ".."
 instance_type = "standard-4"
 max_instances = 5
 
+# The team store, one Durable Object per org (docs/cloud.md "Team").
+[[durable_objects.bindings]]
+name = "ORG_TEAM"
+class_name = "OrgTeam"
+
 # File transfer between devices (docs/cloud.md "Blobs"): encrypted chunks
 # in R2 under blobs/, dropped after 24 h by a lifecycle rule. The buckets and
 # the rule are made once by hand (docs/cloud.md "One-time setup"); a deploy
@@ -161,6 +166,16 @@ new_sqlite_classes = ["SpaceContainerSmall", "SpaceContainerStandard", "SpaceCon
 tag = "v3"
 new_sqlite_classes = ["UserVault"]
 
+[[migrations]]
+tag = "team-v1"
+new_sqlite_classes = ["OrgTeam"]
+
+# Orgs with team features until the plans module lands (src/team/plans.ts):
+# ids, comma-separated, or "*" for every non-personal org. Empty: none.
+# Staging and production set it in their own vars below.
+[vars]
+TEAM_ORGS = ""
+
 [env.staging]
 name = "theodore-cloud-staging"
 workers_dev = true
@@ -168,7 +183,7 @@ routes = [
   { pattern = "api-staging.theodore.cloud", custom_domain = true },
   { pattern = "mcp-staging.theodore.cloud", custom_domain = true },
 ]
-vars = { WORKOS_CLIENT_ID = "client_01M5RM1W36AHHEGBE37QD3PS6K", WORKOS_API_BASE = "https://api.workos.com", WEB_ORIGINS = "https://app-staging.theodore.cloud,https://theodore-web-staging.prd-instance.workers.dev", THEODORE_ENV = "staging", THEODORE_OTLP_ENDPOINT = "https://otlp.nr-data.net", PLANS_ENFORCE = "off", CLOUD_SPACES = "0", CLOUD_PUBLIC_URL = "https://api-staging.theodore.cloud" }
+vars = { WORKOS_CLIENT_ID = "client_01M5RM1W36AHHEGBE37QD3PS6K", WORKOS_API_BASE = "https://api.workos.com", WEB_ORIGINS = "https://app-staging.theodore.cloud,https://theodore-web-staging.prd-instance.workers.dev", THEODORE_ENV = "staging", THEODORE_OTLP_ENDPOINT = "https://otlp.nr-data.net", PLANS_ENFORCE = "off", CLOUD_SPACES = "0", CLOUD_PUBLIC_URL = "https://api-staging.theodore.cloud", TEAM_ORGS = "" }
 durable_objects.bindings = [
   { name = "ORG_HUB", class_name = "OrgHub" },
   { name = "PLANS", class_name = "Plans" },
@@ -176,6 +191,7 @@ durable_objects.bindings = [
   { name = "SPACE_STANDARD", class_name = "SpaceContainerStandard" },
   { name = "SPACE_LARGE", class_name = "SpaceContainerLarge" },
   { name = "USER_VAULT", class_name = "UserVault" },
+  { name = "ORG_TEAM", class_name = "OrgTeam" },
 ]
 kv_namespaces = [{ binding = "OAUTH_KV", id = "d00023fd789b4d328987101f5615eabe" }]
 r2_buckets = [{ binding = "BLOBS", bucket_name = "theodore-blobs-staging" }, { binding = "CLOUD_STATE", bucket_name = "theodore-cloud-state-staging" }]
@@ -197,7 +213,7 @@ routes = [
   { pattern = "api.theodore.cloud", custom_domain = true },
   { pattern = "mcp.theodore.cloud", custom_domain = true },
 ]
-vars = { WORKOS_CLIENT_ID = "client_01M5RMBK860S2JJZNWJDDSH0BM", WORKOS_API_BASE = "https://api.workos.com", WEB_ORIGINS = "https://app.theodore.cloud,https://theodore-web.prd-instance.workers.dev", THEODORE_ENV = "production", THEODORE_OTLP_ENDPOINT = "https://otlp.nr-data.net", PLANS_ENFORCE = "off", CLOUD_SPACES = "0", CLOUD_PUBLIC_URL = "https://api.theodore.cloud" }
+vars = { WORKOS_CLIENT_ID = "client_01M5RMBK860S2JJZNWJDDSH0BM", WORKOS_API_BASE = "https://api.workos.com", WEB_ORIGINS = "https://app.theodore.cloud,https://theodore-web.prd-instance.workers.dev", THEODORE_ENV = "production", THEODORE_OTLP_ENDPOINT = "https://otlp.nr-data.net", PLANS_ENFORCE = "off", CLOUD_SPACES = "0", CLOUD_PUBLIC_URL = "https://api.theodore.cloud", TEAM_ORGS = "" }
 durable_objects.bindings = [
   { name = "ORG_HUB", class_name = "OrgHub" },
   { name = "PLANS", class_name = "Plans" },
@@ -205,6 +221,7 @@ durable_objects.bindings = [
   { name = "SPACE_STANDARD", class_name = "SpaceContainerStandard" },
   { name = "SPACE_LARGE", class_name = "SpaceContainerLarge" },
   { name = "USER_VAULT", class_name = "UserVault" },
+  { name = "ORG_TEAM", class_name = "OrgTeam" },
 ]
 kv_namespaces = [{ binding = "OAUTH_KV", id = "a0ab89d8642a472f92b7a70211f8bb1c" }]
 r2_buckets = [{ binding = "BLOBS", bucket_name = "theodore-blobs" }, { binding = "CLOUD_STATE", bucket_name = "theodore-cloud-state" }]
@@ -226,7 +243,7 @@ ratelimits = [
 # MCP_KEY_WRAP secret (docs/cloud.md "MCP").
 [env.local]
 name = "theodore-cloud-local"
-vars = { WORKOS_CLIENT_ID = "client_01M5RM1W36AHHEGBE37QD3PS6K", WORKOS_API_BASE = "https://api.workos.com", THEODORE_ENV = "local", PLANS_ENFORCE = "off", CLOUD_SPACES = "0" }
+vars = { WORKOS_CLIENT_ID = "client_01M5RM1W36AHHEGBE37QD3PS6K", WORKOS_API_BASE = "https://api.workos.com", THEODORE_ENV = "local", PLANS_ENFORCE = "off", CLOUD_SPACES = "0", TEAM_ORGS = "*" }
 durable_objects.bindings = [
   { name = "ORG_HUB", class_name = "OrgHub" },
   { name = "PLANS", class_name = "Plans" },
@@ -234,6 +251,7 @@ durable_objects.bindings = [
   { name = "SPACE_STANDARD", class_name = "SpaceContainerStandard" },
   { name = "SPACE_LARGE", class_name = "SpaceContainerLarge" },
   { name = "USER_VAULT", class_name = "UserVault" },
+  { name = "ORG_TEAM", class_name = "OrgTeam" },
 ]
 kv_namespaces = [{ binding = "OAUTH_KV", id = "local-oauth-kv" }]
 r2_buckets = [{ binding = "BLOBS", bucket_name = "theodore-blobs-local" }, { binding = "CLOUD_STATE", bucket_name = "theodore-cloud-state-local" }]
