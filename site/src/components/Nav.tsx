@@ -1,3 +1,4 @@
+import { PRICING_LIVE } from '../pricing/live';
 import { LogoGithub, Moon, Sun } from '@gravity-ui/icons';
 import { Link } from '../app/router';
 import { toggleTheme } from '../app/theme';
@@ -39,9 +40,14 @@ export function Nav() {
           Theodore
         </Link>
         <nav aria-label="Main" className="ms-auto flex items-center gap-0.5">
-          <Link href="/pricing" className={`${TEXT_BTN} hidden sm:inline-flex`}>
-            Pricing
-          </Link>
+          {PRICING_LIVE && (
+            <Link
+              href="/pricing"
+              className={`${TEXT_BTN} hidden sm:inline-flex`}
+            >
+              Pricing
+            </Link>
+          )}
           <Link
             href="/releases"
             className={`${TEXT_BTN} hidden sm:inline-flex`}

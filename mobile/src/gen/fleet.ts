@@ -893,6 +893,7 @@ export const FLEET_CODES = {
 	TIMEOUT: "fleet.timeout",
 	QUOTA_EXCEEDED: "fleet.quota_exceeded",
 	CLOUD_UNAVAILABLE: "fleet.cloud_unavailable",
+	TEAM_POLICY_BLOCKED: "team.policy_blocked",
 	UNAUTHORIZED: "fleet.unauthorized",
 	NO_ORG: "fleet.no_org",
 	VERSION: "fleet.version",

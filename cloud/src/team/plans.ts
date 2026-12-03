@@ -10,6 +10,7 @@
  *                       a Team subscription ("*": every non-personal org)
  * ```
  */
+import { flagOn } from '../features';
 import { billingConfig, type BillingEnv } from '../billing/config';
 import { syncSeats } from '../billing/seats';
 import { StripeClient, type StripeApi } from '../billing/stripe';
@@ -61,6 +62,15 @@ export function plansTeamPlans(
   const dev = parseTeamOrgs(env.TEAM_ORGS);
   return {
     async team(orgId) {
+      // PLANS_BILLING off: nothing is sold; the TEAM flag alone decides
+      // (the gate still refuses personal orgs first).
+      if (!flagOn(env.PLANS_BILLING)) {
+        return {
+          enabled: true,
+          seats: DEFAULT_TEAM_SEATS,
+          upgradeUrl: UPGRADE_URL,
+        };
+      }
       const e = await plansClient(env, orgId).entitlements(orgId, now());
       const devOn = dev === '*' || dev.has(orgId);
       if (!e.limits.teamFeatures && devOn) {

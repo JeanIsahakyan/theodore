@@ -66,6 +66,10 @@ const REFUSALS: Record<
     'Automation is part of Theodore Pro and Team.',
     'Upgrade',
   ],
+  'team.policy_blocked': () => [
+    "Your organization's policy caps your cloud hours. Ask an admin to raise it.",
+    'Open Theodore settings',
+  ],
 };
 
 /** The reply state with what this update teaches us. */

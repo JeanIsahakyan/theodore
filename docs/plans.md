@@ -136,7 +136,8 @@ which speaks their `CloudPlans` shape: refusals become
 Cloud spaces always send `space` on `canStart` and `final` on the last
 segment, so Team's pooled parallel limit is exact and the slot is freed at
 once. In a Team org the member's own cap (`memberCapCheck`, docs/team.md)
-runs in the client first: `team.policy_blocked`, reason `policy`.
+runs in the client first: refused with its own code `team.policy_blocked`
+(not `fleet.quota_exceeded`, no upgrade link).
 
 ## Stripe
 

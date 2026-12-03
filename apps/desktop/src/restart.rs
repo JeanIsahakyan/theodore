@@ -76,11 +76,14 @@ pub fn pausing() -> bool {
 /// first pauses waits for it (the callers bound their own wait).
 pub async fn pause(core: &impl Pausable, reason: RestartReason) {
     if STARTED.swap(true, Ordering::SeqCst) {
-        while !paused() {
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
-        return;
+        wait_for_the_pause().await;
+    } else {
+        lead_the_pause(core, reason).await;
     }
+}
+
+/// The caller claimed [`STARTED`]: it runs the one pause.
+async fn lead_the_pause(core: &impl Pausable, reason: RestartReason) {
     match tokio::time::timeout(PAUSE_BUDGET + PAUSE_GRACE, core.pause_for_restart(reason)).await {
         Ok(report) => tracing::info!(
             paused = report.paused,
@@ -93,6 +96,13 @@ pub async fn pause(core: &impl Pausable, reason: RestartReason) {
         ),
     }
     PAUSED.store(true, Ordering::SeqCst);
+}
+
+/// Another caller leads the pause: waits until it ends.
+async fn wait_for_the_pause() {
+    while !paused() {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
 }
 
 /// Restarts into the installed update: after `delay` (so a tool call's
@@ -155,10 +165,18 @@ pub fn pause_then(core: impl Pausable, wait: Wait, then: impl FnOnce() + Send + 
             "quitting with turns running: pausing them first"
         );
     }
+    // Claimed here, before a deferred thread is even scheduled: from the
+    // moment this returns, a second quit sees the pause under way and
+    // waits for it.
+    let lead = !STARTED.swap(true, Ordering::SeqCst);
     let work = move || {
-        // Joins a pause under way, or starts the one.
+        // Leads the one pause, or joins the one under way.
         crate::quit::block_on_bounded(PAUSE_DEADLINE, async move {
-            pause(&core, RestartReason::Quit).await;
+            if lead {
+                lead_the_pause(&core, RestartReason::Quit).await;
+            } else {
+                wait_for_the_pause().await;
+            }
         });
         // Over the deadline: the exit goes on anyway, nothing waits again.
         STARTED.store(true, Ordering::SeqCst);
@@ -209,8 +227,9 @@ mod tests {
     struct Turns {
         running: AtomicUsize,
         pauses: Mutex<Vec<RestartReason>>,
-        /// How long the agents take to stop.
-        takes: Duration,
+        /// Set: the agents stop only once the test adds a permit, and
+        /// `pause_for_restart` says when it began. No clock involved.
+        gate: Option<(tokio::sync::Semaphore, Mutex<std::sync::mpsc::Sender<()>>)>,
     }
 
     #[async_trait]
@@ -219,7 +238,10 @@ mod tests {
             self.running.load(Ordering::SeqCst)
         }
         async fn pause_for_restart(&self, reason: RestartReason) -> RestartPaused {
-            tokio::time::sleep(self.takes).await;
+            if let Some((release, began)) = &self.gate {
+                let _ = began.lock().unwrap().send(());
+                release.acquire().await.unwrap().forget();
+            }
             let paused = self.running.swap(0, Ordering::SeqCst);
             self.pauses.lock().unwrap().push(reason);
             RestartPaused { paused, killed: 0 }
@@ -254,7 +276,7 @@ mod tests {
         Arc::new(Turns {
             running: AtomicUsize::new(running),
             pauses: Mutex::new(Vec::new()),
-            takes: Duration::ZERO,
+            gate: None,
         })
     }
 
@@ -327,29 +349,49 @@ mod tests {
     #[test]
     fn a_quit_during_a_pause_waits_for_it_instead_of_slipping_through() {
         let _flags = Flags::take();
+        let (began_tx, began) = std::sync::mpsc::channel();
         let core = Arc::new(Turns {
             running: AtomicUsize::new(1),
             pauses: Mutex::new(Vec::new()),
-            takes: Duration::from_millis(300),
+            gate: Some((tokio::sync::Semaphore::new(0), Mutex::new(began_tx))),
         });
+        let order = Arc::new(Mutex::new(Vec::<&'static str>::new()));
         let (tx, rx) = std::sync::mpsc::channel();
         assert!(pause_then(core.clone(), Wait::Deferred, move || {
             let _ = tx.send(());
         }));
-        std::thread::sleep(Duration::from_millis(50));
+        // Under way as soon as the first quit returns, before its thread
+        // is even scheduled.
         assert!(pausing());
         assert!(!paused());
+        began
+            .recv_timeout(Duration::from_secs(30))
+            .expect("the pause began");
+        // The agents stop only when this thread says so. Its nap only gives
+        // a quit that slips through the time to show it; it can't fail a
+        // correct run.
+        let releaser = {
+            let core = core.clone();
+            let order = order.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(100));
+                order.lock().unwrap().push("agents stopped");
+                core.gate.as_ref().unwrap().0.add_permits(1);
+            })
+        };
         // ⌘Q again, or the signal, meanwhile: it waits for the pause under
         // way, and runs its exit only once the turns are paused.
-        let start = std::time::Instant::now();
-        assert!(pause_then(core.clone(), Wait::Blocking, || {}));
+        let seen = order.clone();
+        assert!(pause_then(core.clone(), Wait::Blocking, move || {
+            seen.lock().unwrap().push("second exit");
+        }));
         assert!(paused());
-        assert!(
-            start.elapsed() >= Duration::from_millis(150),
-            "{:?}",
-            start.elapsed()
+        assert_eq!(
+            order.lock().unwrap().as_slice(),
+            &["agents stopped", "second exit"]
         );
-        rx.recv_timeout(Duration::from_secs(10))
+        releaser.join().unwrap();
+        rx.recv_timeout(Duration::from_secs(30))
             .expect("the first exit ran too");
         assert_eq!(core.pauses.lock().unwrap().len(), 1, "one pause, not two");
     }

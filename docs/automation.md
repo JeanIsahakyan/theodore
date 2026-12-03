@@ -202,7 +202,8 @@ trigger ─▶ delivery seen? ─▶ dropped        connection? no ─▶ droppe
   device, with the automation device recorded (`cloud_automation`) so the
   hub lets it start and send in Edit (Run: `fleet.denied`) and each
   container's host trusts it with auto mode Edit. A team policy refusal of
-  the start is `fleet.quota_exceeded` too (reason `policy`).
+  the start is its own `team.policy_blocked` run (no upgrade link), not
+  `plan.limit_reached`.
 
 ## Desktop
 

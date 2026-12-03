@@ -5,7 +5,7 @@
  * ```text
  * canStart{user, org, machine, running, space?}
  *   team org with ORG_TEAM ─▶ memberCapCheck: the member's own hours cap
- *                             ─▶ refused policy
+ *                             ─▶ refused team.policy_blocked (its own code)
  *   space given ─▶ Plans canStart (org-pooled parallel lease + minutes + machine)
  *   no space    ─▶ machine and minutes from entitlements; parallel from `running`
  *                  (the user's own count: exact for a personal org, under-counts
@@ -16,6 +16,7 @@
  * offer ─▶ entitlements ─▶ plan, minutes used / included, parallel, machines
  * ```
  */
+import { flagOn } from '../features';
 import type {
   CloudPlans,
   MachineSize,
@@ -29,6 +30,8 @@ import type { CanStartResult, LimitName, MemberCap } from './contract';
 /** What `createPlans` reads: the Plans DO and, for Team caps, the OrgTeam DO. */
 export interface CloudPlansEnv extends PlansBindings {
   ORG_TEAM?: DurableObjectNamespace;
+  /** The TEAM flag (src/features.ts): off ─▶ no member cap. */
+  TEAM?: string;
 }
 
 const REASON: Partial<Record<LimitName, QuotaReason>> = {
@@ -43,9 +46,15 @@ const refused = (reason: QuotaReason): StartVerdict => ({
   reason,
 });
 
+const blocked: StartVerdict = {
+  ok: false,
+  code: 'team.policy_blocked',
+  reason: 'policy',
+};
+
 function verdict(r: CanStartResult): StartVerdict {
   if (r.ok) return { ok: true };
-  if (r.code === 'team.policy_blocked') return refused('policy');
+  if (r.code === 'team.policy_blocked') return blocked;
   return refused(REASON[r.limit] ?? 'hours');
 }
 
@@ -58,7 +67,7 @@ function defaultMachine(machines: readonly MachineSize[]): MachineSize {
 /** The org's OrgTeam cap check, when the Worker has the binding. */
 function teamCap(env: CloudPlansEnv): MemberCap | undefined {
   const ns = env.ORG_TEAM;
-  if (!ns) return undefined;
+  if (!ns || !flagOn(env.TEAM)) return undefined;
   return memberCapCheck((orgId) => ns.get(ns.idFromName(orgId)));
 }
 
@@ -84,7 +93,7 @@ export function createPlans(
       }
       if (memberCap) {
         const cap = await memberCap(q.org, q.user);
-        if (!cap.ok) return refused('policy');
+        if (!cap.ok) return blocked;
       }
       const e = await plans.entitlements(q.org, nowMs);
       if (!e.limits.machines.includes(q.machine)) return refused('machine');

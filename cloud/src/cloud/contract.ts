@@ -65,15 +65,14 @@ export interface UsageRecord {
   final?: boolean;
 }
 
-/**
- * Why a start was refused: the plan's hours, parallel slots or sizes, or
- * the org's team policy (a member's own cloud-hours cap).
- */
-export type QuotaReason = 'hours' | 'parallel' | 'machine' | 'policy';
+/** Why the plan refused a start: its hours, parallel slots or sizes. */
+export type QuotaReason = 'hours' | 'parallel' | 'machine';
 
 export type StartVerdict =
   | { ok: true }
-  | { ok: false; code: 'fleet.quota_exceeded'; reason: QuotaReason };
+  | { ok: false; code: 'fleet.quota_exceeded'; reason: QuotaReason }
+  /** A Team org's policy (the member's own cloud-hours cap), not the plan. */
+  | { ok: false; code: 'team.policy_blocked'; reason: 'policy' };
 
 export interface PlanOffer {
   plan: 'free' | 'pro' | 'team';

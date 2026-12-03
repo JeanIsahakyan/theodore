@@ -822,6 +822,10 @@ export class Directory implements RunSink {
       });
       return { kind: 'refused', code: 'automation.no_target', run: run.id };
     }
+    if (r.code === 'team.policy_blocked') {
+      await this.apply(run.id, policyRefusal());
+      return { kind: 'refused', code: 'team.policy_blocked', run: run.id };
+    }
     if (overQuota(r.code)) {
       await this.apply(run.id, quotaRefusal());
       return { kind: 'refused', code: 'plan.limit_reached', run: run.id };
@@ -843,7 +847,11 @@ export class Directory implements RunSink {
     const u = r.update;
     await this.apply(
       run.id,
-      u.kind === 'failed' && overQuota(u.code) ? quotaRefusal() : u,
+      u.kind === 'failed' && u.code === 'team.policy_blocked'
+        ? policyRefusal()
+        : u.kind === 'failed' && overQuota(u.code)
+          ? quotaRefusal()
+          : u,
     );
   }
 
@@ -1049,6 +1057,11 @@ function overQuota(code: string): boolean {
 
 function quotaRefusal(): RunUpdate {
   return { kind: 'refused', code: 'plan.limit_reached', link: PRICING_URL };
+}
+
+/** The org's team policy said no: its own words, no upgrade link. */
+function policyRefusal(): RunUpdate {
+  return { kind: 'refused', code: 'team.policy_blocked', link: null };
 }
 
 /** How a milestone moves a run; null: it changes nothing (stale). */

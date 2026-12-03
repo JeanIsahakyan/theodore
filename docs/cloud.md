@@ -618,9 +618,22 @@ job) and the `lefthook` pre-push run the same checks.
 ## Deploy
 
 ```
-push staging ─ cloud/** ─▶ cloud.yml: checks ─▶ deploy:staging    ─▶ theodore-cloud-staging
-push main    ─ cloud/** ─▶ cloud.yml: checks ─▶ deploy:production ─▶ theodore-cloud
+push staging ─ cloud/** ─▶ cloud.yml: checks ─▶ deploy-config.mjs staging    ─▶ theodore-cloud-staging
+push main    ─ cloud/** ─▶ cloud.yml: checks ─▶ deploy-config.mjs production ─▶ theodore-cloud
 ```
+
+`scripts/deploy-config.mjs` writes `wrangler.deploy.toml`: `wrangler.toml`
+as is when the environment's `CLOUD_SPACES` is `"1"`, else without its
+`[[containers]]` (no Docker, no Containers needed).
+
+### Feature flags
+
+`src/features.ts`: Worker vars `CLOUD_SPACES`, `PLANS_BILLING`,
+`AUTOMATION_ENABLED`, `TEAM`, each on only at `"1"` and `"0"` in staging
+and production. Off, the feature's routes answer `404 cloud.not_found`
+(`GET /v1/team/state`: `{team: false}`), its DO parts stay idle and no
+third party is called; `GET /v1/features` (public) answers which are on.
+What each gates, and the order to turn them on: `docs/cloud-launch.md`.
 
 `workflow_dispatch` deploys a chosen environment by hand; production only
 from `main`. Deploys per environment queue, never cancel. A push that

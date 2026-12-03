@@ -105,6 +105,8 @@ const REFUSED: Record<Extract<RunUpdate, { kind: 'refused' }>['code'], string> =
     'automation.no_target':
       'No cloud host or computer is available to run this',
     'plan.limit_reached': 'Automation needs a Pro or Team plan',
+    'team.policy_blocked':
+      "Your organization's policy caps your cloud hours: ask an admin",
   };
 
 export function message(

@@ -5,9 +5,12 @@ fn every_code_is_listed_once_and_looks_like_one() {
     let mut seen = std::collections::HashSet::new();
     for (name, code) in codes::ALL {
         assert!(seen.insert(*code), "{code} listed twice");
-        // The one plan code is shared with the cloud's HTTP refusals.
+        // The plan code and the team policy code are shared with the
+        // cloud's HTTP refusals.
         assert!(
-            code.starts_with("fleet.") || *code == codes::LIMIT_REACHED,
+            code.starts_with("fleet.")
+                || *code == codes::LIMIT_REACHED
+                || *code == codes::TEAM_POLICY_BLOCKED,
             "{name}: {code}"
         );
     }

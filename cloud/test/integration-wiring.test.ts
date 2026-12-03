@@ -89,10 +89,13 @@ describe('cloud spaces ─▶ plans ─▶ team cap', () => {
   it('refuses over a member cap before the Plans DO takes a lease', async () => {
     const plans = plansNs();
     const team = teamNs(true);
-    const p = createPlans({ PLANS: plans.ns, ORG_TEAM: team.ns }, () => NOW);
+    const p = createPlans(
+      { PLANS: plans.ns, ORG_TEAM: team.ns, TEAM: '1' },
+      () => NOW,
+    );
     expect(await p.canStart(q)).toEqual({
       ok: false,
-      code: 'fleet.quota_exceeded',
+      code: 'team.policy_blocked',
       reason: 'policy',
     });
     expect(team.seen).toEqual([`org_1 ${CAP_PATH}`]);
@@ -102,7 +105,7 @@ describe('cloud spaces ─▶ plans ─▶ team cap', () => {
   it('goes on to the plan when the cap allows it', async () => {
     const plans = plansNs();
     const p = createPlans(
-      { PLANS: plans.ns, ORG_TEAM: teamNs(false).ns },
+      { PLANS: plans.ns, ORG_TEAM: teamNs(false).ns, TEAM: '1' },
       () => NOW,
     );
     expect(await p.canStart(q)).toEqual({ ok: true });
@@ -117,7 +120,10 @@ describe('cloud spaces ─▶ plans ─▶ team cap', () => {
 describe('team ─▶ plans', () => {
   it('reads team features and seats from the plan', async () => {
     const { ns } = plansNs();
-    const t = plansTeamPlans({ PLANS: ns }, { now: () => NOW });
+    const t = plansTeamPlans(
+      { PLANS: ns, PLANS_BILLING: '1' },
+      { now: () => NOW },
+    );
     expect(await t.team('org_1')).toMatchObject({ enabled: false });
     await plansClient({ PLANS: ns }, 'org_1').putSubscription(sub());
     clearPlansCache();
@@ -130,7 +136,10 @@ describe('team ─▶ plans', () => {
   });
 
   it('turns team on for TEAM_ORGS (local dev) without a subscription', async () => {
-    const t = plansTeamPlans({ TEAM_ORGS: '*' }, { now: () => NOW });
+    const t = plansTeamPlans(
+      { TEAM_ORGS: '*', PLANS_BILLING: '1' },
+      { now: () => NOW },
+    );
     expect(await t.team('org_9')).toMatchObject({ enabled: true });
   });
 
@@ -165,7 +174,7 @@ describe('team ─▶ plans', () => {
 describe('automation ─▶ plans', () => {
   it('allows automation on Pro and Team, else names the upgrade', async () => {
     const { ns } = plansNs();
-    const e = plansEntitlements({ PLANS: ns }, () => NOW);
+    const e = plansEntitlements({ PLANS: ns, PLANS_BILLING: '1' }, () => NOW);
     expect(await e.automation('org_1', 'u')).toEqual({
       allowed: false,
       upgrade_url: 'https://theodore.cloud/pricing',
@@ -177,7 +186,51 @@ describe('automation ─▶ plans', () => {
     expect(await e.automation('org_1', 'u')).toEqual({ allowed: true });
     // No PLANS binding: Free, off.
     expect(
-      (await plansEntitlements({}, () => NOW).automation('org_2', 'u')).allowed,
+      (
+        await plansEntitlements({ PLANS_BILLING: '1' }, () => NOW).automation(
+          'org_2',
+          'u',
+        )
+      ).allowed,
     ).toBe(false);
+  });
+});
+
+describe('flags off', () => {
+  it('runs no member cap with TEAM off', async () => {
+    const team = teamNs(true);
+    const p = createPlans(
+      { PLANS: plansNs().ns, ORG_TEAM: team.ns },
+      () => NOW,
+    );
+    expect(
+      await p.canStart({
+        user: 'u',
+        org: 'org_1',
+        machine: 'small',
+        running: 0,
+        space: 'rs_1',
+      }),
+    ).toEqual({ ok: true });
+    expect(team.seen).toEqual([]);
+  });
+
+  it('sells nothing with PLANS_BILLING off: no Stripe, no plan says no', async () => {
+    const { ns } = plansNs();
+    await plansClient({ PLANS: ns }, 'org_1').putSubscription(sub());
+    const stripe = new FakeStripe();
+    const t = plansTeamPlans(
+      { PLANS: ns, ...BILLING_ENV, PLANS_BILLING: '0' },
+      { stripe },
+    );
+    await t.seatsChanged('org_1', 5);
+    expect(stripe.calls).toEqual([]);
+    expect((await t.team('org_9')).enabled).toBe(true);
+    expect(
+      await plansEntitlements({ PLANS: ns }, () => NOW).automation(
+        'org_2',
+        'u',
+      ),
+    ).toEqual({ allowed: true });
   });
 });

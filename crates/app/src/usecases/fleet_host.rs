@@ -246,20 +246,27 @@ pub(crate) enum HostedTool {
 }
 
 impl Core {
-    /// `Err` with why when `space` is hosted here for another device and
-    /// its mode doesn't allow `tool`: `run_check` / `start_app` only in
-    /// Run, `ship` (a PR, a push, a merge of the PR, a kept branch) only in
-    /// Edit or Run, and never `merge_locally` (that writes into the user's
-    /// own checkout). Any other space: `Ok`.
+    /// `Err` with why when `space` acts for another device (hosted here for
+    /// it, or its turn runs for it: `acting_for`) and the mode doesn't
+    /// allow `tool`: `run_check` / `start_app` only in Run, `ship` (a PR, a
+    /// push, a merge of the PR, a kept branch) only in Edit or Run, and
+    /// never `merge_locally` (that writes into the user's own checkout).
+    /// The mode is the turn's when it runs for the device in a space of
+    /// this computer's own, else the space's. Any other space: `Ok`.
     pub(crate) async fn fleet_hosted_may(
         &self,
         space: &Space,
         tool: HostedTool,
     ) -> Result<(), SpaceToolError> {
-        if !self.fleet_hosts_local(&space.id).await {
+        let Some(acting) = self.acting_for(&space.id).await else {
             return Ok(());
-        }
-        let mode = space.mode;
+        };
+        let mode = acting.turn_mode.unwrap_or(space.mode);
+        let who = if acting.turn_mode.is_some() {
+            "this turn runs for a space hosted here for another device"
+        } else {
+            "this space runs here for another device"
+        };
         let why = match tool {
             HostedTool::RunCheck | HostedTool::StartApp if mode != SpaceMode::Run => {
                 let name = if matches!(tool, HostedTool::RunCheck) {
@@ -267,18 +274,14 @@ impl Core {
                 } else {
                     "start_app"
                 };
-                Some(format!(
-                    "this space runs here for another device: {name} needs Run mode"
-                ))
+                Some(format!("{who}: {name} needs Run mode"))
             }
-            HostedTool::Ship(ShipToolAction::MergeLocally) => Some(
-                "this space runs here for another device: it can't merge into the local \
-                 folder; push or open a PR instead"
-                    .to_string(),
-            ),
-            HostedTool::Ship(_) if !matches!(mode, SpaceMode::Edit | SpaceMode::Run) => Some(
-                "this space runs here for another device: ship needs Edit or Run mode".to_string(),
-            ),
+            HostedTool::Ship(ShipToolAction::MergeLocally) => Some(format!(
+                "{who}: it can't merge into the local folder; push or open a PR instead"
+            )),
+            HostedTool::Ship(_) if !matches!(mode, SpaceMode::Edit | SpaceMode::Run) => {
+                Some(format!("{who}: ship needs Edit or Run mode"))
+            }
             _ => None,
         };
         match why {

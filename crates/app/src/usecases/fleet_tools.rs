@@ -172,11 +172,12 @@ impl Core {
         }
     }
 
-    /// Start, send and stop: never from a space hosted here for another
-    /// device (that device's trust doesn't reach this one's), and only
-    /// from a turn that may change things.
+    /// Start, send and stop: never from a space acting for another device
+    /// (hosted here for it, or its turn runs for it: that device's trust
+    /// doesn't reach this one's), and only from a turn that may change
+    /// things.
     async fn fleet_tools_steer(&self, caller: &str, turn: SpaceMode) -> Result<(), SpaceToolError> {
-        if self.fleet_hosts_local(caller).await {
+        if self.acting_for(caller).await.is_some() {
             return Err(refused(
                 "this space runs here for another device: it can't start or steer spaces \
                  on other devices",
@@ -417,8 +418,8 @@ impl Core {
     ) -> Result<FleetToolSpace, SpaceToolError> {
         self.fleet_tools_check()?;
         // Stopping changes nothing but the other space's turn; still not
-        // from a space hosted here for another device.
-        if self.fleet_hosts_local(caller).await {
+        // from a space acting for another device.
+        if self.acting_for(caller).await.is_some() {
             return Err(refused(
                 "this space runs here for another device: it can't steer spaces on other devices",
             ));

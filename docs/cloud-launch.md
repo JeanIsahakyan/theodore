@@ -1,60 +1,66 @@
 # Cloud launch checklist (owner)
 
 What a real launch of cloud spaces, plans and billing, automation and team
-needs, in order. **Nothing here has been done.** No agent creates these
-resources, sets these secrets or deploys: every step is the owner's, by
-hand, staging first.
+needs, in order. Done so far: the R2 buckets. No agent creates these resources, sets
+these secrets or deploys: every step is the owner's, staging first.
 
 Design docs: `docs/cloud-spaces.md`, `docs/plans.md`, `docs/automation.md`,
 `docs/team.md`; the Worker: `docs/cloud.md`.
 
-## Why the order matters
+## Flags: safe to merge with everything off
 
-Merging to `staging` runs `cloud.yml`, which deploys the Worker. That deploy
-**fails** (and the old Worker keeps serving) while a binding it declares
-doesn't exist, and it **creates the new Durable Object classes** the
-moment it succeeds. So the resources come first, then the merge, then the
-switches.
+Every new feature is behind a flag, a Worker var in `cloud/wrangler.toml`,
+`"0"` in staging and production (`"1"` in `env.local`). With all four off,
+a merge to `staging` deploys today's product: no new route answers, no
+client shows anything new, no limit changes, nothing calls Stripe, the
+GitHub App, Linear or Slack. A flag goes on by a PR that sets it to `"1"`
+for one environment.
 
-```
-resources (R2, Stripe, apps) ──▶ GitHub secrets ──▶ merge to staging
-      │                                               │
-      │                                    cloud.yml deploys: migrations
-      │                                    plans-v1, v2, v3, team-v1,
-      │                                    automation-v1 applied once
-      ▼                                               ▼
-  nothing live yet ◀── every switch still off ── switches on, one at a time
-                                                  (staging, then production)
-```
-
-| Switch | Default in `wrangler.toml` | Turns on |
+| Flag | Off (default) | On |
 | --- | --- | --- |
-| `PLANS_ENFORCE` | `"off"` | relay limits from the plan (devices, history, file size, retention) |
-| `CLOUD_SPACES` | `"0"` | the cloud device, containers, the vault routes in use |
-| `AUTOMATION_KEY_WRAP` (secret) | unset | automation (directory, device, providers) |
-| Stripe secrets | unset | checkout, portal, webhook, seats, overage (else `503 billing.unavailable`) |
-| team features | per plan (`limits.teamFeatures`) | Team orgs only; `TEAM_ORGS = "*"` exists in `env.local` only |
+| `CLOUD_SPACES` | deploy **without** `[[containers]]` (`cloud/scripts/deploy-config.mjs`: no Docker, no Containers needed); no cloud device listed, so no "Cloud" in pickers or Settings; `/v1/cloud/secrets*`, `/v1/cloud/github` and the container routes 404 | containers deployed (Workers Paid + Containers, Docker on the runner); the cloud device, vault, starts |
+| `PLANS_BILLING` | `/v1/plan`, `/v1/plans/catalog`, `/v1/billing/*` 404 (desktop and phone hide the plan: they treat 404 as "no plans"); relay limits as today; `billingConfig` is null, so no Stripe call anywhere (checkout, webhook, overage alarm, seat sync); automation and team aren't refused by a plan; the site's /pricing says "coming soon" unless the repo variable `PRICING_LIVE` is `1` (pages.yml) | plans and Stripe; `PLANS_ENFORCE = "on"` then also applies the plan to the relay limits |
+| `AUTOMATION_ENABLED` | `/v1/automation/*` 404 (desktop: Settings → Integrations / Automation runs hidden, the status 404 reads as unavailable); no automation device in the hub; the cron tick returns at once; no GitHub App, Linear or Slack call | triggers, the directory, the device (also needs `AUTOMATION_KEY_WRAP`) |
+| `TEAM` | `/v1/team/*` 404 except `GET /v1/team/state` = `{team: false}` (what clients already poll: Organization pages hidden); no member cap on cloud starts | team orgs, policies, audit, the member cap (`team.policy_blocked`) |
 
-Plans themselves (`canStart`, usage, entitlements) are always on once the
-`PLANS` class exists: cloud spaces and automation always ask the plan.
+(`AUTOMATION_ENABLED`, not `AUTOMATION`: that name is the directory's DO
+binding.) `GET /v1/features` answers the four flags, without a token.
 
-## 1. Cloudflare resources (before the merge)
+Cloud spaces always ask the plan (`canStart`) even with `PLANS_BILLING`
+off: without a subscription everyone is Free (3 h, 1 small container), so
+a cloud start never runs unmetered.
 
-- [ ] R2 buckets, made by hand (a missing one fails the deploy):
-      `theodore-cloud-state-staging`, `theodore-cloud-state`.
-      Lifecycle on each: prefix `cloud-cache/`, expire 30 days.
+```
+merge to staging (all flags "0") ──▶ cloud.yml: deploy-config.mjs drops
+      │                              [[containers]] ──▶ deploy: migrations
+      │                              plans-v1, v2, v3, team-v1,
+      │                              automation-v1 applied once (v1 exists)
+      ▼
+today's product ──▶ PR: one flag "1" for staging ──▶ check ──▶ next flag
+                                                     ──▶ same for production
+```
+
+## 1. Cloudflare resources
+
+- [x] R2 buckets `theodore-cloud-state-staging`, `theodore-cloud-state`
+      (exist). Lifecycle on each: prefix `cloud-cache/`, expire 30 days.
 - [ ] R2 blobs: the second lifecycle rule for paid plans, prefix
       `blobs-30d/`, expire 30 days, on `theodore-blobs-staging` and
-      `theodore-blobs` (docs/cloud.md "Blobs").
-- [ ] Workers Paid plan with **Containers** enabled on the account
-      (`[[containers]]`: `standard-1`, `standard-2`, `standard-4`;
-      `max_instances` 20 / 10 / 5).
-- [ ] The CI runner that runs `cloud.yml` has Docker: wrangler builds and
-      pushes `cloud/containers/space/Dockerfile` on deploy. Without it the
-      deploy fails. Either give the job Docker, or keep the `[[containers]]`
-      entries out until the image pipeline exists (decision below).
-- [ ] Cron trigger: `*/5 * * * *` is declared per environment; nothing to
-      create, but the account's cron limit must allow it.
+      `theodore-blobs` (docs/cloud.md "Blobs"). Needed before
+      `PLANS_BILLING` + `PLANS_ENFORCE`.
+- [ ] Before `CLOUD_SPACES = "1"`: Workers Paid with **Containers**
+      (`standard-1`, `standard-2`, `standard-4`; `max_instances` 20 / 10 /
+      5). Docker is on `ubuntu-latest`; wrangler builds the image
+      (`cloud/containers/space/Dockerfile`, repo root as context) on that
+      deploy.
+- [ ] Cron trigger: `*/5 * * * *` is declared per environment (a no-op
+      while `AUTOMATION_ENABLED` is off); the account's cron limit must
+      allow it.
+- [ ] Unverified until the first real deploy: Cloudflare accepting the
+      three `SpaceContainer*` DO classes (and their migration `v2`) without
+      a `[[containers]]` entry. `wrangler deploy --dry-run` passes; if the
+      real deploy refuses them, keep the containers on (Workers Paid) or
+      move those classes and `v2` out until then.
 
 Durable Object migrations, applied by the first successful deploy, in this
 order (all `new_sqlite_classes`, no renames, no deletes):
@@ -73,11 +79,11 @@ order (all `new_sqlite_classes`, no renames, no deletes):
 
 ## 2. Secrets
 
-Each is a GitHub secret per environment (`_STAGING` / `_PRODUCTION`) that
-`cloud.yml` pushes as a Worker secret. **`cloud.yml` passes only
-`WORKOS_API_KEY`, `MCP_KEY_WRAP`, PostHog, Expo and OTLP today**: extend its
-"Worker secrets" step with the names below (optional ones skipped when
-empty) before relying on them.
+Each is a GitHub secret `<NAME>_STAGING` / `<NAME>_PRODUCTION`. `cloud.yml`
+pushes every one that is set as a Worker secret after each deploy
+(`wrangler secret bulk`); all are **optional**: an empty one is skipped,
+never fails the deploy, and the Worker keeps its current value. A secret
+alone turns nothing on; the flags do.
 
 | Secret | For | Make it |
 | --- | --- | --- |
@@ -87,7 +93,7 @@ empty) before relying on them.
 | `GITHUB_APP_PRIVATE_KEY` | the App's JWT (cloud spaces' clones and pushes, automation's installation tokens) | the App's PKCS#8 PEM |
 | `GITHUB_WEBHOOK_SECRET` | `X-Hub-Signature-256` | random, also set in the App |
 | `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_CLIENT_SECRET` | the App's OAuth on install (proves the installer) | from the App |
-| `AUTOMATION_KEY_WRAP` | provider tokens and automation device keys; its presence turns automation on | `openssl rand -base64 48` |
+| `AUTOMATION_KEY_WRAP` | provider tokens and automation device keys | `openssl rand -base64 48` |
 | `LINEAR_CLIENT_ID`, `LINEAR_CLIENT_SECRET`, `LINEAR_WEBHOOK_SECRET` | Linear OAuth and `Linear-Signature` | from the Linear app |
 | `SLACK_CLIENT_ID`, `SLACK_CLIENT_SECRET`, `SLACK_SIGNING_SECRET` | Slack OAuth v2 and `X-Slack-Signature` | from the Slack app |
 | `STRIPE_SECRET_KEY` | Stripe API (`sk_test_…` on staging, `sk_live_…` on production) | Stripe dashboard |
@@ -133,7 +139,7 @@ One App serves cloud spaces and automation: the permissions are the union.
 - [ ] Setup URL `…/v1/automation/callback/github`, "Redirect on update" on,
       "Request user authorization during installation" on.
 - [ ] Staging and production: two Apps, or one App with one webhook
-      (decision below).
+      (D1 below).
 
 ## 5. Linear and Slack apps
 
@@ -157,21 +163,21 @@ One App serves cloud spaces and automation: the permissions are the union.
 ## 7. Turn it on, one switch at a time (staging, then production)
 
 ```
-merge to staging ─▶ deploy ok? ─no─▶ fix the missing resource, rerun
-        │yes
+merge to staging (flags "0") ─▶ deploy ok, today's product unchanged
+        ▼
+PLANS_BILLING=1 (Stripe test keys) ─▶ checkout Pro + Team, webhook 200,
+        │                             GET /v1/plan shows it
         ▼
 PLANS_ENFORCE=on ─▶ watch `plan would refuse` vanish, refusals sane (1 day)
-        ▼
-Stripe test checkout Pro + Team ─▶ webhook 200, GET /v1/plan shows it
         ▼
 CLOUD_SPACES=1 ─▶ one cloud space end to end: start, sleep, wake, ship,
                   usage rows, final record frees the slot
         ▼
-AUTOMATION_KEY_WRAP set ─▶ @theodore on a test repo, a Linear issue,
-                           /theodore in Slack, one schedule
+AUTOMATION_ENABLED=1 + AUTOMATION_KEY_WRAP ─▶ @theodore on a test repo,
+                  a Linear issue, /theodore in Slack, one schedule
         ▼
-a Team org ─▶ invite (seat sync to Stripe), a policy, the audit log,
-              a member cap refusing a cloud start (reason policy)
+TEAM=1 ─▶ a Team org: invite (seat sync to Stripe), a policy, the audit
+          log, a member cap refusing a cloud start (`team.policy_blocked`)
         ▼
 staging ─PR─▶ main (production): the same switches, in the same order
 ```
@@ -186,7 +192,7 @@ staging ─PR─▶ main (production): the same switches, in the same order
 
 | Problem | Do | Keeps |
 | --- | --- | --- |
-| A switch misbehaves | set it back (`PLANS_ENFORCE=off`, `CLOUD_SPACES=0`, delete `AUTOMATION_KEY_WRAP`) and redeploy | all data |
+| A feature misbehaves | its flag back to `"0"` (or `PLANS_ENFORCE="off"`) by PR; the deploy hides it again | all data |
 | The Worker itself is bad | `wrangler rollback` to the previous version, or revert the merge on `staging` and let `cloud.yml` deploy | DO storage (classes stay) |
 | Stripe charges wrong | disable the webhook endpoint; refunds in Stripe; the Plans DO re-reads subscriptions from the next webhook | the ledger |
 | A secret leaked | rotate it: new value, redeploy. `CLOUD_SECRETS_KEK` can't be rotated without re-wrapping: users reconnect their agent tokens | everything else |
@@ -195,15 +201,32 @@ staging ─PR─▶ main (production): the same switches, in the same order
   `deleted_classes` migration destroys that class's storage for good
   (plans' ledger, team audit, automation connections, vault tokens). Roll
   back code, keep classes.
-- Containers already running stop on `CLOUD_SPACES=0`'s next sleep; their
-  state is in R2 (`cloud-state/`) and comes back when it is on again.
+- `CLOUD_SPACES` back to `"0"` also deploys without `[[containers]]`:
+  running containers stop; their state is in R2 (`cloud-state/`) and
+  comes back when it is on again.
 
-## Open decisions
+## Decisions for the owner
+
+**D1. One GitHub App or two?** The App `theodore-cloud` (5875809) serves
+cloud spaces and automation; it has one webhook URL.
+
+| | One App (built default) | Two Apps (staging, production) |
+| --- | --- | --- |
+| Webhook | production only: staging gets no GitHub events, so automation from GitHub can't be tried on staging | each its own URL: staging tested end to end |
+| Users install | once | staging testers install the staging App too |
+| Vars and secrets | same `GITHUB_APP_ID` and key in both environments | per environment (`GITHUB_APP_ID` in each `[env]`, `GITHUB_APP_*_STAGING`) |
+
+Recommended: two Apps; the secrets are already per environment, only the
+staging `GITHUB_APP_ID` var changes.
+
+**D2. Plan hours and prices are placeholders.** `cloud/src/plans/contract.ts`
+(Free 3 h, Pro ~40 h then overage, Team 60 h per seat; the prices) and the
+site's /pricing read the same catalog. They must be set from measured
+container cost on staging before `PLANS_BILLING` goes on in production,
+and the Stripe prices must match them.
+
+## Other open questions
 
 | # | Question | Built default |
 | --- | --- | --- |
-| L1 | Ship `[[containers]]` with the first merge (CI needs Docker), or keep them out until the image pipeline is ready? | in, with `CLOUD_SPACES=0` |
-| L2 | One GitHub App for staging and production (one webhook URL), or two? | one App id in both vars |
 | L3 | Automation on a cloud host only reaches repos the cloud device lists (a computer's or an earlier cloud space's): list the App's installations too? | not yet (docs/cloud-spaces.md "Not yet") |
-| L4 | A team policy refusal of an automation start reads as `plan.limit_reached` (same `fleet.quota_exceeded`): give it its own message? | same message |
-| L5 | Plan numbers (hours, prices) are placeholders until cost per container hour is measured on staging | placeholders |

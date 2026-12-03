@@ -366,8 +366,8 @@ impl Core {
     }
 
     /// Settings → Integrations: the cloud's status and this computer.
-    /// Signed out: `signed_in: false`, nothing from the cloud. Not in this
-    /// build: `available: false`.
+    /// `available: false` when not in this build, signed out, or the cloud
+    /// has automation off (its routes answer 404).
     pub async fn automation_status(&self) -> AppResult<AutomationStatus> {
         let mut out = AutomationStatus {
             available: false,
@@ -382,14 +382,22 @@ impl Core {
         if !self.automation_available().await {
             return Ok(out);
         }
-        out.available = true;
+        // Signed out: whether the cloud has automation on is unknown, so
+        // nothing of it is shown.
         if self.automation_access().await?.is_none() {
             return Ok(out);
         }
-        out.signed_in = true;
-        let cloud: CloudStatus = self
+        // A cloud with automation off (its `AUTOMATION_ENABLED` flag)
+        // answers 404 on every automation route: not available, no error.
+        let cloud: CloudStatus = match self
             .automation_get(HttpMethod::Get, "/v1/automation/status", None)
-            .await?;
+            .await
+        {
+            Err(AppError::Cloud(CloudApiError::Api { status: 404, .. })) => return Ok(out),
+            r => r?,
+        };
+        out.available = true;
+        out.signed_in = true;
         if let Some(d) = &cloud.device {
             out.computer = self.automation_computer(Some(&d.id)).await;
         }

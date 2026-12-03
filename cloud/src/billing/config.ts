@@ -3,10 +3,13 @@
  * env fields. None is set yet (docs/cloud.md "Billing"); until every one is,
  * every billing route answers `503 billing.unavailable`.
  */
+import { flagOn } from '../features';
 import { CloudError } from '../errors';
 import type { PlanId } from '../plans/contract';
 
 export interface BillingEnv {
+  /** The PLANS_BILLING flag (src/features.ts): not `"1"` ─▶ no Stripe at all. */
+  PLANS_BILLING?: string;
   /** Worker secret: Stripe's secret API key (`sk_test_…` / `sk_live_…`). */
   STRIPE_SECRET_KEY?: string;
   /** Worker secret: the webhook endpoint's signing secret (`whsec_…`). */
@@ -28,8 +31,12 @@ export interface BillingConfig {
   meterEvent: string;
 }
 
-/** The configuration, or null when any field is missing. */
+/**
+ * The configuration, or null when PLANS_BILLING is off or any field is
+ * missing: every Stripe call (routes, overage alarm, seat sync) needs it.
+ */
 export function billingConfig(env: BillingEnv): BillingConfig | null {
+  if (!flagOn(env.PLANS_BILLING)) return null;
   const {
     STRIPE_SECRET_KEY: secretKey,
     STRIPE_WEBHOOK_SECRET: webhookSecret,
