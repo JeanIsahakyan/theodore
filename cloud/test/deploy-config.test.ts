@@ -1,11 +1,13 @@
 // cloud.yml's deploy config (scripts/deploy-config.mjs): containers only
 // where CLOUD_SPACES is "1"; DO bindings and migrations always.
 import { readFileSync } from 'node:fs';
+import { cwd } from 'node:process';
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error: a plain .mjs script, no types
 import { containersOn, withoutContainers } from '../scripts/deploy-config.mjs';
 
-const TOML = readFileSync(new URL('../wrangler.toml', import.meta.url), 'utf8');
+// vitest runs from cloud/ (its config's root).
+const TOML = readFileSync(new URL('wrangler.toml', `file://${cwd()}/`), 'utf8');
 
 describe('deploy config', () => {
   it('has containers off in staging and production today', () => {
