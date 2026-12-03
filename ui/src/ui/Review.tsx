@@ -61,6 +61,7 @@ import { readProgress } from './review/progress';
 import { RevisionError } from './review/RevisionError';
 import { StatusChip } from './review/StatusChip';
 import { ReviewAgentStatus } from './AgentMark';
+import { AssignReviewer } from './team/AssignReviewer';
 import { latinKey, useViewKeys } from './keys';
 
 type PrTab = 'overview' | 'diff' | 'checks' | 'commits';
@@ -662,6 +663,8 @@ export const Review = observer(function Review({ pr }: { pr: PrId }) {
         {!local && !finished && FEATURES.hostWrites && (
           <ReviewerPicker pr={pr} compact={compact} />
         )}
+        {/* A PR of a repo the team shares (docs/team.md). */}
+        {!local && !finished && <AssignReviewer pr={pr} compact={compact} />}
         {!local && !finished && (
           <Tooltip>
             <Btn

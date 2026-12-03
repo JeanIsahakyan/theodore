@@ -818,6 +818,22 @@ sign in ─▶ open: the app comes back where it was; held work starts
   account closes the gate too; with another account signed in, that one
   becomes active instead. Only the session goes: the store, projects,
   drafts and worktrees stay for the next sign-in, and nothing is deleted.
+- **Plan.** Settings → Account shows the active account's organization's
+  plan (`account_plan`, cloud `GET /v1/plan`, docs/cloud.md "App side"):
+  its name, "12 h of 40 cloud hours used" with a bar, the reset date, the
+  devices limit and Team's seats. Free: **Upgrade** opens
+  `https://app.theodore.cloud/upgrade?plan=pro`; an admin of a paid org:
+  **Manage billing** opens the Stripe portal (`account_billing_portal`);
+  **Compare plans** opens the plan's `upgradeUrl`. The desktop never shows
+  a card form or takes a payment. No plan (no cloud, an older cloud's
+  404, a failed read): the block is hidden.
+- **Plan limits.** A refusal with `plan.limit_reached` — a command's error,
+  a fleet refusal of a request, the fleet link refused at the door (fatal,
+  no redial) — shows as "<text> — Upgrade" (a toast with an Upgrade
+  action, or in place where the error is shown: Devices, a remote start),
+  never the raw error. The link opens only when it is an https page on
+  theodore.cloud, else the pricing page. An agent still gets the code
+  alone, never the cloud's words.
 - **Dev builds.** With no client id, there's no gate: `cargo run` and
   `cargo tauri dev` work as before. Setting `THEODORE_WORKOS_CLIENT_ID`
   (env) or `account.workos.client_id` (setting) turns the gate on in a dev
@@ -828,13 +844,15 @@ sign in ─▶ open: the app comes back where it was; held work starts
 ```
 ui  SignInGate (whole window, signed out) · AccountStep (Onboarding, first)
     AccountCard (Settings → Account: the accounts list, top) · accountGate.ts (routing, pure)
+    PlanCard (Settings → Account → Plan; UpgradeNotice) · planLimit.ts (plan.limit_reached, pure)
     AccountSwitcher (the sidebar's bottom row and popover) · accounts.ts (rows, pure)
      └─ useAccountSignIn ─▶ reduceFlow (pure, vitest)
 commands  account_status · account_sign_in_start · account_sign_in_poll ·
           account_sign_in_cancel · account_sign_in_choose_organization ·
           account_sign_out · account_switch_organization ·
           account_organizations · account_accounts · account_switch ·
-          account_sign_out_of · focus_window (shell)
+          account_sign_out_of · account_delete · account_plan ·
+          account_billing_portal · focus_window (shell)
 desktop  gate.rs             allow-list; every other command asks the gate
 app  usecases/account.rs   config, gate, state check, keychain, refresher, events
 ports  AccountPort          LocalAccount = no provider (fixtures, sandbox, CLI)
@@ -920,6 +938,14 @@ production.
    from its environment (docs/releasing.md). At run time the env var, then
    the `account.workos.client_id` setting, still win over it: that's how a
    build points at staging. No client id is ever committed.
+
+#### Teams
+
+A team org (Team plan) shares repos, review assignments, skills, a config
+layer, a policy and an audit trail; the app syncs it from the cloud's
+`/v1/team/*` and caches it per org. Wire contract: docs/team.md. Config
+layer: docs/config.md; policy: docs/spaces.md "Org policy"; code:
+`usecases/team*.rs`, `crates/team-http`.
 
 #### Needs the future server
 

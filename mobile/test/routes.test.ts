@@ -12,10 +12,11 @@ const screens = (dir: string) =>
     .sort();
 
 describe('signed-in routes', () => {
-  it('has Home, a space, a space link, its sub-spaces, its files, Devices, Settings, the sheets and the /start redirect', () => {
+  it('has Home, a space, a space link, its sub-spaces, its files, Devices, Settings, the web /upgrade, the sheets and the /start redirect', () => {
     expect(screens(app)).toEqual([
       'accounts-sheet.tsx',
       'activity-sheet.tsx',
+      'automation/',
       'computer-picker.tsx',
       'computer/',
       'devices.tsx',
@@ -28,11 +29,19 @@ describe('signed-in routes', () => {
       'space/',
       'start.tsx',
       'sub-space/',
+      'upgrade.tsx',
     ]);
     expect(readdirSync(join(app, 'space'))).toEqual(['[id].tsx']);
     // A space link, https://theodore.cloud/s/<id> (docs/mobile.md "Space
     // links"): the space by its id on its host, else the missing state.
     expect(readdirSync(join(app, 's'))).toEqual(['[id].tsx']);
+    // /automation: where to set automation up; /automation/link?token=…: a
+    // Slack / Linear user linking their account
+    // (docs/automation.md "Triggers").
+    expect(readdirSync(join(app, 'automation')).sort()).toEqual([
+      'index.tsx',
+      'link.tsx',
+    ]);
     // A file of a space on its host: /file/<space>?path=…&host=…, pushed
     // with Back (docs/mobile.md "Files").
     expect(readdirSync(join(app, 'file'))).toEqual(['[space].tsx']);
@@ -51,6 +60,7 @@ describe('signed-in routes', () => {
     // Settings at /settings, its drill-down pages under it.
     expect(readdirSync(join(app, 'settings')).sort()).toEqual([
       'about.tsx',
+      'cloud.tsx',
       'collected.tsx',
       'device.tsx',
       'index.tsx',
@@ -71,6 +81,7 @@ describe('signed-in routes', () => {
       'settings/organization',
       'settings/device',
       'settings/about',
+      'settings/cloud',
       'start',
       'model-picker',
       'computer-picker',

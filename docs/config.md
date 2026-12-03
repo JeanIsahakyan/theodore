@@ -1,19 +1,29 @@
 # Project config
 
-One YAML file, in three layers. Later layers win, key by key; a list
+One YAML file, in four layers. Later layers win, key by key; a list
 replaces the earlier list instead of extending it.
 
 ```
+<data>/team/<org>/config.yaml           org      your team org's, synced from the cloud
 ~/.theodore/config.yaml                 global   your defaults, every project
 <repo>/.theodore/config.yaml            repo     in the repo, shared with the team
 <repo>/.theodore/config.local.yaml      local    personal, gitignored
 ```
 
 ```
-global ──▶ repo ──▶ local ──▶ effective config
-             │
-             └─ commands here need your approval (§5)
+org ──▶ global ──▶ repo ──▶ local ──▶ effective config
+ │                   │
+ └───────────────────┴─ commands here need your approval (§5)
 ```
+
+- **Org** exists only while the active account's organization is a team
+  (docs/team.md). Its admins edit it in Settings → Organization → Config
+  (checked with this parser before saving); the app syncs it and keeps it
+  in `<data>/team/<org>/config.yaml`, with `<data>/team/active` naming the
+  org, so it applies offline too. It is the lowest layer: your own files
+  override it key by key. Like a repo's file, it may not set
+  `code_intel.lsp`, and its machine-wide `code_intel` keys are ignored.
+  Project settings → Spaces shows its values as "Org config".
 
 - **Global** sits in Theodore's data directory (`THEODORE_DATA_DIR`, by
   default `~/.theodore`, `~/.theodore-<env>` in a staging, nightly or dev
@@ -367,11 +377,12 @@ variables there directly.
 
 ## 5. Trust
 
-A repo's file is written by whoever can push to the repo, so commands from
-the **repo** layer run only after you allow them. Gated: `spaces.setup`,
+A repo's file is written by whoever can push to the repo, and an org's by
+its admins, so commands from the **repo** and **org** layers run only after
+you allow them, as one set per project. Gated: `spaces.setup`,
 `spaces.run`, `spaces.check`, `spaces.archive` and every `spaces.env` key,
-whenever their effective value comes from the repo layer. Commands set in
-your global or local file run without asking.
+whenever their effective value comes from the repo or the org layer.
+Commands set in your global or local file run without asking.
 
 ```
 repo commands in effect ─▶ sha256 ─▶ allowed for this project? ─yes─▶ run

@@ -69,6 +69,15 @@ export function SheetHeading({ children }: { children: string }) {
   );
 }
 
+/** A muted line under rows: "Set by Acme" (a team policy hides some). */
+export function SheetNote({ children }: { children: string }) {
+  return (
+    <Text className="px-5 pt-2 pb-1 text-[13px] text-muted-foreground">
+      {children}
+    </Text>
+  );
+}
+
 export function SheetDivider() {
   return <View className="mx-5 my-2 h-px bg-border" />;
 }

@@ -36,9 +36,15 @@ mod activity_tests;
 #[cfg(test)]
 mod attachments_tests;
 #[cfg(test)]
+mod cloud_secrets_tests;
+#[cfg(test)]
 mod code_intel_tests;
 #[cfg(test)]
+mod fleet_cloud_tests;
+#[cfg(test)]
 mod fleet_tests;
+#[cfg(test)]
+mod team_tests;
 
 #[cfg(test)]
 mod git_integration_tests;
@@ -94,6 +100,8 @@ mod space_queue_tests;
 #[cfg(test)]
 mod space_restart_tests;
 #[cfg(test)]
+mod space_source_tests;
+#[cfg(test)]
 mod space_tasks_tests;
 #[cfg(test)]
 mod space_tools_tests;
@@ -114,6 +122,7 @@ pub use error::{AppError, AppResult, GrouperError};
 pub use snapshot::PrSnapshot;
 pub use usecases::account::{AccountGate, resolve_client_id};
 pub use usecases::code_intel::{CodeEdits, CodeRoot, CodeScope, LspPolicy, code_prompt};
+pub use usecases::fleet_shard::{CloudPreset, HostHooks, PresetPin, ShardAuth};
 pub use usecases::grouping::{SymbolLinkLimits, symbol_links};
 pub use usecases::open_pr::parse_pr_ref;
 pub use usecases::space_restart::{PAUSE_BUDGET, RestartPaused, continuation_text};

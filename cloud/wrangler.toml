@@ -15,9 +15,10 @@
 # too, and everything is built from the request's host.
 #
 # Account: Theodore's own Cloudflare account (docs/cloud.md "Accounts"); its
-# id is only in the CLOUDFLARE_ACCOUNT_ID GitHub secret. The single
-# migration below (v1, new_sqlite_classes) is all a fresh account needs:
-# no renames or deletes.
+# id is only in the CLOUDFLARE_ACCOUNT_ID GitHub secret. The migrations
+# below (v1 OrgHub, plans-v1 Plans, v2 the SpaceContainer classes, v3
+# UserVault, team-v1 OrgTeam, automation-v1 AutomationDirectory; only
+# new_sqlite_classes) are all a fresh account needs: no renames or deletes.
 #
 # Telemetry (docs/telemetry.md "Cloud"): THEODORE_OTLP_ENDPOINT (var, per
 # environment) and the secret THEODORE_OTLP_HEADERS ("api-key=<license key>"),
@@ -41,6 +42,76 @@ workers_dev = true
 name = "ORG_HUB"
 class_name = "OrgHub"
 
+# Plans, billing and quotas (docs/plans.md, docs/cloud.md "Plans"): one
+# Durable Object per org holding its subscription, metering ledger and
+# running-space leases, apart from ORG_HUB on purpose (a hub can lose its
+# storage; the ledger must not). Its class comes in with the plans-v1
+# migration below. PLANS_ENFORCE (var, per environment): "on" refuses over a
+# plan limit; anything else keeps today's limits and only logs
+# `plan would refuse`. It stays "off" until the owner flips it.
+[[durable_objects.bindings]]
+name = "PLANS"
+class_name = "Plans"
+
+# Cloud spaces (docs/cloud.md "Cloud spaces: containers"): one SpaceContainer
+# DO per cloud space, one class per machine size, each with its own
+# [[containers]] entry below. Off until CLOUD_SPACES = "1".
+[[durable_objects.bindings]]
+name = "SPACE_SMALL"
+class_name = "SpaceContainerSmall"
+
+[[durable_objects.bindings]]
+name = "SPACE_STANDARD"
+class_name = "SpaceContainerStandard"
+
+[[durable_objects.bindings]]
+name = "SPACE_LARGE"
+class_name = "SpaceContainerLarge"
+
+# The image: `image` is relative to this file; the build context is the
+# repo root (the host is built from the Rust workspace). wrangler builds it
+# with the local Docker on deploy and on `wrangler dev`. `max_instances`
+# caps the cost per size; raise it on purpose. Containers aren't inherited
+# by environments: each repeats these three.
+[[containers]]
+class_name = "SpaceContainerSmall"
+image = "./containers/space/Dockerfile"
+image_build_context = ".."
+instance_type = "standard-1"
+max_instances = 20
+
+[[containers]]
+class_name = "SpaceContainerStandard"
+image = "./containers/space/Dockerfile"
+image_build_context = ".."
+instance_type = "standard-2"
+max_instances = 10
+
+[[containers]]
+class_name = "SpaceContainerLarge"
+image = "./containers/space/Dockerfile"
+image_build_context = ".."
+instance_type = "standard-4"
+max_instances = 5
+
+# The team store, one Durable Object per org (docs/cloud.md "Team").
+[[durable_objects.bindings]]
+name = "ORG_TEAM"
+class_name = "OrgTeam"
+
+# Automation (docs/automation.md): one directory DO ("global"). Off until the
+# AUTOMATION_KEY_WRAP secret (≥ 32 chars) is set; each provider is off until
+# its secrets are (GITHUB_*, LINEAR_*, SLACK_*: docs/automation.md "Secrets
+# and setup").
+[[durable_objects.bindings]]
+name = "AUTOMATION"
+class_name = "AutomationDirectory"
+
+# Automation's schedules, deliveries and live runs (the `scheduled` handler).
+# Triggers aren't inherited either: each environment repeats them.
+[triggers]
+crons = ["*/5 * * * *"]
+
 # File transfer between devices (docs/cloud.md "Blobs"): encrypted chunks
 # in R2 under blobs/, dropped after 24 h by a lifecycle rule. The buckets and
 # the rule are made once by hand (docs/cloud.md "One-time setup"); a deploy
@@ -48,6 +119,29 @@ class_name = "OrgHub"
 [[r2_buckets]]
 binding = "BLOBS"
 bucket_name = "theodore-blobs"
+
+# Cloud spaces' state bundles and clone caches (docs/cloud.md "Cloud spaces:
+# containers"): cloud-state/ kept until the space is archived or the
+# account deleted, cloud-cache/ dropped after 30 days by a lifecycle rule.
+# Made once by hand, like the blob buckets.
+[[r2_buckets]]
+binding = "CLOUD_STATE"
+bucket_name = "theodore-cloud-state"
+
+# Feature flags (src/features.ts, docs/cloud-launch.md "Flags"): each off
+# unless "1", per environment below. Off: the feature's routes answer 404 and
+# nothing of it reaches a client or a third party. CLOUD_SPACES off also
+# deploys without the [[containers]] (scripts/deploy-config.mjs, cloud.yml).
+# Cloud spaces are off unless "1" (src/cloud/ports.ts). GITHUB_APP_ID goes
+# here per environment when the App is set up; its private key is the
+# secret GITHUB_APP_PRIVATE_KEY. CLOUD_PUBLIC_URL: the Worker's origin as a
+# container reaches it (THEODORE_CLOUD_URL, egress allowlist).
+[vars]
+CLOUD_SPACES = "0"
+PLANS_BILLING = "0"
+AUTOMATION_ENABLED = "0"
+TEAM = "0"
+# GITHUB_APP_ID = ""
 
 # Rate limits (src/index.ts): per client IP for the routes without a session,
 # per user for the org routes, per client IP (tight) for the telemetry relay
@@ -67,9 +161,39 @@ name = "RL_TELEMETRY"
 namespace_id = "1003"
 simple = { limit = 10, period = 60 }
 
+# Cloud spaces' vault (docs/cloud.md "Vault"): one UserVault per user, holding
+# the user's encrypted agent tokens. Needs the secret CLOUD_SECRETS_KEK
+# (≥ 32 chars, `openssl rand -base64 48`; losing it loses every stored token).
+[[durable_objects.bindings]]
+name = "USER_VAULT"
+class_name = "UserVault"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["OrgHub"]
+
+[[migrations]]
+tag = "plans-v1"
+new_sqlite_classes = ["Plans"]
+
+# Cloud spaces' containers (docs/cloud.md "Cloud spaces: containers").
+# The vault part adds UserVault to its own migration (v3) after this one.
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["SpaceContainerSmall", "SpaceContainerStandard", "SpaceContainerLarge"]
+
+[[migrations]]
+tag = "v3"
+new_sqlite_classes = ["UserVault"]
+
+[[migrations]]
+tag = "team-v1"
+new_sqlite_classes = ["OrgTeam"]
+
+[[migrations]]
+tag = "automation-v1"
+new_sqlite_classes = ["AutomationDirectory"]
+
 
 [env.staging]
 name = "theodore-cloud-staging"
@@ -78,10 +202,25 @@ routes = [
   { pattern = "api-staging.theodore.cloud", custom_domain = true },
   { pattern = "mcp-staging.theodore.cloud", custom_domain = true },
 ]
-vars = { WORKOS_CLIENT_ID = "client_01M5RM1W36AHHEGBE37QD3PS6K", WORKOS_API_BASE = "https://api.workos.com", WEB_ORIGINS = "https://app-staging.theodore.cloud,https://theodore-web-staging.prd-instance.workers.dev", THEODORE_ENV = "staging", THEODORE_OTLP_ENDPOINT = "https://otlp.nr-data.net" }
-durable_objects.bindings = [{ name = "ORG_HUB", class_name = "OrgHub" }]
+vars = { WORKOS_CLIENT_ID = "client_01M5RM1W36AHHEGBE37QD3PS6K", WORKOS_API_BASE = "https://api.workos.com", WEB_ORIGINS = "https://app-staging.theodore.cloud,https://theodore-web-staging.prd-instance.workers.dev", THEODORE_ENV = "staging", THEODORE_OTLP_ENDPOINT = "https://otlp.nr-data.net", PLANS_ENFORCE = "off", CLOUD_SPACES = "0", PLANS_BILLING = "0", AUTOMATION_ENABLED = "0", TEAM = "0", CLOUD_PUBLIC_URL = "https://api-staging.theodore.cloud", AUTOMATION_PUBLIC_ORIGIN = "https://api-staging.theodore.cloud" }
+durable_objects.bindings = [
+  { name = "ORG_HUB", class_name = "OrgHub" },
+  { name = "PLANS", class_name = "Plans" },
+  { name = "SPACE_SMALL", class_name = "SpaceContainerSmall" },
+  { name = "SPACE_STANDARD", class_name = "SpaceContainerStandard" },
+  { name = "SPACE_LARGE", class_name = "SpaceContainerLarge" },
+  { name = "USER_VAULT", class_name = "UserVault" },
+  { name = "ORG_TEAM", class_name = "OrgTeam" },
+  { name = "AUTOMATION", class_name = "AutomationDirectory" },
+]
+triggers = { crons = ["*/5 * * * *"] }
 kv_namespaces = [{ binding = "OAUTH_KV", id = "d00023fd789b4d328987101f5615eabe" }]
-r2_buckets = [{ binding = "BLOBS", bucket_name = "theodore-blobs-staging" }]
+r2_buckets = [{ binding = "BLOBS", bucket_name = "theodore-blobs-staging" }, { binding = "CLOUD_STATE", bucket_name = "theodore-cloud-state-staging" }]
+containers = [
+  { class_name = "SpaceContainerSmall", image = "./containers/space/Dockerfile", image_build_context = "..", instance_type = "standard-1", max_instances = 20 },
+  { class_name = "SpaceContainerStandard", image = "./containers/space/Dockerfile", image_build_context = "..", instance_type = "standard-2", max_instances = 10 },
+  { class_name = "SpaceContainerLarge", image = "./containers/space/Dockerfile", image_build_context = "..", instance_type = "standard-4", max_instances = 5 },
+]
 ratelimits = [
   { name = "RL_PUBLIC", namespace_id = "1101", simple = { limit = 30, period = 60 } },
   { name = "RL_USER", namespace_id = "1102", simple = { limit = 120, period = 60 } },
@@ -95,10 +234,25 @@ routes = [
   { pattern = "api.theodore.cloud", custom_domain = true },
   { pattern = "mcp.theodore.cloud", custom_domain = true },
 ]
-vars = { WORKOS_CLIENT_ID = "client_01M5RMBK860S2JJZNWJDDSH0BM", WORKOS_API_BASE = "https://api.workos.com", WEB_ORIGINS = "https://app.theodore.cloud,https://theodore-web.prd-instance.workers.dev", THEODORE_ENV = "production", THEODORE_OTLP_ENDPOINT = "https://otlp.nr-data.net" }
-durable_objects.bindings = [{ name = "ORG_HUB", class_name = "OrgHub" }]
+vars = { WORKOS_CLIENT_ID = "client_01M5RMBK860S2JJZNWJDDSH0BM", WORKOS_API_BASE = "https://api.workos.com", WEB_ORIGINS = "https://app.theodore.cloud,https://theodore-web.prd-instance.workers.dev", THEODORE_ENV = "production", THEODORE_OTLP_ENDPOINT = "https://otlp.nr-data.net", PLANS_ENFORCE = "off", CLOUD_SPACES = "0", PLANS_BILLING = "0", AUTOMATION_ENABLED = "0", TEAM = "0", CLOUD_PUBLIC_URL = "https://api.theodore.cloud", AUTOMATION_PUBLIC_ORIGIN = "https://api.theodore.cloud" }
+durable_objects.bindings = [
+  { name = "ORG_HUB", class_name = "OrgHub" },
+  { name = "PLANS", class_name = "Plans" },
+  { name = "SPACE_SMALL", class_name = "SpaceContainerSmall" },
+  { name = "SPACE_STANDARD", class_name = "SpaceContainerStandard" },
+  { name = "SPACE_LARGE", class_name = "SpaceContainerLarge" },
+  { name = "USER_VAULT", class_name = "UserVault" },
+  { name = "ORG_TEAM", class_name = "OrgTeam" },
+  { name = "AUTOMATION", class_name = "AutomationDirectory" },
+]
+triggers = { crons = ["*/5 * * * *"] }
 kv_namespaces = [{ binding = "OAUTH_KV", id = "a0ab89d8642a472f92b7a70211f8bb1c" }]
-r2_buckets = [{ binding = "BLOBS", bucket_name = "theodore-blobs" }]
+r2_buckets = [{ binding = "BLOBS", bucket_name = "theodore-blobs" }, { binding = "CLOUD_STATE", bucket_name = "theodore-cloud-state" }]
+containers = [
+  { class_name = "SpaceContainerSmall", image = "./containers/space/Dockerfile", image_build_context = "..", instance_type = "standard-1", max_instances = 20 },
+  { class_name = "SpaceContainerStandard", image = "./containers/space/Dockerfile", image_build_context = "..", instance_type = "standard-2", max_instances = 10 },
+  { class_name = "SpaceContainerLarge", image = "./containers/space/Dockerfile", image_build_context = "..", instance_type = "standard-4", max_instances = 5 },
+]
 ratelimits = [
   { name = "RL_PUBLIC", namespace_id = "1201", simple = { limit = 30, period = 60 } },
   { name = "RL_USER", namespace_id = "1202", simple = { limit = 120, period = 60 } },
@@ -112,10 +266,25 @@ ratelimits = [
 # MCP_KEY_WRAP secret (docs/cloud.md "MCP").
 [env.local]
 name = "theodore-cloud-local"
-vars = { WORKOS_CLIENT_ID = "client_01M5RM1W36AHHEGBE37QD3PS6K", WORKOS_API_BASE = "https://api.workos.com", THEODORE_ENV = "local" }
-durable_objects.bindings = [{ name = "ORG_HUB", class_name = "OrgHub" }]
+vars = { WORKOS_CLIENT_ID = "client_01M5RM1W36AHHEGBE37QD3PS6K", WORKOS_API_BASE = "https://api.workos.com", THEODORE_ENV = "local", PLANS_ENFORCE = "off", CLOUD_SPACES = "0", PLANS_BILLING = "1", AUTOMATION_ENABLED = "1", TEAM = "1", TEAM_ORGS = "*", AUTOMATION_PUBLIC_ORIGIN = "http://localhost:8787" }
+durable_objects.bindings = [
+  { name = "ORG_HUB", class_name = "OrgHub" },
+  { name = "PLANS", class_name = "Plans" },
+  { name = "SPACE_SMALL", class_name = "SpaceContainerSmall" },
+  { name = "SPACE_STANDARD", class_name = "SpaceContainerStandard" },
+  { name = "SPACE_LARGE", class_name = "SpaceContainerLarge" },
+  { name = "USER_VAULT", class_name = "UserVault" },
+  { name = "ORG_TEAM", class_name = "OrgTeam" },
+  { name = "AUTOMATION", class_name = "AutomationDirectory" },
+]
+triggers = { crons = ["*/5 * * * *"] }
 kv_namespaces = [{ binding = "OAUTH_KV", id = "local-oauth-kv" }]
-r2_buckets = [{ binding = "BLOBS", bucket_name = "theodore-blobs-local" }]
+r2_buckets = [{ binding = "BLOBS", bucket_name = "theodore-blobs-local" }, { binding = "CLOUD_STATE", bucket_name = "theodore-cloud-state-local" }]
+containers = [
+  { class_name = "SpaceContainerSmall", image = "./containers/space/Dockerfile", image_build_context = "..", instance_type = "standard-1", max_instances = 20 },
+  { class_name = "SpaceContainerStandard", image = "./containers/space/Dockerfile", image_build_context = "..", instance_type = "standard-2", max_instances = 10 },
+  { class_name = "SpaceContainerLarge", image = "./containers/space/Dockerfile", image_build_context = "..", instance_type = "standard-4", max_instances = 5 },
+]
 ratelimits = [
   { name = "RL_PUBLIC", namespace_id = "1901", simple = { limit = 30, period = 60 } },
   { name = "RL_USER", namespace_id = "1902", simple = { limit = 120, period = 60 } },

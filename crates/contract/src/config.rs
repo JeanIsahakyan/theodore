@@ -10,6 +10,10 @@ use theodore_domain::Millis;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, Type)]
 #[serde(rename_all = "snake_case")]
 pub enum ConfigLayer {
+    /// The team org's config (docs/team.md), synced from the Theodore
+    /// cloud: the lowest layer. Its commands need your approval, as the
+    /// repo layer's do.
+    Org,
     /// `~/.theodore/config.yaml`.
     Global,
     /// `<repo>/.theodore/config.yaml` (or the legacy `.review/config.yaml`):

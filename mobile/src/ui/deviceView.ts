@@ -3,6 +3,7 @@
  * Native), so the wording is tested and the same on iOS, Android and web.
  */
 import type { FleetDeviceView } from '../fleet/types';
+import { CLOUD_SUBTITLE, CLOUD_TRUST_NOTE, isCloud } from './cloud';
 import { MODE_LABEL, kindLabel, osLabel, sortDevices } from './logic';
 import type { ConfirmOptions } from './native/types';
 
@@ -22,8 +23,15 @@ export const CONNECTION_LABEL = {
 export function deviceLine(
   d: Pick<FleetDeviceView, 'os' | 'acceptsRemote' | 'maxMode'> & {
     agents: readonly { label: string }[];
+    kind?: string;
   },
 ): string {
+  // Theodore Cloud: no OS, no mode to cap; what it is, then its agents.
+  if (d.kind && isCloud(d.kind)) {
+    return d.agents.length > 0
+      ? `${CLOUD_SUBTITLE} · ${d.agents.map((a) => a.label).join(', ')}`
+      : CLOUD_SUBTITLE;
+  }
   const parts = [osLabel(d.os)];
   if (d.acceptsRemote) parts.push(`up to ${MODE_LABEL[d.maxMode]}`);
   if (d.agents.length > 0) parts.push(d.agents.map((a) => a.label).join(', '));
@@ -47,14 +55,15 @@ export const isComputer = (kind: string): boolean =>
   kind === 'desktop' || kind === 'daemon';
 
 export interface DeviceGroup {
-  key: 'computers' | 'clients';
+  key: 'cloud' | 'computers' | 'clients';
   title: string;
   devices: FleetDeviceView[];
 }
 
 /**
- * The Devices list: computers, then phones and browsers, each by
- * `sortDevices` (online first, then by name); empty groups left out.
+ * The Devices list: computers, then Theodore Cloud, then phones and
+ * browsers, each by `sortDevices` (online first, then by name); empty
+ * groups left out.
  */
 export function groupDevices(
   devices: readonly FleetDeviceView[],
@@ -67,9 +76,14 @@ export function groupDevices(
       devices: sorted.filter((d) => isComputer(d.kind)),
     },
     {
+      key: 'cloud',
+      title: 'Cloud',
+      devices: sorted.filter((d) => isCloud(d.kind)),
+    },
+    {
       key: 'clients',
       title: 'Phones and browsers',
-      devices: sorted.filter((d) => !isComputer(d.kind)),
+      devices: sorted.filter((d) => !isComputer(d.kind) && !isCloud(d.kind)),
     },
   ];
   return groups.filter((g) => g.devices.length > 0);
@@ -106,8 +120,15 @@ export function fingerprintLines(value: string): string[] {
  * action names the device.
  */
 export function trustPrompt(
-  d: Pick<FleetDeviceView, 'name' | 'fingerprint'>,
+  d: Pick<FleetDeviceView, 'name' | 'fingerprint'> & { kind?: string },
 ): ConfirmOptions {
+  if (d.kind && isCloud(d.kind)) {
+    return {
+      title: `Trust ${d.name}?`,
+      message: `${d.fingerprint}\n\n${CLOUD_TRUST_NOTE}`,
+      confirmLabel: `Trust ${d.name}`,
+    };
+  }
   return {
     title: `Make sure ${d.name} shows the same fingerprint:`,
     message: `${d.fingerprint}\n\nA trusted device can start and steer spaces, within the highest mode it is allowed.`,

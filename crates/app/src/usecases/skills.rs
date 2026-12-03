@@ -163,7 +163,18 @@ pub(crate) fn resolve_skill_content(
     id: &str,
     worktree: &Path,
     claude_home: &Path,
+    org: Option<&Path>,
 ) -> Option<String> {
+    if let Some(name) = org_skill_name(id) {
+        // Yours or the repo's of that name win; a built-in doesn't.
+        return [
+            claude_home.join(name),
+            worktree.join(".claude/skills").join(name),
+        ]
+        .into_iter()
+        .find_map(|d| std::fs::read_to_string(d.join("SKILL.md")).ok())
+        .or_else(|| read_org_skill(org?, name));
+    }
     if is_valid_skill_id(id) {
         if let Ok(s) = std::fs::read_to_string(claude_home.join(id).join("SKILL.md")) {
             return Some(s);
@@ -178,9 +189,20 @@ pub(crate) fn resolve_skill_content(
 }
 
 /// A space's `SKILL.md` for `id`: yours (`claude_home`) first, then the
-/// space worktree's own `.claude/skills`. No built-ins — they are review
-/// skills that report through Theodore's review tools.
-pub(crate) fn space_skill_content(id: &str, worktree: &Path, claude_home: &Path) -> Option<String> {
+/// space worktree's own `.claude/skills`, then for `org:<name>` the team
+/// org's (`org`: `<data>/team/<org>/skills`), which a local skill of the
+/// same name overrides. No built-ins — they are review skills that report
+/// through Theodore's review tools.
+pub(crate) fn space_skill_content(
+    id: &str,
+    worktree: &Path,
+    claude_home: &Path,
+    org: Option<&Path>,
+) -> Option<String> {
+    if let Some(name) = org_skill_name(id) {
+        return space_skill_content(name, worktree, claude_home, None)
+            .or_else(|| read_org_skill(org?, name));
+    }
     if !is_valid_skill_id(id) {
         return None;
     }
@@ -189,6 +211,45 @@ pub(crate) fn space_skill_content(id: &str, worktree: &Path, claude_home: &Path)
             std::fs::read_to_string(worktree.join(".claude/skills").join(id).join("SKILL.md"))
         })
         .ok()
+}
+
+/// The prefix of an org skill's id: `org:<name>`.
+pub(crate) const ORG_PREFIX: &str = "org:";
+
+/// `org:<name>` ─▶ `<name>`, when it's a valid org skill name.
+pub(crate) fn org_skill_name(id: &str) -> Option<&str> {
+    id.strip_prefix(ORG_PREFIX)
+        .filter(|n| crate::usecases::team::is_valid_skill_name(n))
+}
+
+fn read_org_skill(org: &Path, name: &str) -> Option<String> {
+    std::fs::read_to_string(org.join(name).join("SKILL.md")).ok()
+}
+
+/// The team org's skills (`<org>/<name>/SKILL.md`) as `org:<name>`, except
+/// those a skill already listed in `local` (same name) overrides.
+fn org_skills(org: Option<&Path>, local: &[SkillInfo]) -> Vec<SkillInfo> {
+    let Some(org) = org else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    let Ok(entries) = std::fs::read_dir(org) else {
+        return out;
+    };
+    for entry in entries.flatten() {
+        let Some(name) = entry.file_name().to_str().map(str::to_string) else {
+            continue;
+        };
+        if !crate::usecases::team::is_valid_skill_name(&name) || local.iter().any(|s| s.id == name)
+        {
+            continue;
+        }
+        if let Some(content) = read_org_skill(org, &name) {
+            out.push(skill_info(&format!("{ORG_PREFIX}{name}"), &content, "org"));
+        }
+    }
+    out.sort_by(|a, b| a.id.cmp(&b.id));
+    out
 }
 
 /// `/<id> [task]` at the start of a space message → that turn's prompt
@@ -204,7 +265,7 @@ pub(crate) fn expand_skill(
         Some(i) => (&body[..i], body[i..].trim()),
         None => (body, ""),
     };
-    if !is_valid_skill_id(id) {
+    if !is_valid_skill_id(id) && org_skill_name(id).is_none() {
         return None;
     }
     let content = lookup(id)?;
@@ -248,6 +309,9 @@ impl Core {
             }
         }
 
+        let org = org_skills(self.team_org_skills_dir().as_deref(), &out);
+        out.extend(org);
+
         // A built-in you or the repo forked is replaced by that copy.
         let forked: std::collections::HashSet<String> = out
             .iter()
@@ -272,6 +336,8 @@ impl Core {
             &Path::new(&space.worktree).join(".claude/skills"),
             &format!("{label} · .claude/skills"),
         ));
+        let org = org_skills(self.team_org_skills_dir().as_deref(), &out);
+        out.extend(org);
         Ok(out)
     }
 
@@ -302,12 +368,26 @@ impl Core {
                 }
             }
         }
+        let org = org_skills(self.team_org_skills_dir().as_deref(), &out);
+        out.extend(org);
         Ok(out)
     }
 
     /// `SKILL.md` text for `id`, in precedence order: `~/.claude/skills`,
     /// the open PR's own `.claude/skills`, then the built-in (read-only).
     pub async fn get_skill(&self, id: &str, pr: Option<PrId>) -> AppResult<SkillBody> {
+        if let Some(name) = org_skill_name(id)
+            && let Some(content) = self
+                .team_org_skills_dir()
+                .and_then(|dir| read_org_skill(&dir, name))
+        {
+            // Edited in Settings → Organization, not here.
+            return Ok(SkillBody {
+                info: skill_info(id, &content, "org"),
+                body: content,
+                editable: false,
+            });
+        }
         if !is_valid_skill_id(id) {
             return self.builtin_skill(id);
         }
@@ -456,7 +536,7 @@ mod skill_id_tests {
 
 #[cfg(test)]
 mod expand_skill_tests {
-    use super::{expand_skill, space_skill_content};
+    use super::{expand_skill, org_skills, resolve_skill_content, space_skill_content};
 
     fn lookup(id: &str) -> Option<String> {
         (id == "polish").then(|| "---\nname: polish\n---\nTighten the code.\n".to_string())
@@ -529,10 +609,52 @@ mod expand_skill_tests {
         put(home.path(), "both", "mine");
         put(&wt.path().join(".claude/skills"), "both", "repo's");
         put(&wt.path().join(".claude/skills"), "repo-only", "repo's");
-        let get = |id| space_skill_content(id, wt.path(), home.path());
+        let get = |id| space_skill_content(id, wt.path(), home.path(), None);
         assert_eq!(get("both").as_deref(), Some("mine"));
         assert_eq!(get("repo-only").as_deref(), Some("repo's"));
         assert_eq!(get("bugs"), None);
         assert_eq!(get("../x"), None);
+    }
+
+    #[test]
+    fn org_skills_are_offered_as_org_name_and_a_local_one_wins() {
+        let home = tempfile::tempdir().unwrap();
+        let wt = tempfile::tempdir().unwrap();
+        let org = tempfile::tempdir().unwrap();
+        let put = |root: &std::path::Path, id: &str, body: &str| {
+            std::fs::create_dir_all(root.join(id)).unwrap();
+            std::fs::write(root.join(id).join("SKILL.md"), body).unwrap();
+        };
+        put(org.path(), "lint", "---\nname: org:lint\n---\norg's lint");
+        put(org.path(), "deploy", "org's deploy");
+        put(org.path(), "Bad_Name", "skipped");
+        put(home.path(), "deploy", "my deploy");
+        let get = |id: &str| space_skill_content(id, wt.path(), home.path(), Some(org.path()));
+        assert_eq!(
+            get("org:lint").as_deref(),
+            Some("---\nname: org:lint\n---\norg's lint")
+        );
+        assert_eq!(get("org:deploy").as_deref(), Some("my deploy"));
+        assert_eq!(get("org:nope"), None);
+        assert_eq!(get("org:../x"), None);
+        assert_eq!(
+            space_skill_content("org:lint", wt.path(), home.path(), None),
+            None
+        );
+        assert_eq!(
+            resolve_skill_content("org:lint", wt.path(), home.path(), Some(org.path())).as_deref(),
+            Some("---\nname: org:lint\n---\norg's lint")
+        );
+        let local = vec![super::skill_info("deploy", "x", "~/.claude/skills")];
+        let ids: Vec<String> = org_skills(Some(org.path()), &local)
+            .into_iter()
+            .map(|s| s.id)
+            .collect();
+        assert_eq!(ids, ["org:lint"]);
+        let expanded = expand_skill("/org:lint check it", get).unwrap();
+        assert!(
+            expanded.starts_with("Use the `org:lint` skill."),
+            "{expanded}"
+        );
     }
 }

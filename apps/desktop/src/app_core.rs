@@ -402,6 +402,18 @@ fn err(e: AppError) -> CommandError {
         // The UI shows the sign-in screen on this code (plan §6.12).
         AppError::AccountRequired => "account_required",
         AppError::OfflineNotCached => "offline_not_cached",
+        // Dotted, as logged: the UI tells `team.plan_required` (upgrade),
+        // `team.forbidden`, `team.network` (offline) and the rest apart.
+        AppError::Team(_) => e.code(),
+        AppError::PolicyBlocked(_) => "team.policy_blocked",
+        // The cloud's own code (`automation.*`, `plan.*`, `cloud.*`): the
+        // automation pages say it in place.
+        AppError::Cloud(c) => {
+            return CommandError {
+                code: c.code(),
+                message: e.user_message(),
+            };
+        }
     };
     let message = match &e {
         AppError::Host(HostError::RateLimited { reset_at }) => {
@@ -1347,6 +1359,102 @@ impl CoreApi for AppCore {
     async fn account_accounts(&self) -> Result<AccountStatus, CommandError> {
         self.core.account_accounts().await.map_err(err)
     }
+    async fn team_view(&self) -> Result<theodore_contract::TeamView, CommandError> {
+        self.core.team_view().await.map_err(err)
+    }
+    async fn team_refresh(&self) -> Result<theodore_contract::TeamView, CommandError> {
+        self.core.team_refresh().await.map_err(err)
+    }
+    async fn team_create(
+        &self,
+        req: theodore_contract::TeamCreateRequest,
+    ) -> Result<theodore_contract::TeamView, CommandError> {
+        self.core.team_create(&req.name).await.map_err(err)
+    }
+    async fn team_leave(&self) -> Result<theodore_contract::TeamView, CommandError> {
+        self.core.team_leave().await.map_err(err)
+    }
+    async fn team_members(&self) -> Result<theodore_contract::TeamMembers, CommandError> {
+        self.core.team_members().await.map_err(err)
+    }
+    async fn team_invite(
+        &self,
+        req: theodore_contract::TeamInviteRequest,
+    ) -> Result<theodore_contract::TeamInvite, CommandError> {
+        self.core.team_invite(req).await.map_err(err)
+    }
+    async fn team_revoke_invite(&self, id: String) -> Result<(), CommandError> {
+        self.core.team_revoke_invite(&id).await.map_err(err)
+    }
+    async fn team_set_role(
+        &self,
+        req: theodore_contract::TeamSetRoleRequest,
+    ) -> Result<theodore_contract::TeamMember, CommandError> {
+        self.core.team_set_role(req).await.map_err(err)
+    }
+    async fn team_remove_member(&self, user_id: String) -> Result<(), CommandError> {
+        self.core.team_remove_member(&user_id).await.map_err(err)
+    }
+    async fn team_set_repos(
+        &self,
+        repos: Vec<String>,
+    ) -> Result<theodore_contract::TeamView, CommandError> {
+        self.core.team_set_repos(repos).await.map_err(err)
+    }
+    async fn team_assign(
+        &self,
+        req: theodore_contract::TeamAssignRequest,
+    ) -> Result<theodore_contract::TeamView, CommandError> {
+        self.core.team_assign(req).await.map_err(err)
+    }
+    async fn team_put_skill(
+        &self,
+        req: theodore_contract::TeamSkillRequest,
+    ) -> Result<theodore_contract::TeamView, CommandError> {
+        self.core.team_put_skill(req).await.map_err(err)
+    }
+    async fn team_delete_skill(
+        &self,
+        name: String,
+    ) -> Result<theodore_contract::TeamView, CommandError> {
+        self.core.team_delete_skill(&name).await.map_err(err)
+    }
+    async fn team_check_config(
+        &self,
+        yaml: String,
+    ) -> Result<theodore_contract::TeamConfigCheck, CommandError> {
+        self.core.team_check_config(&yaml).await.map_err(err)
+    }
+    async fn team_set_config(
+        &self,
+        yaml: Option<String>,
+    ) -> Result<theodore_contract::TeamView, CommandError> {
+        self.core.team_set_config(yaml).await.map_err(err)
+    }
+    async fn team_set_policy(
+        &self,
+        policy: theodore_contract::TeamPolicy,
+    ) -> Result<theodore_contract::TeamView, CommandError> {
+        self.core.team_set_policy(policy).await.map_err(err)
+    }
+    async fn team_audit(
+        &self,
+        query: theodore_contract::AuditQuery,
+    ) -> Result<theodore_contract::AuditPage, CommandError> {
+        self.core.team_audit(query).await.map_err(err)
+    }
+    async fn team_inbox(&self) -> Result<Vec<theodore_contract::TeamRepoPrs>, CommandError> {
+        self.core.team_inbox().await.map_err(err)
+    }
+    async fn team_audit_export(
+        &self,
+        req: theodore_contract::TeamAuditExportRequest,
+    ) -> Result<Vec<u8>, CommandError> {
+        self.core
+            .team_audit_export(req.query, req.format)
+            .await
+            .map_err(err)
+    }
     async fn account_switch(
         &self,
         req: theodore_contract::AccountSwitchRequest,
@@ -1358,6 +1466,37 @@ impl CoreApi for AppCore {
     }
     async fn account_delete(&self) -> Result<AccountStatus, CommandError> {
         self.core.account_delete().await.map_err(err)
+    }
+    async fn account_plan(&self) -> Result<Option<theodore_contract::AccountPlan>, CommandError> {
+        self.core.account_plan().await.map_err(err)
+    }
+    async fn account_billing_portal(&self) -> Result<String, CommandError> {
+        self.core.account_billing_portal().await.map_err(err)
+    }
+    async fn cloud_secrets(&self) -> Result<theodore_contract::CloudSecretsStatus, CommandError> {
+        self.core.cloud_secrets().await.map_err(err)
+    }
+    async fn cloud_secret_put(
+        &self,
+        req: theodore_contract::CloudSecretPutRequest,
+    ) -> Result<theodore_contract::CloudSecretsStatus, CommandError> {
+        self.core.cloud_secret_put(req).await.map_err(err)
+    }
+    async fn cloud_secret_remove(
+        &self,
+        agent: String,
+    ) -> Result<theodore_contract::CloudSecretsStatus, CommandError> {
+        self.core.cloud_secret_remove(agent).await.map_err(err)
+    }
+    async fn cloud_github_link(
+        &self,
+    ) -> Result<theodore_contract::CloudSecretsStatus, CommandError> {
+        self.core.cloud_github_link().await.map_err(err)
+    }
+    async fn cloud_github_unlink(
+        &self,
+    ) -> Result<theodore_contract::CloudSecretsStatus, CommandError> {
+        self.core.cloud_github_unlink().await.map_err(err)
     }
     async fn account_sign_in_callback(&self, url: String) -> bool {
         !matches!(
@@ -1406,8 +1545,12 @@ impl CoreApi for AppCore {
     async fn fleet_start_space(
         &self,
         req: theodore_contract::FleetStartRequest,
+        machine: Option<theodore_contract::FleetMachineSize>,
     ) -> Result<theodore_contract::FleetRemoteSpace, CommandError> {
-        self.core.fleet_start_space(req).await.map_err(err)
+        self.core
+            .fleet_start_space_on(req, machine)
+            .await
+            .map_err(err)
     }
     async fn fleet_send(
         &self,
@@ -1463,6 +1606,61 @@ impl CoreApi for AppCore {
         req: theodore_contract::FleetAutoRequest,
     ) -> Result<theodore_contract::FleetStatus, CommandError> {
         self.core.fleet_set_auto(req).await.map_err(err)
+    }
+    async fn automation_status(&self) -> Result<theodore_contract::AutomationStatus, CommandError> {
+        self.core.automation_status().await.map_err(err)
+    }
+    async fn automation_connect(
+        &self,
+        provider: theodore_contract::AutomationProvider,
+    ) -> Result<String, CommandError> {
+        self.core.automation_connect(provider).await.map_err(err)
+    }
+    async fn automation_disconnect(
+        &self,
+        req: theodore_contract::AutomationDisconnectRequest,
+    ) -> Result<theodore_contract::AutomationStatus, CommandError> {
+        self.core.automation_disconnect(req).await.map_err(err)
+    }
+    async fn automation_repos(
+        &self,
+    ) -> Result<Vec<theodore_contract::AutomationRepo>, CommandError> {
+        self.core.automation_repos().await.map_err(err)
+    }
+    async fn automation_set_repo(
+        &self,
+        req: theodore_contract::AutomationRepoRequest,
+    ) -> Result<theodore_contract::AutomationRepo, CommandError> {
+        self.core.automation_set_repo(req).await.map_err(err)
+    }
+    async fn automation_schedules(
+        &self,
+    ) -> Result<Vec<theodore_contract::AutomationSchedule>, CommandError> {
+        self.core.automation_schedules().await.map_err(err)
+    }
+    async fn automation_save_schedule(
+        &self,
+        req: theodore_contract::AutomationScheduleRequest,
+    ) -> Result<theodore_contract::AutomationSchedule, CommandError> {
+        self.core.automation_save_schedule(req).await.map_err(err)
+    }
+    async fn automation_delete_schedule(&self, id: String) -> Result<(), CommandError> {
+        self.core.automation_delete_schedule(&id).await.map_err(err)
+    }
+    async fn automation_runs(
+        &self,
+        limit: u32,
+    ) -> Result<Vec<theodore_contract::AutomationRun>, CommandError> {
+        self.core.automation_runs(limit).await.map_err(err)
+    }
+    async fn automation_stop_run(&self, id: String) -> Result<(), CommandError> {
+        self.core.automation_stop_run(&id).await.map_err(err)
+    }
+    async fn automation_set_local(
+        &self,
+        on: bool,
+    ) -> Result<theodore_contract::AutomationStatus, CommandError> {
+        self.core.automation_set_local(on).await.map_err(err)
     }
 }
 

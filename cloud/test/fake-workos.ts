@@ -2,8 +2,10 @@
 import {
   WorkosError,
   type Authentication,
+  type Invitation,
   type Membership,
   type Organization,
+  type User,
   type Workos,
 } from '../src/workos';
 
@@ -32,16 +34,98 @@ export class FakeWorkos implements Workos {
     return this.orgs.find((o) => o.external_id === externalId) ?? null;
   }
 
-  async createOrganization(o: { name: string; externalId: string }) {
+  async createOrganization(o: { name: string; externalId?: string }) {
     this.calls.push(`createOrg ${o.name}`);
     this.check();
     this.beforeCreateOrg?.();
-    if (this.orgs.some((x) => x.external_id === o.externalId)) {
+    if (
+      o.externalId !== undefined &&
+      this.orgs.some((x) => x.external_id === o.externalId)
+    ) {
       throw new WorkosError(422, 'external_id_taken', 'taken');
     }
-    const org = { id: this.id('org'), name: o.name, external_id: o.externalId };
+    const org = {
+      id: this.id('org'),
+      name: o.name,
+      ...(o.externalId === undefined ? {} : { external_id: o.externalId }),
+    };
     this.orgs.push(org);
     return org;
+  }
+
+  /** Users' profiles by id; a user not here is `<id>@example.test`. */
+  users = new Map<string, User>();
+  invitations_: Invitation[] = [];
+
+  private profile(userId: string): User {
+    return (
+      this.users.get(userId) ?? { id: userId, email: `${userId}@example.test` }
+    );
+  }
+
+  async organizationUsers(organizationId: string) {
+    this.calls.push(`listOrgUsers ${organizationId}`);
+    this.check();
+    const ids = new Set(
+      this.memberships_
+        .filter((m) => m.organization_id === organizationId)
+        .map((m) => m.user_id),
+    );
+    return [...ids].map((id) => this.profile(id));
+  }
+
+  async updateMembership(o: { membershipId: string; roleSlug: string }) {
+    this.calls.push(`updateMembership ${o.roleSlug}`);
+    this.check();
+    const m = this.memberships_.find((x) => x.id === o.membershipId);
+    if (!m) throw new WorkosError(404, 'entity_not_found', 'no membership');
+    m.role = { slug: o.roleSlug };
+    return m;
+  }
+
+  async deleteMembership(membershipId: string) {
+    this.calls.push(`deleteMembership ${membershipId}`);
+    this.check();
+    this.memberships_ = this.memberships_.filter((m) => m.id !== membershipId);
+  }
+
+  async createInvitation(o: {
+    email: string;
+    organizationId: string;
+    inviterUserId: string;
+    roleSlug: string;
+  }) {
+    this.calls.push(`createInvitation ${o.roleSlug}`);
+    this.check();
+    const inv: Invitation = {
+      id: this.id('invitation'),
+      email: o.email,
+      state: 'pending',
+      organization_id: o.organizationId,
+      inviter_user_id: o.inviterUserId,
+      expires_at: new Date(this.inviteExpiresAt).toISOString(),
+    };
+    this.invitations_.push(inv);
+    return inv;
+  }
+  /** When a new invitation expires (epoch ms). */
+  inviteExpiresAt = Date.UTC(2100, 0, 1);
+
+  async invitations(organizationId: string) {
+    this.calls.push(`listInvitations ${organizationId}`);
+    this.check();
+    return this.invitations_.filter(
+      (i) => i.organization_id === organizationId,
+    );
+  }
+
+  async revokeInvitation(invitationId: string) {
+    this.calls.push(`revokeInvitation ${invitationId}`);
+    this.check();
+    const inv = this.invitations_.find((i) => i.id === invitationId);
+    if (!inv) throw new WorkosError(404, 'entity_not_found', 'no invitation');
+    inv.state = 'revoked';
+    return inv;
   }
 
   async user(userId: string) {
@@ -50,7 +134,7 @@ export class FakeWorkos implements Workos {
     if (this.deletedUsers.has(userId)) {
       throw new WorkosError(404, 'entity_not_found', 'no user');
     }
-    return { id: userId, email: `${userId}@example.test` };
+    return this.profile(userId);
   }
 
   async memberships(o: { userId: string; organizationId?: string }) {
@@ -193,6 +277,7 @@ export class FakeWorkos implements Workos {
       organization_id: organizationId,
       status,
       role: { slug: role },
+      created_at: new Date(Date.UTC(2026, 0, 1)).toISOString(),
     };
     this.memberships_.push(m);
     return m;

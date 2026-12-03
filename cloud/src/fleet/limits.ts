@@ -4,7 +4,9 @@
  * carries types only); the rest are the cloud's own (docs/cloud.md "Fleet").
  */
 
-export const PROTOCOL_VERSION = 14;
+import { LIMIT_REACHED } from '../plans/contract';
+
+export const PROTOCOL_VERSION = 15;
 /**
  * The oldest protocol still accepted. Protocol-3 connections never see
  * `mobile` / `web` devices (their `DeviceKind` can't read them) nor
@@ -18,7 +20,9 @@ export const PROTOCOL_VERSION = 14;
  * `my_spaces` (the cloud lists a device the spaces it may follow) and no
  * `list_my_spaces`; below 13, a hello's cursors make no rows (a host
  * announcing what it hosts after a hub reset) and no `rehome`; below 14,
- * no `drafts` and no `draft_put` / `drafts_sync` (docs/fleet.md "Drafts").
+ * no `drafts` and no `draft_put` / `drafts_sync` (docs/fleet.md "Drafts");
+ * below 15, never the `cloud` device (docs/cloud-spaces.md), and no `shard`
+ * hello.
  */
 export const MIN_PROTOCOL_VERSION = 3;
 /** Earlier device ids one `adopt` may name (`MAX_ADOPT_PREVIOUS`). */
@@ -94,8 +98,26 @@ export const MAX_ASKS_PER_SPACE = 20;
 export const MAX_ASKS_PER_USER = 100;
 /** Open confirms (a host's `RemoteConfirm`s) per user. */
 export const MAX_CONFIRMS_PER_USER = 20;
-/** Open sockets per user, said hello or not. */
+/** Open sockets per user, said hello or not (shard sockets not counted). */
 export const MAX_CONNS_PER_USER = 10;
+/**
+ * Shard sockets per user (docs/cloud-spaces.md "Shards"): one per cloud
+ * space container, counted apart from MAX_CONNS_PER_USER. A constant above
+ * any plan's parallel limit (Team: 10 a seat), so the plan decides how many
+ * run (`CloudPlans.canStart`), and this only bounds a misbehaving launcher.
+ */
+export const MAX_SHARDS_PER_USER = 20;
+/**
+ * A request to a cloud space whose container isn't connected waits this
+ * long for its shard (launch, clone, restore) instead of GRACE_MS.
+ */
+export const CLOUD_WAKE_MS = 90_000;
+/** `github:` repos the cloud device lists (`DeviceInfo.projects`). */
+export const MAX_CLOUD_PROJECTS = 50;
+/** `CloudOffer` bounds on the wire: sizes, plan name, agents connected. */
+export const MAX_CLOUD_MACHINES = 3;
+export const MAX_CLOUD_PLAN_CHARS = 16;
+export const MAX_CLOUD_AGENTS = 3;
 /** A space whose host has been offline this long is forgotten. */
 export const HOST_OFFLINE_PRUNE_MS = 30 * 24 * 3_600_000;
 /**
@@ -209,6 +231,14 @@ export const codes = {
   NOT_YOURS: 'fleet.not_yours',
   INVALID: 'fleet.invalid',
   STALE_REQUEST: 'fleet.stale_request',
+  UNKNOWN_PROJECT: 'fleet.unknown_project',
+  AGENT_UNAVAILABLE: 'fleet.agent_unavailable',
+  /** A cloud start (or wake) the user's plan doesn't allow now (protocol 15). */
+  QUOTA_EXCEEDED: 'fleet.quota_exceeded',
+  /** The cloud couldn't start a cloud space's container (protocol 15). */
+  CLOUD_UNAVAILABLE: 'fleet.cloud_unavailable',
+  /** A Team org's policy refused a cloud start (the member's hours cap). */
+  TEAM_POLICY_BLOCKED: 'team.policy_blocked',
   // the cloud's own, not in the Rust list
   BAD_MESSAGE: 'fleet.bad_message',
   TOO_MANY_DEVICES: 'fleet.too_many_devices',
@@ -238,7 +268,7 @@ export const close = {
   REPLACED: 4000,
   /** Auth: unauthorized, no_org, expired token. */
   AUTH: 4001,
-  /** Forbidden: key_mismatch, version, too_many_devices. */
+  /** Forbidden: key_mismatch, version, too_many_devices, plan.limit_reached. */
   FORBIDDEN: 4003,
   /** The cloud couldn't check the token (JWKS down): not fatal, redial. */
   UNAVAILABLE: 1011,
@@ -252,8 +282,9 @@ export function closeCodeFor(code: string): number {
       return close.AUTH;
     case codes.KEY_MISMATCH:
     case codes.VERSION:
-    // Redialing can't help until a device is removed.
+    // Redialing can't help until a device is removed (or the plan grows).
     case codes.TOO_MANY_DEVICES:
+    case LIMIT_REACHED:
       return close.FORBIDDEN;
     case codes.TOO_LARGE:
       return close.TOO_BIG;

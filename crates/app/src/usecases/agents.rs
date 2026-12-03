@@ -467,7 +467,13 @@ async fn drive_skill_run(
         let (mcp, code) = core.pr_tools(&run_id, &pr, agent).await;
         let req = AgentRequest {
             agent,
-            prompt: skill_prompt(&skill, agent, &cwd, &core.0.deps.claude_home),
+            prompt: skill_prompt(
+                &skill,
+                agent,
+                &cwd,
+                &core.0.deps.claude_home,
+                core.team_org_skills_dir().as_deref(),
+            ),
             system: rules.with_system(code_prompt(code).map(str::to_string)),
             cwd: cwd.clone(),
             mode: AgentMode::ReadOnly,
@@ -798,15 +804,23 @@ impl Drop for ToolsGuard<'_> {
 /// Claude discovers `SKILL.md` files under `~/.claude/skills` and the
 /// worktree's `.claude/skills` on its own (plan §8.4), so it only needs the
 /// skill referenced by name. Every other agent gets the full text inlined.
-fn skill_prompt(skill: &str, agent: AgentId, worktree: &Path, claude_home: &Path) -> String {
+fn skill_prompt(
+    skill: &str,
+    agent: AgentId,
+    worktree: &Path,
+    claude_home: &Path,
+    org: Option<&Path>,
+) -> String {
     let instructions = "Start with the review-tools `get_pr_context` tool. Report every issue \
          you find with `add_finding` (file path, line on the new side, severity \
          info|warn|high, short title, body). Do not edit files. Finish with a \
          one-paragraph summary.";
-    if agent == AgentId::Claude {
+    // An org skill isn't where Claude looks: inlined for every agent.
+    let org_skill = crate::usecases::skills::org_skill_name(skill).is_some();
+    if agent == AgentId::Claude && !org_skill {
         return format!("Review this pull request with the `{skill}` skill. {instructions}");
     }
-    match crate::usecases::skills::resolve_skill_content(skill, worktree, claude_home) {
+    match crate::usecases::skills::resolve_skill_content(skill, worktree, claude_home, org) {
         Some(content) => format!(
             "{content}\n\n---\n\nReview this pull request using the skill above. {instructions}"
         ),

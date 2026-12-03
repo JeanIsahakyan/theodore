@@ -1,7 +1,7 @@
 //! App-level errors. Command handlers (shell side) turn these into
 //! `contract::CommandError`.
 
-use theodore_ports::{AccountError, GitError, HostError, StoreError};
+use theodore_ports::{AccountError, GitError, HostError, StoreError, TeamError};
 
 #[derive(Debug, thiserror::Error)]
 pub enum AppError {
@@ -37,6 +37,19 @@ pub enum AppError {
     /// this Mac, so there's no local copy to work from.
     #[error("You're offline and this project hasn't been downloaded to this Mac yet")]
     Offline,
+    /// The Team plan's cloud refused or couldn't be reached (docs/team.md).
+    /// Never signs anyone out.
+    #[error("{}", .0.user_message())]
+    Team(#[from] TeamError),
+    /// The org's policy doesn't allow this agent, model, mode or effort:
+    /// its message names the org.
+    #[error("{}", .0.message)]
+    PolicyBlocked(theodore_domain::team::TeamBlocked),
+    /// A Theodore cloud route answered with an error, or couldn't be
+    /// reached (automation, docs/automation.md "HTTP API"): the UI gets the
+    /// cloud's own code.
+    #[error("{0}")]
+    Cloud(theodore_ports::CloudApiError),
 }
 
 impl AppError {
@@ -61,6 +74,14 @@ impl AppError {
             AppError::AccountRequired => "account.required",
             AppError::OfflineNotCached => "app.offline_not_cached",
             AppError::Offline => "app.offline",
+            AppError::Team(e) => e.code(),
+            AppError::PolicyBlocked(_) => theodore_domain::team::POLICY_BLOCKED_CODE,
+            AppError::Cloud(e) => match e {
+                theodore_ports::CloudApiError::Unavailable => "cloud.unavailable",
+                theodore_ports::CloudApiError::Offline(_) => "cloud.offline",
+                theodore_ports::CloudApiError::Api { .. } => "cloud.refused",
+                theodore_ports::CloudApiError::Malformed(_) => "cloud.malformed",
+            },
         }
     }
 
@@ -93,6 +114,15 @@ impl AppError {
                 | AppError::AccountRequired
                 | AppError::OfflineNotCached
                 | AppError::Offline
+                | AppError::PolicyBlocked(_)
+                | AppError::Team(TeamError::Network(_))
+                | AppError::Team(TeamError::PlanRequired { .. })
+                | AppError::Team(TeamError::Cloud { .. })
+                | AppError::Cloud(
+                    theodore_ports::CloudApiError::Offline(_)
+                        | theodore_ports::CloudApiError::Api { .. }
+                        | theodore_ports::CloudApiError::Unavailable
+                )
                 | AppError::Git(theodore_ports::GitError::Network(_))
                 | AppError::Grouper(GrouperError::Offline(_))
                 | AppError::Git(theodore_ports::GitError::Refused(_))
@@ -188,6 +218,15 @@ mod tests {
                 "account.org_selection_required",
             ),
             (AppError::AccountRequired, "account.required"),
+            (
+                AccountError::PlanLimitReached(theodore_ports::PlanLimitReached {
+                    limit: "devices".into(),
+                    message: "Free includes 3 devices.".into(),
+                    upgrade_url: "https://theodore.cloud/pricing".into(),
+                })
+                .into(),
+                "plan.limit_reached",
+            ),
             (AppError::OfflineNotCached, "app.offline_not_cached"),
             (AppError::Offline, "app.offline"),
             (GitError::Network("x".into()).into(), "git.network"),

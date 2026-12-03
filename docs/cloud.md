@@ -20,6 +20,11 @@ Why it exists:
 | `POST /v1/orgs/personal` | bearer access JWT | the caller's personal org, created once: `{ organization_id, created }` |
 | `POST /v1/auth/select-organization` | none (the pending token is the credential) | finishes a sign-in that needs an org picked: `{ user, organization_id, access_token, refresh_token }` |
 | `DELETE /v1/account` | bearer access JWT | deletes the caller's account and what the cloud keeps of it ("Account deletion" below): `204`, no body; idempotent |
+| `GET /v1/cloud/secrets` | bearer access JWT | which agents have a token stored ("Vault" below): `{ agents: [{ agent, kind, updated_ms }] }`, never a value |
+| `PUT /v1/cloud/secrets/{agent}` | bearer access JWT | stores the user's token for `claude`, `codex` or `gemini`: `{ kind, value }` ─▶ `204`; replaces the one stored |
+| `DELETE /v1/cloud/secrets/{agent}` | bearer access JWT | forgets it ─▶ `204` (none stored: `204`) |
+| `POST /v1/cloud/github` | bearer access JWT | `{ token }`: a GitHub token used once for `GET /user`, never kept ─▶ `{ login }`, the account stored as the user's |
+| `DELETE /v1/cloud/github` | bearer access JWT | forgets the GitHub account ─▶ `204` |
 | `POST /mcp` | MCP OAuth access token (scope `fleet`) | MCP over Streamable HTTP for Claude ("MCP" below) |
 | `/.well-known/oauth-protected-resource/mcp`, `/.well-known/oauth-authorization-server`, `/oauth/register`, `/oauth/authorize`, `/oauth/callback`, `/oauth/org`, `/oauth/token` | none (OAuth itself) | the authorization server for `/mcp` ("MCP" below) |
 | `GET /v1/fleet/ws` | bearer access JWT with `org_id`; from a browser, the subprotocol `bearer.<JWT>` (below) | WebSocket upgrade to the org's fleet hub (below, and `docs/fleet.md`) |
@@ -27,7 +32,28 @@ Why it exists:
 | `PUT /v1/fleet/blobs/{blob}/{i}` | bearer access JWT with `org_id` | one encrypted chunk of a file going to another device ("Blobs" below): body ≤ 4 MiB + 64, `x-theodore-chunks: N` ─▶ `204` |
 | `GET /v1/fleet/blobs/{blob}/{i}` | bearer access JWT with `org_id` | that chunk, `application/octet-stream`, the same org only ─▶ `200` or `404 fleet.blob_not_found` |
 | `DELETE /v1/fleet/blobs/{blob}` | bearer access JWT with `org_id` | every chunk of the blob, the same org only ─▶ `204` (already gone: `204`) |
+| `GET /v1/plan` | bearer access JWT with `org_id` | the org's plan, limits and usage this period (`Entitlements`, "Plans" below): `{ orgId, plan, status, seats, limits, period, usage, canManageBilling, upgradeUrl }`; `403 plan.no_org` without an org |
+| `GET /v1/plans/catalog` | none | the plan catalog: `{ plans: PlanSpec[] }`, `cache-control: public, max-age=3600` |
 | `POST /v1/telemetry/logs` | bearer access JWT, optional | the phone / web app's error log, relayed to New Relic (`docs/telemetry.md` "Cloud"): `{ records, resource }` ─▶ `202 { accepted }`, always, forwarded only when the Worker has an OTLP target |
+| `POST /v1/billing/checkout` | bearer access JWT with `org_id`, role `admin` | `{ plan: 'pro' \| 'team', seats? }` ─▶ `{ url }`, a Stripe Checkout page ("Billing" below); `403 billing.forbidden`, `400 billing.plan_not_allowed`, `409 billing.already_subscribed` |
+| `POST /v1/billing/portal` | bearer access JWT with `org_id`, role `admin` | `{ url }`, Stripe's customer portal; `404 billing.no_customer` before any checkout |
+| `POST /v1/billing/webhook` | `Stripe-Signature` (no bearer) | Stripe's events ─▶ the org's subscription row; `400 billing.bad_signature` |
+| `POST /v1/team/orgs` | bearer access JWT (no `org_id` needed) | a team org: `{ name }` ─▶ `{ organization_id }`; WorkOS org with no external id, the caller `owner` ("Team" below) |
+| `GET /v1/team/state` | bearer access JWT with `org_id`; member | `TeamState`, `ETag: "<rev>"`; `If-None-Match: "<rev>"` ─▶ `304`; a personal org or no team plan ─▶ `{ "team": false }` |
+| `GET /v1/team/members` | member | `{ members, invites, seats: { used, purchased } }` |
+| `POST /v1/team/invites` | admin (owner to invite an owner) | `{ email, role }` ─▶ `{ invite }`; WorkOS sends the email |
+| `DELETE /v1/team/invites/{id}` | admin | a pending invite of this org revoked ─▶ `204` |
+| `PATCH /v1/team/members/{user_id}` | admin (owner for owner) | `{ role }` ─▶ `{ member }` |
+| `DELETE /v1/team/members/{user_id}` | admin; anyone for themself | membership deleted, their assignments unassigned ─▶ `204` |
+| `PUT /v1/team/repos` | admin | `{ repos }` (`github:owner/name`, ≤ 200) ─▶ `{ rev }` |
+| `PUT /v1/team/assignments` | member | `{ pr, assignee }` ─▶ `{ assignment, rev }`; `assignee: null` unassigns |
+| `POST /v1/team/assignments/done` | member | `{ pr }` ─▶ `{ assignment, rev }` |
+| `PUT` / `DELETE /v1/team/skills/{name}` | admin | `{ description, body }` (≤ 32 KiB, ≤ 100 skills, `[a-z0-9-]{1,64}`) ─▶ `{ rev }` |
+| `PUT /v1/team/config` | admin | `{ yaml }` (≤ 32 KiB, `null` clears) ─▶ `{ rev }` |
+| `PUT /v1/team/policy` | admin | `Policy` ─▶ `{ rev }` |
+| `POST /v1/team/audit` | member | `{ events }` (≤ 100, idempotent on `id`) ─▶ `{ accepted }` |
+| `GET /v1/team/audit` | admin (a member: own rows) | `?from&to&user&cursor&limit≤500` ─▶ `{ events, cursor }`; `&format=csv\|json` ─▶ a download of every row in range |
+| `GET /v1/team/policy/check` | member | `?agent&model&mode&effort&where` ─▶ `{ ok: true }` or `{ ok: false, blocked }` |
 
 Body: JSON object, 64 KiB max (a blob chunk: raw bytes, its own cap).
 Errors: `{ "error": { "code", "message" } }`, the code also in the
@@ -48,13 +74,18 @@ below).
 | production | `https://app.theodore.cloud`, `https://theodore-web.prd-instance.workers.dev` |
 
 ```
-OPTIONS /v1/orgs*, /v1/auth/select-organization, /v1/fleet/request, /v1/account, /v1/telemetry/logs
+OPTIONS /v1/orgs*, /v1/auth/select-organization, /v1/fleet/request, /v1/account, /v1/telemetry/logs,
+        /v1/plan, /v1/plans/catalog
   Origin in WEB_ORIGINS ─▶ 204 + Allow-Origin <origin>, Allow-Methods GET, POST, DELETE, OPTIONS,
                                Allow-Headers Authorization, Content-Type, Max-Age 600
   any other Origin      ─▶ 204, no CORS headers (the browser stops)
 OPTIONS /v1/fleet/blobs/*
   Origin in WEB_ORIGINS ─▶ 204 + Allow-Methods GET, PUT, DELETE, OPTIONS,
                                Allow-Headers Authorization, Content-Type, x-theodore-chunks
+OPTIONS /v1/team/*
+  Origin in WEB_ORIGINS ─▶ 204 + Allow-Methods GET, POST, PUT, PATCH, DELETE, OPTIONS,
+                               Allow-Headers Authorization, Content-Type, If-None-Match
+                               (answers: Expose-Headers ETag, Content-Disposition)
 answers (and errors) on those routes ─▶ Allow-Origin <origin>, Vary: Origin
 ```
 
@@ -80,12 +111,100 @@ environment; over: `429 cloud.rate_limited`):
 
 | Bucket | Key | Limit | Routes |
 | --- | --- | --- | --- |
-| `RL_PUBLIC` | client IP (`cf-connecting-ip`) | 30 / min | `POST /v1/auth/select-organization`, `GET /v1/fleet/ws`, `/oauth/*` |
-| `RL_USER` | user (`sub`, after the token checks out) | 120 / min | `GET /v1/orgs`, `POST /v1/orgs/personal`, `POST /v1/fleet/request`, `/v1/fleet/blobs/*`, `DELETE /v1/account`, `POST /mcp`, `POST /v1/telemetry/logs` with a token |
+| `RL_PUBLIC` | client IP (`cf-connecting-ip`) | 30 / min | `POST /v1/auth/select-organization`, `GET /v1/fleet/ws`, `GET /v1/plans/catalog`, `/oauth/*` |
+| `RL_USER` | user (`sub`, after the token checks out) | 120 / min | `GET /v1/orgs`, `POST /v1/orgs/personal`, `POST /v1/fleet/request`, `/v1/fleet/blobs/*`, `DELETE /v1/account`, `GET /v1/plan`, `/v1/cloud/secrets*`, `/v1/cloud/github`, `POST /mcp`, `POST /v1/telemetry/logs` with a token, `/v1/team/*` |
 | `RL_TELEMETRY` | client IP | 10 / min | `POST /v1/telemetry/logs` without a token |
 
 Every hit is one `rate limited` log line (`bucket`), never the key. Blob
 uploads have a daily quota on top ("Blobs" below).
+
+## Vault
+
+Cloud spaces (`docs/cloud-spaces.md`) run the user's agent with the user's
+own Claude / Codex / Gemini token. The vault keeps those tokens, encrypted,
+per user, and the GitHub account the user proved. Code: `src/vault/`
+(`routes.ts` the routes, `user-vault.ts` the `UserVault` Durable Object,
+`store.ts` its logic, `crypto.ts`, `shape.ts` the checks).
+
+```
+Worker ─ /v1/cloud/secrets*, /v1/cloud/github ─▶ UserVault(idFromName(user)) ─▶ SQLite
+container launch ─▶ CloudVault.envFor(user) ─▶ decrypt ─▶ env map ─▶ the container only
+```
+
+| Route | Body | Answer |
+| --- | --- | --- |
+| `GET /v1/cloud/secrets` | none | `{ agents: [{ agent, kind, updated_ms }] }`; no value, no last four |
+| `PUT /v1/cloud/secrets/{agent}` | `{ kind, value }` | `204`; one record per agent, a PUT replaces it |
+| `DELETE /v1/cloud/secrets/{agent}` | none | `204`, also when none is stored |
+| `POST /v1/cloud/github` | `{ token }` | `{ login }` |
+| `DELETE /v1/cloud/github` | none | `204` |
+
+Auth, order of checks: the method (`405 cloud.method`), the bearer access
+JWT (`401 cloud.unauthorized`), `RL_USER` (`429`), the bindings
+(`500 cloud.config`), then the body. CORS as the other app routes
+(`WEB_ORIGINS`; `GET, PUT, POST, DELETE`).
+
+| `agent` | `kind` | Env var(s) in the container | Shape checked |
+| --- | --- | --- | --- |
+| `claude` | `api_key` | `ANTHROPIC_API_KEY` | starts `sk-ant-api` |
+| `claude` | `oauth_token` (`claude setup-token`) | `CLAUDE_CODE_OAUTH_TOKEN` | starts `sk-ant-oat` |
+| `codex` | `api_key` | `CODEX_API_KEY`, `OPENAI_API_KEY` | starts `sk-` |
+| `gemini` | `api_key` | `GEMINI_API_KEY` | 20 to 200 of `[A-Za-z0-9_-]` (Google's own keys are `AIza` + 35, 39 chars, but newer shapes exist and Google has no published spec, so the check is lenient) |
+
+Every value: printable ASCII with no whitespace, at most 4096 bytes. The
+cloud never calls the provider with it, so a well-shaped but dead token is
+stored; the agent fails in the container.
+
+### Crypto
+
+Envelope encryption, WebCrypto only. `00` is a zero byte.
+
+```
+DEK      = 32 random bytes, one per record
+value_ct = AES-256-GCM(DEK, iv1 (12 random bytes),
+             aad = "theodore-vault-v1" 00 user 00 agent 00 kind)
+KEK      = HKDF-SHA256(ikm = CLOUD_SECRETS_KEK (its UTF-8 bytes), salt = user,
+             info = "theodore-vault-kek-v1")                       per user, not stored
+dek_ct   = AES-256-GCM(KEK, iv2 (12 random bytes),
+             aad = "theodore-vault-dek-v1" 00 user 00 agent)
+kek_v    = 1
+```
+
+- A record opens only for the same user, agent and kind and the same
+  secret: a row copied to another user's vault, another agent's slot, or
+  re-labelled with another kind fails the GCM tag.
+- `CLOUD_SECRETS_KEK` under 32 bytes (or missing) is `cloud.config` for
+  every operation but a purge. It is a Worker secret (`openssl rand -base64
+  48`); losing or changing it makes every stored token unreadable (those
+  rows are skipped by `envFor`, and the user connects again). `kek_v` is
+  what a later rotation reads to pick the key.
+- Storage, per user (the DO holds one user; the user id is in the AAD
+  instead of a column):
+
+  | Table | Columns |
+  | --- | --- |
+  | `secrets` | `agent` (primary key), `kind`, `value_ct`, `iv1`, `dek_ct`, `iv2`, `kek_v`, `updated_ms` (blobs base64) |
+  | `github` | `id`, `login`, `updated_ms` |
+
+- Plaintext crosses only: the PUT body into the DO, and `envFor` out of it
+  to the container launcher. Neither is logged or returned by a route.
+
+### GitHub identity
+
+`POST /v1/cloud/github {token}` calls `GET https://api.github.com/user`
+with the token, stores `{id, login}` and answers `{login}`. The token is
+never stored or logged. `401` / `403` from GitHub ─▶ `400 cloud.rejected`;
+GitHub down or an odd answer ─▶ `502 cloud.github`. The stored id is what
+`CloudVault.github(user)` hands the cloud-spaces code as the user's proven
+GitHub identity.
+
+### Logs
+
+One `vault list|put|delete|github` line per route outcome: `agent` (where
+there is one), `outcome` (`ok`, `refused`, `error`), `error.code`, and the
+user id (hashed when it leaves for New Relic, as every cloud log). Never a
+value, its length or prefix, the GitHub token or the GitHub login. A stored
+row that no longer opens is `vault record unreadable` (warn, `agent` only).
 
 ## Auth
 
@@ -135,13 +254,21 @@ Code: `src/account.ts`; the hub side is `Hub.purgeUser` / `purgeAll` and
 DELETE /v1/account + Bearer <access JWT> ─▶ verify (401) ─▶ RL_USER
   ─▶ WorkOS GET user ── 404 ─▶ 204          (already deleted: a retry after step 5)
   1 ─▶ OAUTH_KV: every MCP grant of the user revoked, its access and refresh tokens with it
+  1b ─▶ vault: UserVault(idFromName(user)) purge ─▶ every agent token and the GitHub identity
+        (USER_VAULT; none bound or nothing stored: nothing to do)
   2 ─▶ WorkOS: memberships (any status) + the org with external_id personal:<user>
        ─▶ each other org: GET its memberships ─▶ anyone else (any status)?
             yes, shared ─▶ OrgHub purge {scope: user} ─▶ the user's rows only
                            R2 blobs/<org>/… the user uploaded (+ their owner marks)
+                           OrgTeam purge {scope: user} ─▶ their assignments unassigned,
+                             their policy override dropped, their audit rows kept
+                             (they age out within 30 days) with the email blanked
             no,  sole   ─▶ goes as the personal org does (3)
   3 ─▶ personal and sole orgs: OrgHub purge {scope: org} ─▶ every row
+       ─▶ OrgTeam purge {scope: org} ─▶ every row, its alarm dropped
        ─▶ R2 every blob under blobs/<org>/ (+ owner marks)
+       ─▶ AutomationDirectory: the user's identities, schedules, runs;
+          every row of these orgs (connections and their sealed tokens too)
        ─▶ WorkOS DELETE /organizations/<org>                  (404 = done)
   4 ─▶ PostHog: the person (distinct_id = user id) and its events, if the
        Worker has a key (docs/telemetry.md "Account deletion"); a failure is
@@ -154,8 +281,8 @@ any step fails ─▶ the usual error (500 cloud.internal, 502 cloud.workos, …
 ```
 
 Logs: a failed step is one `cloud.account_delete <step> <error kind>` line
-(`user`, `mcp_grants`, `orgs`, `org_members`, `hubs`, `org_hubs`, `blobs`,
-`delete_org`, `posthog`, `workos_user`), never an id, an email or a token;
+(`user`, `mcp_grants`, `vault`, `orgs`, `org_members`, `hubs`, `org_hubs`, `teams`, `blobs`,
+`automation`, `delete_org`, `posthog`, `workos_user`), never an id, an email or a token;
 the route's own request line carries `error.code`.
 
 Purge in a hub, for the user:
@@ -189,6 +316,7 @@ What isn't deleted here:
 | WorkOS audit logs and events | WorkOS, per its retention |
 | Expo push receipts, Cloudflare request logs, New Relic diagnostics; PostHog when the Worker has no key (or the call failed) | those services, per their retention; the cloud's own logs carry ids, kinds and codes only, never a token or an email, and user and org ids reach New Relic hashed (`docs/telemetry.md` "Cloud") |
 | The user id in `gone_users` | 24 h, then dropped |
+| Team audit rows of a shared org (`OrgTeam`) | their user id and what they did (no email), until the 30-day retention drops them; `assigned_by` / `invited_by` ids on others' rows |
 | OAuth clients Claude registered (DCR) | `OAUTH_KV`: a client record names no user; its grants for this user are gone |
 
 Gaps: memberships are read as one page (100, as `GET /v1/orgs`); an org
@@ -204,6 +332,8 @@ handler (the personal org and a sole one emptied and deleted, the shared
 one keeping the other member's rows and blobs, idempotent, PostHog called
 before the user and never blocking), and the `OrgHub` shell's refusal
 after a purge. `test/posthog.test.ts`: the PostHog calls.
+`test/team-account.test.ts`: the team store's side (shared org purged for
+the user, a sole org's store emptied, a failing store stops the deletion).
 
 ## App side
 
@@ -222,12 +352,15 @@ has none). No URL: sign-in works as before, no organizations.
 | ensure the personal org (after sign-in, at start, while the session has no org) | cloud `POST /v1/orgs/personal` |
 | list orgs (`account_organizations`, `account_accounts` for every account) | cloud `GET /v1/orgs` |
 | delete the account (`account_delete`, Settings → Account → Delete account) | cloud `DELETE /v1/account` with the active account's token; ok ─▶ that account forgotten here as a sign-out forgets it (keychain entry, refresher, telemetry identity), no provider sign-out (its sessions are gone); the next account takes over, or the sign-in says "Your account was deleted". A failure changes nothing here. Projects, spaces and worktrees stay |
+| plan and usage (`account_plan`, Settings → Account → Plan) | cloud `GET /v1/plan` with the active account's token; the cloud's `404 cloud.not_found` (an older cloud) ─▶ no plan, the block hidden |
+| manage billing (`account_billing_portal`, org admins on a paid plan) | cloud `POST /v1/billing/portal` ─▶ `{ url }`, opened in the browser; only an `https` URL is taken |
 | finish a sign-in that needs an org picked | cloud `POST /v1/auth/select-organization`, then the app validates the session itself: signature always checked (JWKS unreachable ─▶ `account.network`, never skipped), and the session's `organization_id` and the token's `org_id` must both be the org picked (else `account.invalid_token`, nothing stored) |
 
 | Cloud answer | App error |
 | --- | --- |
 | no connection, 5xx, 429, a 4xx without `{ error: { code } }` | `account.network` |
 | `400 cloud.rejected` | `account.rejected` |
+| `402`/`403 plan.limit_reached` (`limit`, `upgrade_url`) | `plan.limit_reached`, its message `"<limit>: <text> <upgrade_url>"`; the UI shows "<text> — Upgrade" |
 | any other 4xx | `account.protocol` (`code: message`) |
 
 **The never-sign-out rule.** No cloud error and no org-scoped refresh ever
@@ -307,22 +440,40 @@ Stable `area.kind` codes, same form as the app's `error.code`
 | --- | --- | --- |
 | `cloud.unauthorized` | 401 | no or malformed bearer, bad signature, expired, wrong issuer or client, no subject |
 | `cloud.jwks_unavailable` | 503 | the WorkOS signing keys couldn't be fetched |
-| `cloud.rejected` | 400 | WorkOS refused with its own 4xx code (used pending token, org the user isn't in); the message carries it |
+| `cloud.rejected` | 400 | WorkOS refused with its own 4xx code (used pending token, org the user isn't in); the message carries it. `POST /v1/cloud/github`: GitHub answered 401 / 403 to the token |
 | `cloud.workos` | 502 | WorkOS failed otherwise (5xx, no code) |
-| `cloud.bad_request` | 400 | body isn't a JSON object, or a required field is missing or too long |
+| `cloud.bad_request` | 400 | body isn't a JSON object, or a required field is missing or too long; a vault route with an unknown agent, a kind the agent doesn't have, or a value of the wrong shape ("Vault" below) |
 | `cloud.too_large` | 413 | body over 64 KiB |
 | `cloud.not_found` | 404 | no such route |
 | `cloud.method` | 405 | method not allowed on that route |
 | `cloud.membership_inactive` | 409 | the caller's personal-org membership is inactive or pending |
-| `cloud.config` | 500 | `WORKOS_API_KEY` or `WORKOS_CLIENT_ID` missing |
+| `cloud.config` | 500 | `WORKOS_API_KEY` or `WORKOS_CLIENT_ID` missing; a vault route without the `USER_VAULT` binding, or with `CLOUD_SECRETS_KEK` missing or under 32 bytes |
+| `cloud.github` | 502 | `POST /v1/cloud/github`: GitHub unreachable, 5xx, or an answer without an `id` and `login` |
 | `cloud.rate_limited` | 429 | over a rate limit (above) |
 | `cloud.internal` | 500 | anything unexpected, or a hub's purge failed (account deletion); the log names the error kind (and the deletion step), never the request |
+| `team.no_org` | 403 | a `/v1/team/*` route (but `POST /v1/team/orgs`) with a token that has no `org_id` |
+| `team.personal_org` | 403 | a team route in a personal org (`external_id personal:<user>`); `GET /v1/team/state` answers `{ "team": false }` instead |
+| `plan.limit_reached` | 402 | the org's plan has no team features; the error adds `limit: "team"` and `upgrade_url` |
+| `team.forbidden` | 403 | the caller's role is below the route's (or the action's: an owner for owner changes), or not a member at all |
+| `team.already_member` | 409 | an invite to someone already in the team |
+| `team.last_owner` | 409 | a role change or leave that would leave the team without an owner |
+| `team.not_found` | 404 | no such member, pending invite of this org, or assignment to mark done |
 | `fleet.unauthorized` | 401 | a fleet route (`/v1/fleet/*`) without a valid bearer, or a deleted account |
 | `fleet.no_org` | 403 | a fleet route with a token that has no `org_id` |
 | `fleet.invalid` | 400 / 411 | a blob route: bad blob id, chunk index or `x-theodore-chunks`; a chunk count other than the blob's; a blob id another org owns; an empty chunk; `411` without `Content-Length` |
 | `fleet.too_large` | 413 | a blob chunk over 4 MiB + 64 |
 | `fleet.blob_not_found` | 404 | no such chunk for this org |
 | `fleet.quota` | 429 | the user's blob uploads today passed 1 GiB or 2000 chunks |
+| `plan.no_org` | 403 | `GET /v1/plan` with a token that has no `org_id` |
+| `plan.limit_reached` | 402 (403 for `devices`) | over a plan limit (relay limits only with `PLANS_ENFORCE = "on"`; cloud-space `canStart` always); body adds `limit` and `upgrade_url` ("Plans" below, `docs/plans.md`) |
+| `billing.unavailable` | 503 | a billing route while the Stripe env fields aren't all set ("Billing") |
+| `billing.forbidden` | 403 | checkout or portal by a caller who isn't the org's admin, or a token without `org_id` |
+| `billing.plan_not_allowed` | 400 | Pro for a team org, or Team for a personal org |
+| `billing.already_subscribed` | 409 | checkout for the plan the org already has (the portal changes it) |
+| `billing.no_customer` | 404 | portal for an org that never checked out |
+| `billing.bad_signature` | 400 | webhook without a valid `Stripe-Signature` within 5 minutes |
+| `billing.stripe` | 502 | Stripe unreachable or refused; its message, never a key |
+| `billing.webhook_failed` | 500 | a webhook event couldn't be applied (not marked seen: Stripe retries) |
 
 ## Environments and secrets
 
@@ -340,8 +491,10 @@ Stable `area.kind` codes, same form as the app's `error.code`
 | PostHog person deletion (optional, `docs/telemetry.md` "Account deletion") | Worker secret `POSTHOG_PERSONAL_API_KEY`, vars `POSTHOG_PROJECT_ID`, `POSTHOG_API_HOST` | same |
 | Environment name (`THEODORE_ENV` var; `deployment.environment.name`) | `staging` | `production` |
 | New Relic OTLP endpoint (`THEODORE_OTLP_ENDPOINT` var) | `https://otlp.nr-data.net` in `wrangler.toml` | same |
+| Plan enforcement (`PLANS_ENFORCE` var, "Plans" below) | `off` | `off` |
 | New Relic license key (`THEODORE_OTLP_HEADERS`, `api-key=<key>`) | Worker secret, from GitHub ("Accounts" below) | same |
 | Blob bucket (`BLOBS` binding, R2) | `theodore-blobs-staging` | `theodore-blobs` |
+| Stripe ("Billing" below), **not set yet** | Worker secrets `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`; vars `STRIPE_PRICE_PRO`, `STRIPE_PRICE_TEAM`, `STRIPE_PRICE_OVERAGE`, `STRIPE_METER_EVENT` (test mode) | the same names, live mode |
 | Deployed by | push to `staging` | push to `main` |
 
 ### Accounts
@@ -465,9 +618,22 @@ job) and the `lefthook` pre-push run the same checks.
 ## Deploy
 
 ```
-push staging ─ cloud/** ─▶ cloud.yml: checks ─▶ deploy:staging    ─▶ theodore-cloud-staging
-push main    ─ cloud/** ─▶ cloud.yml: checks ─▶ deploy:production ─▶ theodore-cloud
+push staging ─ cloud/** ─▶ cloud.yml: checks ─▶ deploy-config.mjs staging    ─▶ theodore-cloud-staging
+push main    ─ cloud/** ─▶ cloud.yml: checks ─▶ deploy-config.mjs production ─▶ theodore-cloud
 ```
+
+`scripts/deploy-config.mjs` writes `wrangler.deploy.toml`: `wrangler.toml`
+as is when the environment's `CLOUD_SPACES` is `"1"`, else without its
+`[[containers]]` (no Docker, no Containers needed).
+
+### Feature flags
+
+`src/features.ts`: Worker vars `CLOUD_SPACES`, `PLANS_BILLING`,
+`AUTOMATION_ENABLED`, `TEAM`, each on only at `"1"` and `"0"` in staging
+and production. Off, the feature's routes answer `404 cloud.not_found`
+(`GET /v1/team/state`: `{team: false}`), its DO parts stay idle and no
+third party is called; `GET /v1/features` (public) answers which are on.
+What each gates, and the order to turn them on: `docs/cloud-launch.md`.
 
 `workflow_dispatch` deploys a chosen environment by hand; production only
 from `main`. Deploys per environment queue, never cancel. A push that
@@ -506,9 +672,118 @@ Needed before the first deploy works; done.
    pnpm exec wrangler r2 bucket lifecycle list theodore-blobs          # check
    ```
 
+   **Before `PLANS_ENFORCE` is turned on** (one time, by the owner; not
+   done yet): the paid plans' 30-day rule on prefix `blobs-30d/` ("Plan
+   limits" below). Without it, paid blobs would never expire:
+
+   ```
+   pnpm exec wrangler r2 bucket lifecycle add theodore-blobs-staging expire-blobs-30d blobs-30d/ --expire-days 30 -y
+   pnpm exec wrangler r2 bucket lifecycle add theodore-blobs expire-blobs-30d blobs-30d/ --expire-days 30 -y
+   ```
+
    The `CLOUDFLARE_API_TOKEN` in CI needs no R2 permission: the deploy only
    binds a bucket that exists. Local `wrangler dev` simulates
    `theodore-blobs-local`; nothing to create.
+
+## Billing
+
+Stripe sells Pro and Team on the web (`cloud/src/billing`, no SDK: a small
+`fetch` client behind `StripeApi`, `FakeStripe` in tests). The billing
+subject is the org (`org_id`); plans and numbers live in
+`cloud/src/plans/contract.ts`. The iOS app never buys (App Store 3.1.1).
+
+```text
+web /pricing ─▶ POST /v1/billing/checkout {plan, seats?}   (org admin)
+                  customer (metadata.org_id) ─▶ Checkout session ─▶ { url }
+Stripe ─▶ POST /v1/billing/webhook  (Stripe-Signature, 5 min tolerance)
+            event id seen? ─▶ 200, nothing
+            org = metadata.org_id ─▶ Plans DO: subscription row (newer event wins)
+web ─▶ POST /v1/billing/portal ─▶ { url }  (seats, card, cancel, invoices)
+cron / Plans alarm ─▶ reportOverage(org) ─▶ meter event (minutes, identifier org:upTo)
+```
+
+| Event | Does |
+| --- | --- |
+| `checkout.session.completed` | fetches the subscription, records it |
+| `customer.subscription.created`, `.updated` | records plan (price id), seats (quantity), status, period |
+| `customer.subscription.deleted` | Free, `canceled` (an old subscription never undoes a newer one) |
+| `invoice.paid`, `invoice.payment_failed` | fetches the subscription, records its status |
+
+- Pro: personal orgs only. Team: team orgs only, one seat per member;
+  `syncSeats(org, n)` sets the quantity (prorated), not wired to membership
+  changes yet.
+- Overage is metered in minutes (meter aggregation "sum"); the overage price
+  is per hour, so it divides by 60.
+- An event is applied first, then marked seen; a failed apply answers
+  5xx unmarked and Stripe redelivers it. Re-applying is harmless (the
+  newer event wins, an equal one changes nothing).
+- Without every Stripe env field each billing route answers
+  `503 billing.unavailable`.
+
+### Billing: one-time setup (owner)
+
+Not done yet. Test mode first (staging), then live mode (production):
+
+1. Stripe → Products: **Pro** (monthly, per org) and **Team** (monthly,
+   per seat, quantity = seats). Their price ids ─▶ `STRIPE_PRICE_PRO`,
+   `STRIPE_PRICE_TEAM`. Amounts from `PLANS` in `cloud/src/plans/contract.ts`.
+2. Billing → Meters: a meter, aggregation **sum**, event payload keys
+   `stripe_customer_id` and `value`; its event name ─▶ `STRIPE_METER_EVENT`.
+3. A metered price on that meter, per hour (`transform_quantity` divide by
+   60, round up) ─▶ `STRIPE_PRICE_OVERAGE`.
+4. Webhook endpoint `https://api.theodore.cloud/v1/billing/webhook`
+   (staging: `https://api-staging.theodore.cloud/v1/billing/webhook`),
+   events: `checkout.session.completed`, `customer.subscription.created`,
+   `customer.subscription.updated`, `customer.subscription.deleted`,
+   `invoice.paid`, `invoice.payment_failed`. Its signing secret ─▶
+   `STRIPE_WEBHOOK_SECRET`.
+5. Customer portal: allow plan quantity changes (seats), cancel, payment
+   method, invoices; return URL `https://theodore.cloud/pricing`.
+6. The secret key and the webhook secret as GitHub secrets, put on the
+   Workers by the deploy like the others; the price ids and the meter name
+   as `wrangler.toml` vars per environment.
+
+## Team
+
+The Team plan's shared state: members and invites (WorkOS), repos,
+review assignments, skills, config defaults, policy and the audit log. The
+contract (types, roles, seats) is `docs/team.md`; this is the server side.
+Code: `src/team/` (`route.ts` the Worker side, `team.ts` the logic,
+`org-team.ts` the DO, `plans.ts` the plans port).
+
+```
+/v1/team/* ─▶ verify ─▶ RL_USER ─▶ org_id? (403 team.no_org)
+  ─▶ OrgTeam(idFromName(org_id)), SQLite, + x-theodore-team-caller {userId, orgId, role}
+  ─▶ personal org? 403 team.personal_org ─▶ TeamPlans.team(org) on? 402 plan.limit_reached
+  ─▶ role: reads the token's, writes WorkOS's membership (cached 60 s in the DO)
+  ─▶ route ─▶ rev + 1 on every write but the audit log
+alarm (set a day out by the first audit write / done, then by itself while rows wait;
+  never sooner, never in a loop) ─▶ audit > 30 days, done assignments > 7 days gone
+```
+
+- **Plans port.** `TeamPlans` (`src/team/plans.ts`) is `plansTeamPlans(env)`:
+  team features and purchased seats from the org's plan, seats used
+  (active members + pending invites, recounted after every member or invite
+  change) sent to Stripe through `syncSeats`, member minutes from the Plans
+  ledger. `memberCapCheck(teamFor)(org, user)` runs in the plans client
+  before a cloud start's lease (`createPlans`). `TEAM_ORGS` (`local` only,
+  `*`) turns team on without a subscription for dev.
+- **WorkOS.** Roles are the slugs `owner`, `admin`, `member` (any other
+  counts as member): the environment needs `owner` as a role. A team org is
+  a WorkOS org without an external id; personal orgs have
+  `personal:<user>`. Members and invites are read as one page (100).
+- **Audit.** `user_id` and `email` come from the token (the email from
+  WorkOS, cached an hour), never the body; events older than 30 days or
+  more than a day ahead are dropped. CSV: RFC 4180, a header row, `tools`
+  as `name:count;name:count`, a text cell starting with `= + - @` prefixed
+  with `'`.
+- **Storage.** `team_meta` (rev, repos, config, policy, org name, seats),
+  `team_assignments`, `team_skills`, `team_invites` (role and inviter of
+  pending invites), `team_audit`. Migration `team-v1` adds the class.
+
+Tests: `test/team-*.test.ts`: `Team` over node:sqlite behind the real
+Worker `handle`, a fake WorkOS and fake plans; the `OrgTeam` shell's alarm
+with a fake DO state.
 
 ## Fleet
 
@@ -556,7 +831,67 @@ from a host moves its rows off an id the hub doesn't know (below 13:
 `fleet.bad_message`); every `error` carries `space` (the space a refused
 `subscribe`, `space_event` or `ask` named, else `null`). 14: composer
 drafts, `draft_put` / `drafts_sync` and `drafts` ("Drafts" below); below
-14 the frames are `fleet.bad_message` and `drafts` is never sent.
+14 the frames are `fleet.bad_message` and `drafts` is never sent. 15 (below): the
+`cloud` device, listed only to 15 and only with `CLOUD_SPACES=1`; a
+hello's `shard`, `StartSpace.machine`, `DeviceInfo.cloud` (≤ 3 machines,
+plan ≤ 16 chars, `agents_connected` ⊆ `claude` / `codex` / `gemini`); and
+`source` on `start_space` (docs/automation.md "On the wire"): a start with
+one goes only to a target on 15+.
+
+### The cloud device and shards (protocol 15)
+
+Design: `docs/cloud-spaces.md`. Code: `src/fleet/cloud-device.ts` (key,
+info, launch spec) and the cloud branch of `hub.ts`; the launcher, plans
+and vault come from `cloudPorts(env)` (`src/cloud/ports.ts`).
+
+```
+a ≥ 15 hello or a computer's announce (CLOUD_SPACES=1, CLOUD_KEY_WRAP set)
+  ─▶ the user's cloud device made once: ed25519, private key wrapped
+     (AES-256-GCM, HKDF(CLOUD_KEY_WRAP), AAD org ‖ user ‖ public key) ─▶ cloud_devices
+  ─▶ devices row: kind cloud, "Theodore Cloud", linux; listed online, seen now;
+     projects = github: repos (earlier cloud spaces', then the computers'; ≤ 50),
+     agents = the vault's connected ones (a computer's listing of the same id,
+     else the id alone), cloud = CloudOffer (plans.offer + MACHINES + running)
+request to it ─▶ start_space: same user, not mcp in Edit/Run (fleet.denied),
+                 github: repo it lists (fleet.unknown_project), agent connected
+                 (fleet.agent_unavailable), machine (named, else the plan's default),
+                 canStart{running} (fleet.quota_exceeded + reason), launch
+                 (its code) ─▶ pending for the space, grace CLOUD_WAKE_MS (90 s)
+            ─▶ list_spaces: answered by the hub (its spaces rows), signed (Reply)
+            ─▶ merge_child, confirm, set_mcp_auto: fleet.invalid
+            ─▶ any other op naming an rs_ space it hosts: its shard; none
+               connected ─▶ wake (canStart + launch from cloud_spaces), 90 s grace
+               (mcp: archive / unarchive and Edit/Run sends refused fleet.denied)
+container ─GET /v1/fleet/ws, Bearer tcs1.…─▶ verifyShardToken(CLOUD_SHARD_SECRET)
+  ─▶ OrgHub(claims.org) + caller {…, shard: {space, device}}
+  ─▶ hello: device_id and key = the user's cloud device's, kind cloud,
+     shard = the token's space, the space launched here (else fleet.not_yours /
+     fleet.key_mismatch, closed) ─▶ welcome{generation per space, resume: its space}
+  ─▶ its space's unclaimed requests
+```
+
+| From a shard | Hub |
+| --- | --- |
+| `claim`, `reply`, `space_event`, `ask`, `ask_resolved` | its own space only; another's: `fleet.not_yours`, closed |
+| `request` | `refused{fleet.invalid}` |
+| `announce`, `presence`, `unsubscribe` | ignored |
+| `reauth` | a fresh shard token for the same user, org, space and device: the deadline moves to its `exp_ms` + 60 s; a bad one `error{fleet.unauthorized}`, another shard's: closed |
+| anything else | `error{fleet.invalid}` |
+
+| Signal | To the launcher |
+| --- | --- |
+| a verified `status` event from a shard | `activity(space, status)` |
+| an `archive_space` ok reply from a shard (after it is forwarded) | `stop(space, archived)` |
+| a cloud start nobody took within its grace, or one its host refused | `stop(space, archived)`; its `cloud_spaces` row goes |
+| account deletion (`purgeUser` / `purgeAll`) | `stop(space, deleted)` for every cloud space of the user; `cloud_devices`, `cloud_spaces` rows dropped |
+
+`running` (plans, offer) = the user's cloud spaces with a shard connected
+or a launch within its 90 s. A shard's socket coming and going changes
+nothing in the device's listing. The launch spec's `author` is the user's
+proven GitHub login (`<id>+<login>@users.noreply.github.com`), else
+"Theodore user" / `<user>@users.noreply.theodore.cloud`; `trusted` is the
+user's devices of kind desktop, daemon, mobile and web, never `mcp` nor
+another user's.
 
 Kind `mcp` is the cloud's own device ("MCP" below): only its in-process
 connection says it, and says nothing else; a socket's hello or `announce`
@@ -792,17 +1127,21 @@ sender    ─PUT /v1/fleet/blobs/<blob>/<i>  x-theodore-chunks: N  Bearer JWT─
   ─▶ verify (401 fleet.unauthorized, 403 fleet.no_org) ─▶ RL_USER (429 cloud.rate_limited)
   ─▶ N in 1..=64, i < N, blob id 32 hex?                 no ─▶ 400 fleet.invalid
   ─▶ Content-Length?  none ─▶ 411 fleet.invalid    over 4 MiB + 64 ─▶ 413 fleet.too_large
-  ─▶ blobs/_owner/<blob>  none ─▶ written {org_id, chunks}
-                          another org's, or another N ─▶ 400 fleet.invalid
-  ─▶ OrgHub(org) POST /v1/fleet/blob-quota {bytes}  over ─▶ 429 fleet.quota
-  ─▶ R2 put blobs/<org>/<blob>/<i> ◀─ request.body streamed (never buffered here)
+  ─▶ blobs/_owner/<blob>  another org's, or another N ─▶ 400 fleet.invalid
+  ─▶ OrgHub(org) POST /v1/fleet/blob-quota {bytes, blob, index, chunks}
+       over the plan's file size ─▶ 402 plan.limit_reached ("Plan limits")
+       over today's quota        ─▶ 429 fleet.quota
+       ─▶ 200 {retention_days}
+  ─▶ owner mark none ─▶ written {org_id, chunks, prefix}: prefix chosen once,
+       blobs/ (24 h) or, retention_days ≥ 30, blobs-30d/
+  ─▶ R2 put <prefix><org>/<blob>/<i> ◀─ request.body streamed (never buffered here)
      custom metadata {uploader, org_id, chunks, uploaded_at}
   ─▶ 204           a retry of the same <i> overwrites ─▶ 204
-recipient ─GET …/<blob>/<i>─▶ R2 get blobs/<org>/<blob>/<i> ─▶ 200 application/octet-stream,
-             Content-Length, streamed │ none for this org ─▶ 404 fleet.blob_not_found
-          ─DELETE …/<blob>─▶ list blobs/<org>/<blob>/ ─▶ delete them and the owner mark ─▶ 204
+recipient ─GET …/<blob>/<i>─▶ R2 get blobs/<org>/<blob>/<i>, else blobs-30d/… ─▶ 200
+             application/octet-stream, Content-Length, streamed │ neither ─▶ 404 fleet.blob_not_found
+          ─DELETE …/<blob>─▶ list both prefixes' <org>/<blob>/ ─▶ delete them and the owner mark ─▶ 204
              (nothing there, or another org's blob ─▶ 204, nothing deleted)
-R2 lifecycle rule, prefix blobs/, 1 day ─▶ whatever was never fetched or deleted
+R2 lifecycle rules: blobs/ 1 day, blobs-30d/ 30 days ─▶ whatever was never fetched or deleted
 ```
 
 | | Value | Over it |
@@ -810,7 +1149,8 @@ R2 lifecycle rule, prefix blobs/, 1 day ─▶ whatever was never fetched or del
 | one chunk | 4 MiB + 64 bytes (`Content-Length`, required) | `413 fleet.too_large`; no length `411 fleet.invalid` |
 | chunks per blob (`x-theodore-chunks`) | 1 to 64, the same on every PUT of the blob | `400 fleet.invalid` |
 | per user per UTC day, per org | 1 GiB uploaded, 2000 chunks | `429 fleet.quota`; the chunk isn't stored |
-| a blob in R2 | 24 h (`BLOB_TTL_HOURS`, the lifecycle rule) | gone; the recipient deletes it sooner |
+| one file (plaintext) | the plan's `fileMaxBytes` (Free 25 MiB, Pro/Team 500 MiB), with `PLANS_ENFORCE` on | `402 plan.limit_reached`; the chunk isn't stored nor counted |
+| a blob in R2 | 24 h (`BLOB_TTL_HOURS`, `blobs/`); paid plans with `PLANS_ENFORCE` on: 30 days (`blobs-30d/`) | gone; the recipient deletes it sooner |
 
 - **Who may read.** Any member of the org: the chunk's key carries the
   caller's `org_id`, so another org's GET is a `404`, its DELETE a no-op.
@@ -824,8 +1164,11 @@ R2 lifecycle rule, prefix blobs/, 1 day ─▶ whatever was never fetched or del
 - **Owner mark.** `blobs/_owner/<blob>` (org ids never start with `_`)
   pins a blob id to the first org and chunk count that used it, so a
   second org can't add chunks under the same id and a sender can't change
-  `N` midway. `DELETE` removes it with the chunks; the lifecycle rule
-  covers it too.
+  `N` midway, and records the retention prefix the first chunk chose, so
+  every chunk of a blob lives under one prefix whatever the plan does
+  meanwhile (no `prefix`: a blob from before plans, `blobs/`). `DELETE`
+  removes it with the chunks; the 24 h rule covers it too, so a GET of a
+  30-day blob doesn't need it: it looks under `blobs/`, then `blobs-30d/`.
 - **Quota.** Cloudflare's rate-limiting bindings count a minute at most,
   so the day's bytes and chunks live in the org's `OrgHub`: table
   `blob_quota (user_id, day, bytes, chunks)`, one row per user and UTC day,
@@ -842,7 +1185,8 @@ R2 lifecycle rule, prefix blobs/, 1 day ─▶ whatever was never fetched or del
   recipient about one: the sender names the blob id, chunk count and key in
   a signed fleet message (`docs/fleet.md`).
 
-Tests (`test/fleet-blobs.test.ts`): the routes against an in-memory R2
+Tests (`test/fleet-blobs.test.ts`, the plan's size and retention in
+`test/fleet-plans.test.ts`): the routes against an in-memory R2
 (`FakeR2`) and a `BlobQuota` over node:sqlite behind the DO's own handler;
 the quota path through the real `OrgHub` shell.
 
@@ -874,6 +1218,52 @@ drafts_sync{since_ms} ─▶ the user's rows with updated_ms > since_ms, within
 | Writes | an accepted put is one upsert; a refused or older one writes nothing; a sync reads only |
 | Dropped | 30 days after `updated_ms` and past 500 per user (oldest first): swept by the alarm at most once an hour, never on a put; an `rs_` key when its space turns `stopped` (archived) or its row goes (pruned, evicted, host removed); every row of a deleted account |
 | Never | a `drafts` frame to another user's socket or one below 14; the ciphertext opened (the cloud has no key) |
+
+### Plan limits
+
+The relay enforces the org's plan (the catalog: `src/plans/contract.ts`,
+`docs/plans.md`) where it enforced fixed limits before. Code:
+`src/fleet/plan-gate.ts`, used by the hub and the blob quota call.
+
+```
+hello of a NEW device ─┐
+history prune         ─┼─▶ PlanGate.get(org) ── memory, 60 s per org ──▶ planLimits(org)
+blob chunk (in the DO)─┘        │ no source, or it failed (logged): null ─▶ today's limits
+                                ▼
+          over the plan?  PLANS_ENFORCE = "on" ─▶ refuse plan.limit_reached
+                          anything else        ─▶ log `plan would refuse` {limit, plan}
+                                                  (once an hour per org and limit), go on
+```
+
+- **Where the limits come from.** `planLimitsFor(env)` in
+  `src/fleet/org-hub.ts`, marked `▶ PLAN LIMITS`: the one spot the Plans
+  client plugs in. Until it does, every org is unknown: nothing changes.
+- **Devices.** A new device registration past `min(plan.devices, 20)` of
+  the user's devices (the cloud's `mcp` device never counted) is refused:
+  `error{plan.limit_reached, "devices: at most 3 devices on Free
+  https://theodore.cloud/pricing"}`, close 4003. A device already
+  registered (by id, or by its key after losing its id) always connects.
+- **History.** Finished spaces quiet longer than `historyDays` lose their
+  events and `chat_message` mirrors; `lost_to` covers them, so the phone
+  shows gaps. Never a due term of the alarm: a pruned space has nothing
+  left to prune, so it can't keep the alarm due (`fleet alarm stuck`).
+  The 30-day offline-host prune still forgets whole spaces.
+- **File size.** Plaintext over `fileMaxBytes` is `402`, body
+  `{ code, error: { code: 'plan.limit_reached', message, limit:
+  'file_size', upgrade_url } }`. Two exact rules (`fileOver`): the
+  declared chunk count (every chunk but the last holds 4 MiB, so N chunks
+  are more than (N − 1) × 4 MiB) refuses a too-big file at its first PUT;
+  the chunks' sealed bytes counted per blob (`blob_chunks`, − 16 bytes tag
+  each) refuse the chunk that crosses it.
+- **Retention.** With enforce on, a paid plan's new blob goes under
+  `blobs-30d/` (its own 30-day lifecycle rule, a one-time owner step in
+  "Setup"); Free, enforce off and every older blob stay on `blobs/` (24 h).
+  The R2 prefix is the longest rule that doesn't outlive the plan's
+  `fileRetentionDays`.
+- **Fail open.** A Plans lookup that throws is logged (`plan lookup
+  failed`) and counts as unknown for 60 s.
+
+Tests: `test/fleet-plans.test.ts`.
 
 ### One-shot requests over HTTP
 
@@ -917,6 +1307,9 @@ Storage (DO SQLite):
 | `forgotten` | space ─ user, until (180 days): a space dropped on purpose (pruned, evicted at the cap, its start refused, its host removed), so a host's hello doesn't make it again (docs/fleet.md "Hub reset"); dropped with a schema reset |
 | `drafts` | (user, space key) ─ a composer draft as its writer signed it (sealed; the cloud can't read it): `updated_ms`, writer, envelope ("Drafts"); not part of a schema reset |
 | `blob_quota` | (user, UTC day) ─ bytes and chunks uploaded through `/v1/fleet/blobs` ("Blobs"); not part of a schema reset |
+| `blob_chunks` | (blob, chunk) ─ uploader, sealed bytes, when: a blob's size counted chunk by chunk for the plan's file size ("Plan limits"); rows older than 2 days dropped on the next count; not part of a schema reset |
+| `cloud_devices` | user ─ org, the cloud device's id, public key, private key wrapped under `CLOUD_KEY_WRAP`; not part of a schema reset |
+| `cloud_spaces` | space ─ user, origin, project, machine, agent (a relaunch's spec, no secret), its shard's generation and connection, `launching_until`; not part of a schema reset |
 | `meta` | `schema` = 7; on any other value every table but `devices`, `conns`, `push_tokens`, `delegations` and `gone_users` is dropped (older rows carry older signatures); a new table (`confirms`) needs no bump. `mcp_schema` = 2 for the MCP device's own tables ("MCP" below) |
 
 Limits:
@@ -925,13 +1318,16 @@ Limits:
 | --- | --- | --- |
 | frame | 256 KiB (UTF-8 bytes) | `fleet.too_large`, close 1009 |
 | rate per connection | 50 msgs/s, burst 500 | frame dropped, `fleet.rate_limited` (once a second) |
-| devices per user | 20 | `fleet.too_many_devices`, close 4003 |
-| open sockets per user (said hello or not) | 10 | `fleet.too_many_connections`, close 1008 (redial) |
+| devices per user | 20; with `PLANS_ENFORCE` on, a new one past the plan's (Free 3, Pro/Team 10; the `mcp` device not counted, registered ones never kicked) | `fleet.too_many_devices`, close 4003; over the plan: `plan.limit_reached`, close 4003 |
+| open sockets per user (said hello or not) | 10 (shards not counted) | `fleet.too_many_connections`, close 1008 (redial) |
+| shard sockets per user (cloud space containers) | 20, a constant above any plan's parallel limit (the plan caps what runs) | `fleet.too_many_connections`, close 1008 |
+| a request waiting for a cloud space's shard | 90 s (`CLOUD_WAKE_MS`) | `refused{fleet.offline}` |
 | requests in flight per user | 100 | `refused{fleet.busy}` |
 | spaces per user (pending starts count) | 200 | the oldest finished (stopped/failed) one is forgotten; none: `refused{fleet.too_many_spaces}` |
 | open questions | 20 per space, 100 per user | `error{fleet.busy}` (the host's own card stays) |
 | open confirms | 20 per user, 5 min each | `error{fleet.busy}` (the host's own prompt stays) |
 | a space whose host is offline | 30 days | forgotten with its events and questions (checked on any hello and alarm) |
+| a finished (idle/stopped/failed) space's history, with `PLANS_ENFORCE` on | the plan's `historyDays` since its last activity (Free 7, Pro/Team 90) | its events and message mirrors go (the phone sees gaps), the row and its `space` / `sub_space` mirrors stay (checked on any hello and alarm, 50 spaces at a time) |
 | device info | 8 KiB | `fleet.too_large` |
 | one space event | 64 KiB | `fleet.too_large` |
 | stored event bytes per space (body length; ring and mirrors together) | 16 MiB, and 500 ring events (mirrors not counted) | the ring's oldest go; if the mirrors alone leave no room: `error{fleet.busy}`, not stored |
@@ -960,7 +1356,7 @@ the socket with the code as the reason:
 | Close | Codes | Device adapter |
 | --- | --- | --- |
 | 4001 | `fleet.unauthorized`, `fleet.no_org` (incl. expired token): only a token refused for what it is (signature, claims, user, org) | fatal, no redial |
-| 4003 | `fleet.key_mismatch`, `fleet.version`, `fleet.too_many_devices` | fatal, no redial |
+| 4003 | `fleet.key_mismatch`, `fleet.version`, `fleet.too_many_devices`, `plan.limit_reached` | fatal, no redial |
 | 4000 | a newer connection of the same device took over | — |
 | 1008 / 1009 | `fleet.bad_signature`, `fleet.bad_message` before hello, `fleet.too_many_connections`, `fleet.too_large` | redial |
 | 1011 | `fleet.unavailable`: the token couldn't be checked (JWKS unreachable) | redial with backoff |
@@ -1157,6 +1553,223 @@ Per environment (staging, production):
       already expire most); Client ID Metadata Documents
       (`clientIdMetadataDocumentEnabled` + the `global_fetch_strictly_public`
       compatibility flag; off now, DCR covers Claude Code and claude.ai).
+
+## Plans
+
+Plans, billing and quotas: `docs/plans.md` (catalog, limits, Stripe,
+what each client shows). The cloud side is `cloud/src/plans/`; the one
+catalog is `cloud/src/plans/contract.ts`.
+
+```
+Worker ─▶ plansClient(env, org_id) ─▶ Plans DO (binding PLANS, idFromName(org_id), SQLite)
+            subscription · ledger (per run, split at period boundaries) · leases · Stripe event ids
+GET /v1/plan ─▶ entitlements (fresh); other callers cache 60 s per isolate
+cloud spaces ─▶ canStart (machine ─▶ parallel ─▶ minutes; ok reserves a lease)
+             ─▶ usage (interim every ~5 min, final releases the lease; 15 min silent: released)
+```
+
+- A Durable Object of its own, not OrgHub: a hub can lose its storage
+  (`docs/fleet.md` "Hub reset"), the ledger must not. One object per org
+  counts and reserves in one call, so `canStart` is atomic.
+- Period: the Stripe billing period of a paid plan, else the UTC calendar
+  month; a new period starts from zero.
+- `PLANS_ENFORCE` (var, `off` everywhere today): `on` refuses with
+  `plan.limit_reached` (HTTP 402, devices 403); anything else allows and logs
+  `plan would refuse`.
+- No `PLANS` binding (a bare `wrangler dev`): every org is Free, nothing used,
+  nothing refused.
+
+## Cloud spaces: containers
+
+The container side of cloud spaces (design: `docs/cloud-spaces.md`):
+the image, one SpaceContainer Durable Object per cloud space, its
+sleep timer and usage segments, the routes a container calls, and the
+GitHub App. Code: `cloud/src/cloud/` (`space.ts` the lifecycle,
+`space-container.ts` the DO classes, `launcher.ts`, `routes.ts`,
+`state.ts`, `github-app.ts`, `env.ts`), `cloud/containers/space/`.
+Off unless `CLOUD_SPACES = "1"`.
+
+```
+hub ─▶ createLauncher(env).launch(spec)
+  ─▶ SPACE_<SIZE>.idFromName(rs_…) ─RPC─▶ SpaceContainer<Size>.launchSpace
+       up already ─▶ ok                     (idempotent)
+       shard token (1 h, CLOUD_SHARD_SECRET) + App installation token
+       + CloudVault.envFor(user) (agent vars only) ─▶ container env
+       ─▶ Container.start(env, enableInternet: false) ─▶ segment opens
+       ─▶ DO row {space, user, org, machine, project, device, status}
+          (never the seed, a token or the author)
+hub ─▶ activity(space, status) ─▶ running: timer off │ idle, failed: 10 min │ waiting: 30 min │ stopped: stop
+alarm ─▶ sleep due ─▶ SIGTERM ─▶ 60 s ─▶ SIGKILL
+      ─▶ every 15 min, and on stop ─▶ CloudPlans.usage(segment) ─▶ continue: false ─▶ stop(quota)
+                                     throws ─▶ kept in the DO, retried (1, 2, 4, 8, 15 min)
+```
+
+### Classes and bindings
+
+| Size | DO binding | Class | `instance_type` | `max_instances` |
+| --- | --- | --- | --- | --- |
+| small | `SPACE_SMALL` | `SpaceContainerSmall` | `standard-1` | 20 |
+| standard | `SPACE_STANDARD` | `SpaceContainerStandard` | `standard-2` | 10 |
+| large | `SPACE_LARGE` | `SpaceContainerLarge` | `standard-4` | 5 |
+
+- One shared base class (`SpaceContainer`, `@cloudflare/containers`'
+  `Container`); migration `v2` adds the three as `new_sqlite_classes`.
+- `[[containers]]`, DO bindings and R2 buckets aren't inherited: the top
+  level and every `[env.*]` repeat them.
+- `image = "./containers/space/Dockerfile"` is relative to
+  `wrangler.toml`; `image_build_context = ".."` makes the repo root the
+  context. wrangler builds it with the local Docker on `wrangler deploy`
+  and `wrangler dev`.
+- `ContainerProxy` is exported from `src/index.ts`: egress interception
+  needs it.
+- Sleep: the DO's alarm (through `Container.schedule('tick')`; the base
+  class owns `alarm()`). `sleepAfter = 2h` is only a backstop: it counts
+  inbound requests, which a shard never gets, so on expiry the DO stops
+  the container only if no status came for 2 h.
+- Running count for `CloudPlans.canStart`: the hub counts its own live
+  shard sockets. No registry on this side.
+- `stop` / `activity` carry no size, so the launcher finds a space's
+  class by asking: its isolate cache, then small ─▶ standard ─▶ large
+  (`peek()`); a miss costs up to three DO calls and makes empty DOs in
+  the classes probed. Containers send `x-theodore-machine`
+  (`THEODORE_MACHINE`) on their routes to skip the probe.
+
+| Binding / var / secret | Where | What |
+| --- | --- | --- |
+| `CLOUD_SPACES` | var, `"0"` in every environment | `"1"` turns cloud spaces and these routes on |
+| `CLOUD_PUBLIC_URL` | var: `https://api-staging.theodore.cloud`, `https://api.theodore.cloud` | the Worker's origin as a container reaches it: `THEODORE_CLOUD_URL`, and the egress allowlist |
+| `CLOUD_SHARD_SECRET` | secret, ≥ 32 chars | HMAC key of shard tokens |
+| `CLOUD_STATE` | R2: `theodore-cloud-state-staging`, `theodore-cloud-state` | state bundles, clone caches |
+| `GITHUB_APP_ID` | var (unset until the App exists) | the App's id |
+| `GITHUB_APP_PRIVATE_KEY` | secret | PKCS#8 PEM (a PKCS#1 `BEGIN RSA PRIVATE KEY` is wrapped; `\n` escapes tolerated) |
+| `THEODORE_DEV_REPO` | `.dev.vars` only | without the App: what containers clone, no token |
+
+Merging this turns nothing on, but a deploy now builds the image (the
+CI runner needs Docker) and needs `CLOUD_STATE`'s bucket to exist:
+`docs/cloud-spaces.md` "Turning it on".
+
+### Routes a container calls
+
+Auth: the container's shard token (`Authorization: Bearer tcs1.…`),
+verified with `CLOUD_SHARD_SECRET`; rate-limited per user (`RL_USER`).
+
+| Route | Does |
+| --- | --- |
+| `POST /v1/cloud/shard/refresh` | `{ token, expires_ms }`: same claims, a new hour. `401` once the DO says stopped, or the DO's user / org / device differ from the token's |
+| `POST /v1/cloud/shard/git-token` | `{ token, expires_ms }`: a fresh App installation token for the space's repo. `500 cloud.config` without the App |
+| `PUT /v1/cloud/state/{rs_…}` | the state bundle streamed to `cloud-state/<org>/<user>/<rs_…>.tar.zst`, ≤ 512 MiB, `Content-Length` required ─▶ `204` |
+| `GET /v1/cloud/state/{rs_…}` | the bundle streamed, or `404 cloud.not_found` |
+| `DELETE /v1/cloud/state/{rs_…}` | `204` |
+| `GET /v1/cloud/cache/{owner}/{repo}` | the clone cache `cloud-cache/<org>/<owner>/<repo>.bundle` (lower-cased), or `404` |
+| `PUT /v1/cloud/cache/{owner}/{repo}` | ≤ 2 GiB ─▶ `204`; only a token whose space is on that repo (`403` otherwise) |
+
+| Code | HTTP | When |
+| --- | --- | --- |
+| `cloud.unauthorized` | 401 / 403 | no, forged or expired shard token; the DO doesn't host it or says stopped (401); another space's state or another repo's cache (403) |
+| `cloud.too_large` | 413 | over 512 MiB (state) or 2 GiB (cache) |
+| `cloud.bad_request` | 400 / 411 | an empty body; no `Content-Length` (411) |
+| `cloud.not_found` | 404 | nothing stored; the App isn't on the repo; a malformed path |
+| `cloud.config` | 500 | `CLOUD_SPACES` off, or no `CLOUD_SHARD_SECRET`, `CLOUD_STATE` or App |
+| `cloud.github` | 502 | GitHub failed minting a token |
+
+Account deletion: `purgeCloudState(bucket, org, user)` (`state.ts`)
+drops the user's state bundles in an org; clone caches are the org's and
+stay (the 30-day lifecycle rule drops them).
+
+### GitHub App
+
+`github-app.ts`: an RS256 App JWT (`iat` now − 60 s, `exp` + 9 min,
+reused 8 min) ─▶ `GET /repos/{o}/{r}/installation` (id cached 10 min)
+─▶ `POST /app/installations/{id}/access_tokens` with `repositories: [r]`,
+`contents: write`, `pull_requests: write`, `metadata: read` (never
+cached). `canPush` reads `…/collaborators/{login}/permission` (write,
+maintain, admin); `reposFor(login)` walks the App's installations (≤ 50,
+≤ 200 repos), cached 10 min per login, 256 logins. Without
+`GITHUB_APP_*`, launch refuses `fleet.cloud_unavailable` unless
+`THEODORE_DEV_REPO` is set.
+
+### The image
+
+`cloud/containers/space/Dockerfile`, context = the repo root:
+
+```
+docker build --platform linux/amd64 -f cloud/containers/space/Dockerfile .
+  host   rust slim (trixie) ─▶ cargo build --release --locked -p theodore-host
+  base   node:24-trixie-slim + git, zstd, tini ─▶ npm -g claude-code, codex, gemini-cli
+         (pinned: CLAUDE_CODE_VERSION, CODEX_VERSION, GEMINI_CLI_VERSION build args)
+         user theodore (uid 10001), WORKDIR /data
+  final  base + theodore-host + entrypoint.sh (tini ─▶ CA bundle ─▶ exec theodore-host)
+```
+
+- Size: `base` measured at **1.31 GB** uncompressed (2026-12): Debian
+  + Node ~250 MB, the Claude Code and Codex native binaries ~400 MB
+  each (linux-x64 only already), Gemini CLI ~120 MB. `final` adds the
+  host binary (tens of MB). Dropping an agent is the only big saving.
+- `Dockerfile.dockerignore` is an allowlist: only the Rust workspace and
+  the entrypoint reach the build.
+- Egress: `enableInternet = false`, `interceptHttps = true`,
+  `allowedHosts` = the "Trust" list in `docs/cloud-spaces.md` plus the
+  Worker's own host; anything else answers 520. HTTPS interception signs
+  with Cloudflare's CA at `/etc/cloudflare/certs/cloudflare-containers-ca.crt`:
+  the entrypoint appends it to a bundle and sets `SSL_CERT_FILE`,
+  `GIT_SSL_CAINFO`, `NODE_EXTRA_CA_CERTS`, `REQUESTS_CA_BUNDLE` (no root
+  needed). To check on staging: the shard's WebSocket through the
+  proxy, and a Worker reaching its own custom domain.
+
+### Local dev
+
+```
+cloud/.dev.vars:
+  CLOUD_SPACES=1
+  CLOUD_SHARD_SECRET=<openssl rand -base64 48>
+  CLOUD_KEY_WRAP=<openssl rand -base64 48>
+  CLOUD_SECRETS_KEK=<openssl rand -base64 48>
+  CLOUD_PUBLIC_URL=http://host.docker.internal:8787
+  THEODORE_DEV_REPO=https://github.com/<you>/<public repo>   (or a local path)
+
+cd cloud && pnpm dev                     # wrangler dev; with Docker running it builds the
+                                         # image and runs containers locally
+DEV_USER=user_… DEV_ORG=org_… scripts/dev-container.sh
+                                         # or: one container by hand, a dev shard token
+                                         # minted by scripts/mint-shard-token.ts
+pnpm test                                # test/cloud-*.test.ts, fakes only
+```
+
+Without Docker, `pnpm exec wrangler dev --enable-containers=false` runs
+the rest of the Worker. The first image build compiles the Rust
+workspace under amd64 emulation on Apple silicon: slow.
+
+Tests (`test/cloud-*.test.ts`): the lifecycle over node:sqlite with a
+FakeContainerRuntime, ticker and clock (env table, nothing secret in
+storage or logs, idempotence, sleep timers, SIGKILL, segments, retries,
+quota); the launcher over fake namespaces (class per size, probing);
+the routes against in-memory R2 (refresh, git-token, state and cache with
+caps and refusals, `purgeCloudState`, registration in `handle`); the
+GitHub App against a fake GitHub (JWT verified with the public key,
+token exchange, push checks, caches).
+
+## Automation
+
+An agent picks up work from GitHub, Linear, Slack and schedules and runs
+it in a cloud space or on the user's computer (Pro / Team). The design,
+routes, storage and setup: `docs/automation.md`. Code: `src/automation/`.
+
+```
+POST /v1/automation/webhooks/<provider> ─▶ Provider (signature) ─▶ 2xx
+   └─ triggers ─▶ AutomationDirectory DO ("global") ─▶ OrgHub(org): automation device
+cron */5 ─▶ scheduled ─▶ directory tick: due schedules, live runs poked
+```
+
+- **Off** (`404 cloud.not_found` on `/v1/automation/*`, no cron work)
+  unless the `AUTOMATION_KEY_WRAP` secret and the `AUTOMATION` binding
+  exist; each provider is off until its own secrets are set.
+- `AutomationDirectory` (migration `automation-v1`, `new_sqlite_classes`) holds
+  connections (sealed), identities, repos, deliveries, runs, schedules.
+- The automation device lives in the org's `OrgHub` next to the MCP device
+  (`auto_*` tables), kind `mcp` on the wire, named "Theodore Automation".
+- Protocol 15: a `start_space` with `source` only to a target on 15+
+  (else `refused{fleet.upgrade_required}`), when sent and when an offline
+  target comes back.
 
 ## License
 

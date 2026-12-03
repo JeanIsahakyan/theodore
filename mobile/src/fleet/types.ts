@@ -8,10 +8,12 @@ import type {
   BlobRef,
   ConfirmAction,
   FleetMode,
+  MachineSize,
   McpAuto,
   MirroredSubSpace,
   QueuedMessageAction,
 } from '../gen/fleet';
+import type { CloudOfferView } from '../ui/cloud';
 import type { SpaceMirror } from './mirror';
 
 export type { BlobRef } from '../gen/fleet';
@@ -46,6 +48,9 @@ export interface FleetAgentView {
   /** What runs when a request names no effort. */
   defaultEffort: string | null;
   models: FleetModelView[];
+  /** A team policy caps effort here: no Ultracode beyond what's listed
+   *  (src/ui/teamPolicy.ts). */
+  effortCapped?: boolean;
 }
 
 /**
@@ -77,7 +82,7 @@ export interface McpAutoView {
 export interface FleetDeviceView {
   deviceId: string;
   name: string;
-  /** desktop | daemon | mobile | web | mcp */
+  /** desktop | daemon | mobile | web | mcp | cloud */
   kind: string;
   os: string;
   online: boolean;
@@ -95,6 +100,9 @@ export interface FleetDeviceView {
   thisDevice: boolean;
   /** A computer's auto mode per `mcp` device it pins; empty elsewhere. */
   mcpAuto: McpAutoView[];
+  /** Theodore Cloud's offer (sizes, plan hours); absent / null elsewhere
+   *  (docs/cloud-spaces.md "Machines and plans"). */
+  cloud?: CloudOfferView | null;
 }
 
 /**
@@ -331,7 +339,8 @@ export interface FleetClient {
   }): Promise<void>;
   /** `agent` / `model` / `effort`: only what was picked; the host's
    *  defaults run for the rest. `attachments`: blobs uploaded for that
-   *  computer (`uploadAttachment`), for the space's `.context/`. */
+   *  computer (`uploadAttachment`), for the space's `.context/`.
+   *  `machine`: Theodore Cloud's size; sent only to a `cloud` device. */
   startSpace(
     req: {
       deviceId: string;
@@ -339,6 +348,7 @@ export interface FleetClient {
       goal: string;
       mode: FleetMode;
       attachments?: BlobRef[];
+      machine?: MachineSize | null;
     } & AgentPicks,
   ): Promise<SpaceView>;
   /** `mode`: the turn's, when it isn't the space's own; `picks`: an agent,

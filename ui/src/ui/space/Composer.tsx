@@ -351,7 +351,8 @@ export function ChipMenu<T extends string>({
   label: ReactNode;
   icon?: ReactNode;
   ariaLabel: string;
-  items: { id: T; label: string; hint?: string }[];
+  /** `disabled`: shown, not picked (the org's policy refuses it). */
+  items: { id: T; label: string; hint?: string; disabled?: boolean }[];
   selected: T;
   onSelect: (id: T) => void;
   isDisabled?: boolean;
@@ -379,7 +380,12 @@ export function ChipMenu<T extends string>({
           onAction={(k) => onSelect(String(k) as T)}
         >
           {items.map((it) => (
-            <Dropdown.Item key={it.id} id={it.id} textValue={it.label}>
+            <Dropdown.Item
+              key={it.id}
+              id={it.id}
+              textValue={it.label}
+              isDisabled={it.disabled}
+            >
               <span className="flex flex-col">
                 <Label>{it.label}</Label>
                 {it.hint && (
@@ -465,6 +471,8 @@ type AgentChipProps = {
   /** A space on another device: the agents it lists (`FleetDevice.agents`)
    *  instead of this device's; none (an older host) hides the chip. */
   host?: FleetAgent[];
+  /** A space's box: what the org's policy refuses is disabled. */
+  policed?: boolean;
 };
 
 /** The agent chip for a new space, with the agent's model and effort.
@@ -487,6 +495,7 @@ const LocalAgentChip = observer(function LocalAgentChip({
   effortOf,
   onPickEffort,
   repo,
+  policed,
 }: AgentChipProps) {
   const store = useRootStore();
   const { agents, signedOut } = useOfferedAgents();
@@ -504,6 +513,7 @@ const LocalAgentChip = observer(function LocalAgentChip({
       onPickModel={onPickModel}
       effortOf={effortOf}
       onPickEffort={onPickEffort}
+      policed={policed}
     />
   );
 });
@@ -518,6 +528,7 @@ const HostAgentChip = observer(function HostAgentChip({
   effortOf,
   onPickEffort,
   host,
+  policed,
 }: AgentChipProps & { host: FleetAgent[] }) {
   const agents = host.map((a) => a.id);
   if (!agents.length) return null;
@@ -534,6 +545,7 @@ const HostAgentChip = observer(function HostAgentChip({
       onPickModel={onPickModel}
       effortOf={effortOf}
       onPickEffort={onPickEffort}
+      policed={policed}
     />
   );
 });

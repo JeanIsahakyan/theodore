@@ -1,7 +1,7 @@
 /**
  * The signed-in shell: the drawer (web: the sidebar) around a stack with
  * Home (`/`, a new space) at its root. Groups don't change URLs: `/`,
- * `/space/<id>`, `/computer/<device>/<id>`, `/devices`, `/settings` (its pages `/settings/organization`,
+ * `/space/<id>`, `/computer/<device>/<id>`, `/devices`, `/upgrade` (web: Checkout; native: back to settings), `/settings` (its pages `/settings/organization`,
  * `/settings/device`, `/settings/about`, `/settings/collected`); `/start`
  * redirects to `/`.
  *
@@ -135,6 +135,14 @@ export default function AppLayout() {
             options={{ ...home, title: 'Space', animation: 'fade' }}
           />
           <Stack.Screen
+            name="automation/index"
+            options={{ ...home, title: 'Automation', animation: 'fade' }}
+          />
+          <Stack.Screen
+            name="automation/link"
+            options={{ ...home, title: 'Automation', animation: 'fade' }}
+          />
+          <Stack.Screen
             name="computer/[device]/[space]"
             options={{ ...home, title: 'Space', animation: 'fade' }}
           />
@@ -144,6 +152,7 @@ export default function AppLayout() {
           />
           <Stack.Screen name="file/[space]" options={pushed('File')} />
           <Stack.Screen name="devices" options={pushed('Devices')} />
+          <Stack.Screen name="upgrade" options={pushed('Upgrade')} />
           <Stack.Screen name="settings/index" options={pushed('Settings')} />
           <Stack.Screen
             name="settings/organization"
@@ -154,6 +163,7 @@ export default function AppLayout() {
             options={pushed('This device')}
           />
           <Stack.Screen name="settings/about" options={pushed('About')} />
+          <Stack.Screen name="settings/cloud" options={pushed('Cloud')} />
           <Stack.Screen
             name="settings/collected"
             options={pushed("What's collected")}

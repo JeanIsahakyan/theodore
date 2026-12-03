@@ -310,6 +310,105 @@ pub async fn start(cfg: &RuntimeConfig) -> anyhow::Result<Runtime> {
         (None, Some(dir)) => (fixture_adapters(dir)?, None),
         (None, None) => (real_adapters(cfg)?, None),
     };
+    // Fixture and sandbox modes have no account, so no fleet.
+    let fleet: Arc<dyn theodore_ports::FleetPort> =
+        if cfg.fixtures.is_none() && cfg.sandbox.is_none() {
+            Arc::new(theodore_fleet::WsFleet::new())
+        } else {
+            Arc::new(theodore_ports::NoFleet)
+        };
+    let code_intel = code_intel(cfg).await;
+    compose(cfg, a, sandbox, fleet, code_intel, false).await
+}
+
+/// A core with no window and no keychain, for a cloud container
+/// (`theodore-host`, docs/cloud-host.md): real git, agents, GitHub and
+/// store; secrets only in memory; no Theodore account; the fleet link is
+/// the shard of the cloud device for space `shard`. Code intelligence is
+/// off (the container's CPU and memory are the agent's).
+pub struct Headless {
+    pub data_dir: PathBuf,
+    /// Holds the device key and the GitHub token (`theodore_secrets`
+    /// keys); the host replaces the token as it refreshes.
+    pub secrets: Arc<dyn Secrets>,
+    /// The fleet id (`rs_…`) of the one space this container hosts.
+    pub shard: String,
+    /// The fleet adapter; `None`: `WsFleet` as the shard of `shard`.
+    /// Tests pass a fake.
+    pub fleet: Option<Arc<dyn theodore_ports::FleetPort>>,
+    /// GitHub's REST base (ending in `/`); `None`: `https://api.github.com/`.
+    /// Local runs and tests point it at a fake.
+    pub github_api: Option<url::Url>,
+}
+
+/// Starts a [`Headless`] core.
+pub async fn start_headless(h: Headless) -> anyhow::Result<Runtime> {
+    let cfg = RuntimeConfig {
+        data_dir: h.data_dir.clone(),
+        fixtures: None,
+        sandbox: None,
+        build_env: BuildEnv::Production,
+    };
+    std::fs::create_dir_all(&cfg.data_dir)
+        .with_context(|| format!("creating {}", cfg.data_dir.display()))?;
+    let clock: Arc<dyn Clock> = Arc::new(SystemClock);
+    let token = Arc::new(HostToken::new(h.secrets.clone()));
+    let github = Arc::new(match &h.github_api {
+        Some(rest) => theodore_host_github::GithubAdapter::with_base_urls(
+            rest.clone(),
+            rest.join("graphql").context("the GitHub API URL")?,
+            token.clone(),
+            clock.clone(),
+        ),
+        None => theodore_host_github::GithubAdapter::new(token.clone(), clock.clone()),
+    });
+    let git: Arc<dyn GitPort> = Arc::new(theodore_git::GitCli::new(
+        cfg.data_dir.clone(),
+        token.clone(),
+    ));
+    let store: Arc<dyn Store> = Arc::new(
+        theodore_store::SqliteStore::open(cfg.data_dir.join("theodore.db"))
+            .context("opening the database")?,
+    );
+    let local = Arc::new(local_host::LocalHostAdapter::new(
+        store.clone(),
+        git.clone(),
+    ));
+    let issues: Arc<dyn IssueTracker> = github.clone();
+    let host = Arc::new(Hosts::new(github, None, None, local));
+    let a = Adapters {
+        issues: Some(issues),
+        host,
+        git,
+        agents: Arc::new(
+            theodore_agents::AgentCli::new()
+                .with_own_provider_env()
+                .with_pid_dir(cfg.data_dir.join("agents")),
+        ),
+        store,
+        secrets: h.secrets,
+        clock,
+        triggers: None,
+        fixture_clock: None,
+        fixture_host: None,
+        token_status: Some(token as Arc<dyn theodore_app::TokenStatus>),
+        device_login: Arc::new(theodore_ports::NoDeviceLogin),
+        account: Arc::new(theodore_ports::LocalAccount),
+    };
+    let fleet = h
+        .fleet
+        .unwrap_or_else(|| Arc::new(theodore_fleet::WsFleet::new().with_shard(h.shard)));
+    compose(&cfg, a, None, fleet, None, true).await
+}
+
+async fn compose(
+    cfg: &RuntimeConfig,
+    a: Adapters,
+    sandbox: Option<theodore_sandbox::Sandbox>,
+    fleet: Arc<dyn theodore_ports::FleetPort>,
+    code_intel: Option<Arc<dyn theodore_ports::CodeIntelPort>>,
+    headless: bool,
+) -> anyhow::Result<Runtime> {
     let backend = Arc::new(CoreTools::default());
     let mcp =
         Arc::new(McpRunTools::start(backend.clone(), backend.clone(), backend.clone()).await?);
@@ -331,8 +430,14 @@ pub async fn start(cfg: &RuntimeConfig) -> anyhow::Result<Runtime> {
         token_status: a.token_status,
         device_login: a.device_login,
         account: a.account,
-        account_client_id: BUILT_IN_CLIENT_ID.map(str::to_string),
-        account_cloud_url: built_in_cloud_url(cfg.build_env),
+        // Headless: no Theodore account at all (the shard token is the
+        // fleet's bearer), so no sign-in gate holding host traffic.
+        account_client_id: (!headless)
+            .then(|| BUILT_IN_CLIENT_ID.map(str::to_string))
+            .flatten(),
+        account_cloud_url: (!headless)
+            .then(|| built_in_cloud_url(cfg.build_env))
+            .flatten(),
         claude_home,
         commands: Arc::new(theodore_agents::ShellRunner::new()),
         terminals: Arc::new(theodore_agents::PtyRunner::new()),
@@ -340,12 +445,20 @@ pub async fn start(cfg: &RuntimeConfig) -> anyhow::Result<Runtime> {
         worktree_lease: Arc::new(worktree_gc::WorktreeLeaseAdapter::new(
             worktree_locks.clone(),
         )),
-        code_intel: code_intel(cfg).await,
-        // Fixture and sandbox modes have no account, so no fleet.
-        fleet: if cfg.fixtures.is_none() && cfg.sandbox.is_none() {
-            Arc::new(theodore_fleet::WsFleet::new())
+        code_intel,
+        fleet,
+        // Teams need the account, which fixture, sandbox and headless modes
+        // don't have.
+        team: if !headless && cfg.fixtures.is_none() && cfg.sandbox.is_none() {
+            Arc::new(theodore_team_http::HttpTeam::new())
         } else {
-            Arc::new(theodore_ports::NoFleet)
+            Arc::new(theodore_ports::NoTeam)
+        },
+        // Automation's HTTP API on the same cloud (docs/automation.md).
+        automation: if cfg.fixtures.is_none() && cfg.sandbox.is_none() {
+            Arc::new(theodore_fleet::automation::HttpAutomation::new())
+        } else {
+            Arc::new(theodore_ports::NoAutomation)
         },
     };
     let (core, receivers) = Core::start(deps);
