@@ -190,7 +190,7 @@ pull-to-refresh ─▶ list_my_spaces + the computers again (`refreshSpaces`)
 | `ServerMessage::Delegations{list}` | the delegations naming this device (as origin or delegate) |
 | `POST /v1/fleet/request` | Bearer JWT + `{device_id, envelope}`: a one-shot signed request (a notification action, no socket). Answers `{accepted}` or `refused{code}`; the reply comes later as push or over the socket |
 
-The app speaks protocol 14. Since v4 it also reads (and sends):
+The app speaks protocol 15. Since v4 it also reads (and sends):
 
 | Addition | What the app does |
 | --- | --- |
@@ -201,6 +201,7 @@ The app speaks protocol 14. Since v4 it also reads (and sends):
 | `RemoteOp::ArchiveSpace{space}` / `UnarchiveSpace{space}` (v9) | Archive from a drawer row's long-press menu ("Archive" below), routed like a stop; a host below 9 ─▶ `fleet.upgrade_required` from the cloud |
 | `ServerMessage::MySpaces{list}`, `ClientMessage::ListMySpaces` (v12) | after every welcome, and on pull-to-refresh or after an adopt: the spaces the cloud says this device may follow, merged into the list ("The list comes from the cloud" above) |
 | `ClientMessage::DraftPut{envelope}`, `DraftsSync{since_ms}`, `ServerMessage::Drafts{list}` (v14) | the composers' drafts across your devices, end-to-end encrypted ("Drafts" below, docs/fleet.md "Drafts") |
+| `DeviceKind::Cloud`, `DeviceInfo.cloud`, `StartSpace.machine` (v15) | "Theodore Cloud" in the computer pickers with its sizes and hours (docs/cloud-spaces.md "Desktop and phone"); `SpaceSource` on an automation start is never sent by the app |
 | `ClientMessage::Adopt{previous}` (v11) | sent right after a welcome that gives this device another id than it had (or than its saved set names): the cloud moves the same user's spaces to the new id ("Kept across restarts" above, docs/fleet.md "A device id changes") |
 
 ## Cloud (cloud/)

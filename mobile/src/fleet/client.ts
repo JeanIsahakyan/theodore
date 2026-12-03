@@ -184,7 +184,7 @@ import type {
 
 export { FleetError } from './errors';
 
-export const PROTOCOL_VERSION = 14;
+export const PROTOCOL_VERSION = 15;
 /**
  * A subscription the cloud refused (`fleet.not_yours` naming the space: it
  * lost the space, or it is hosted for this device's earlier id) is tried
