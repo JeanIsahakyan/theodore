@@ -1365,6 +1365,31 @@ impl CoreApi for AppCore {
     async fn account_billing_portal(&self) -> Result<String, CommandError> {
         self.core.account_billing_portal().await.map_err(err)
     }
+    async fn cloud_secrets(&self) -> Result<theodore_contract::CloudSecretsStatus, CommandError> {
+        self.core.cloud_secrets().await.map_err(err)
+    }
+    async fn cloud_secret_put(
+        &self,
+        req: theodore_contract::CloudSecretPutRequest,
+    ) -> Result<theodore_contract::CloudSecretsStatus, CommandError> {
+        self.core.cloud_secret_put(req).await.map_err(err)
+    }
+    async fn cloud_secret_remove(
+        &self,
+        agent: String,
+    ) -> Result<theodore_contract::CloudSecretsStatus, CommandError> {
+        self.core.cloud_secret_remove(agent).await.map_err(err)
+    }
+    async fn cloud_github_link(
+        &self,
+    ) -> Result<theodore_contract::CloudSecretsStatus, CommandError> {
+        self.core.cloud_github_link().await.map_err(err)
+    }
+    async fn cloud_github_unlink(
+        &self,
+    ) -> Result<theodore_contract::CloudSecretsStatus, CommandError> {
+        self.core.cloud_github_unlink().await.map_err(err)
+    }
     async fn account_sign_in_callback(&self, url: String) -> bool {
         !matches!(
             self.core.account_sign_in_callback(&url).await,
@@ -1412,8 +1437,12 @@ impl CoreApi for AppCore {
     async fn fleet_start_space(
         &self,
         req: theodore_contract::FleetStartRequest,
+        machine: Option<theodore_contract::FleetMachineSize>,
     ) -> Result<theodore_contract::FleetRemoteSpace, CommandError> {
-        self.core.fleet_start_space(req).await.map_err(err)
+        self.core
+            .fleet_start_space_on(req, machine)
+            .await
+            .map_err(err)
     }
     async fn fleet_send(
         &self,

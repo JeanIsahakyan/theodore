@@ -51,6 +51,7 @@ fn start_files(project: &str, space: &str, attachments: Vec<BlobRef>) -> RemoteO
         parent: None,
         depth: 0,
         attachments,
+        machine: None,
     }
 }
 

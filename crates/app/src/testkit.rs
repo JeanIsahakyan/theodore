@@ -3176,6 +3176,10 @@ pub struct FakeAccount {
     calls: Mutex<Vec<String>>,
     /// `hold`: the next call starting with the prefix waits for a release.
     holds: Mutex<Vec<(String, tokio::sync::oneshot::Receiver<()>)>>,
+    /// The cloud's vault: `(agent, kind, value, updated_ms)` per agent.
+    vault: Mutex<Vec<(String, String, String, u64)>>,
+    /// `push_vault_error`: the next vault call's answer.
+    vault_errors: Mutex<VecDeque<AccountError>>,
 }
 
 pub const FAKE_ACCOUNT_STATE: &str = "state-1";
@@ -3228,7 +3232,31 @@ impl FakeAccount {
             callbacks: Mutex::new(None),
             calls: Mutex::new(Vec::new()),
             holds: Mutex::new(Vec::new()),
+            vault: Mutex::new(Vec::new()),
+            vault_errors: Mutex::new(VecDeque::new()),
         })
+    }
+
+    /// The value the fake vault holds for `agent` (what the app sent).
+    pub fn vault_value(&self, agent: &str) -> Option<String> {
+        self.vault
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|e| e.0 == agent)
+            .map(|e| e.2.clone())
+    }
+
+    /// The next vault call (secrets or GitHub) fails with `e`.
+    pub fn push_vault_error(&self, e: AccountError) {
+        self.vault_errors.lock().unwrap().push_back(e);
+    }
+
+    fn vault_error(&self) -> AccountResult<()> {
+        match self.vault_errors.lock().unwrap().pop_front() {
+            Some(e) => Err(e),
+            None => Ok(()),
+        }
     }
 
     /// The cloud's `ensure_personal_organization` answer (default: a
@@ -3529,6 +3557,78 @@ impl AccountPort for FakeAccount {
             .unwrap()
             .pop_front()
             .unwrap_or_else(|| Err(AccountError::Network("no portal scripted".into())))
+    }
+
+    async fn cloud_secrets(
+        &self,
+        _cfg: &AccountConfig,
+        access_token: &str,
+    ) -> AccountResult<Vec<theodore_ports::CloudSecretEntry>> {
+        self.call(format!("cloud_secrets:{access_token}"));
+        self.vault_error()?;
+        Ok(self
+            .vault
+            .lock()
+            .unwrap()
+            .iter()
+            .map(
+                |(agent, kind, _, updated_ms)| theodore_ports::CloudSecretEntry {
+                    agent: agent.clone(),
+                    kind: kind.clone(),
+                    updated_ms: *updated_ms,
+                },
+            )
+            .collect())
+    }
+
+    async fn put_cloud_secret(
+        &self,
+        _cfg: &AccountConfig,
+        access_token: &str,
+        agent: &str,
+        kind: &str,
+        value: &str,
+    ) -> AccountResult<()> {
+        // Recorded without the value, as the real adapter logs it.
+        self.call(format!("put_cloud_secret:{access_token}:{agent}:{kind}"));
+        self.vault_error()?;
+        let mut v = self.vault.lock().unwrap();
+        let at = v.len() as u64 + 1_000;
+        v.retain(|e| e.0 != agent);
+        v.push((agent.into(), kind.into(), value.into(), at));
+        Ok(())
+    }
+
+    async fn delete_cloud_secret(
+        &self,
+        _cfg: &AccountConfig,
+        access_token: &str,
+        agent: &str,
+    ) -> AccountResult<()> {
+        self.call(format!("delete_cloud_secret:{access_token}:{agent}"));
+        self.vault_error()?;
+        self.vault.lock().unwrap().retain(|e| e.0 != agent);
+        Ok(())
+    }
+
+    async fn link_cloud_github(
+        &self,
+        _cfg: &AccountConfig,
+        access_token: &str,
+        github_token: &str,
+    ) -> AccountResult<String> {
+        self.call(format!("link_cloud_github:{access_token}:{github_token}"));
+        self.vault_error()?;
+        Ok("ada".into())
+    }
+
+    async fn unlink_cloud_github(
+        &self,
+        _cfg: &AccountConfig,
+        access_token: &str,
+    ) -> AccountResult<()> {
+        self.call(format!("unlink_cloud_github:{access_token}"));
+        self.vault_error()
     }
 }
 

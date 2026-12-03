@@ -15,6 +15,7 @@
  * | GET  /v1/fleet/ws | WebSocket to the org's fleet hub (src/fleet/, docs/fleet.md) |
  * | POST /v1/fleet/request | a one-shot signed fleet request, no socket (a push action) |
  * | PUT/GET /v1/fleet/blobs/{blob}/{i}, DELETE /v1/fleet/blobs/{blob} | encrypted file chunks through R2 (src/fleet/blobs.ts) |
+ * | GET /v1/cloud/secrets, PUT/DELETE /v1/cloud/secrets/{agent}, POST/DELETE /v1/cloud/github | the user's agent tokens and proven GitHub account (src/vault/) |
  * | POST /mcp, /oauth/*, /.well-known/oauth-* | MCP for Claude, with OAuth (src/mcp/oauth.ts) |
  * | POST /v1/telemetry/logs | the phone / web app's error log, relayed to New Relic (src/telemetry/relay.ts) |
  * | GET  /v1/plan | the caller's org plan, limits and usage (src/plans/, docs/plans.md) |
@@ -30,7 +31,7 @@
  * CORS: only for the web app's origins (`WEB_ORIGINS`), only on the routes
  * it calls (`/v1/orgs*`, `/v1/auth/select-organization`,
  * `/v1/fleet/request`, `/v1/fleet/blobs/*`, `/v1/account`,
- * `/v1/telemetry/logs`, `/v1/plan`, `/v1/plans/catalog`); no credentials, `Authorization` and
+ * `/v1/telemetry/logs`, `/v1/plan`, `/v1/plans/catalog`, `/v1/cloud/secrets*`, `/v1/cloud/github`); no credentials, `Authorization` and
  * `Content-Type` (the blob routes: `x-theodore-chunks` and `PUT` too).
  *
  * Every request is logged (`http request`: route, status, latency, device
@@ -46,6 +47,7 @@
  */
 import { deleteAccount } from './account';
 import { bearer, verifierFor, type Caller } from './auth';
+import type { CloudEnv } from './cloud/ports';
 import { field, readJson } from './body';
 import { CloudError, errorResponse, json } from './errors';
 import {
@@ -89,9 +91,25 @@ import {
 import { logged, requestRegion } from './telemetry/http';
 import { noopLogger, type Logger } from './telemetry/log';
 import { parseRelay } from './telemetry/relay';
+import {
+  isVaultPath,
+  vaultFor,
+  vaultRoute,
+  type VaultBackend,
+  type VaultEnv,
+} from './vault';
 import { upstream, WorkosClient, WorkosError, type Workos } from './workos';
+import type { SpacesEnv } from './cloud/env';
+import { githubAppFor } from './cloud/github-app';
+import { SpaceDirectory, spaceNamespaces } from './cloud/launcher';
+import {
+  containerRoute,
+  isContainerRoute,
+  type ContainerRouteDeps,
+} from './cloud/routes';
 
-export interface Env extends McpBindings, TelemetryEnv, PosthogEnv, BillingEnv {
+export interface Env
+  extends McpBindings, TelemetryEnv, PosthogEnv, BillingEnv, SpacesEnv, CloudEnv, VaultEnv {
   WORKOS_API_KEY: string;
   WORKOS_CLIENT_ID: string;
   WORKOS_API_BASE?: string;
@@ -116,6 +134,15 @@ export interface Env extends McpBindings, TelemetryEnv, PosthogEnv, BillingEnv {
 
 export { OrgHub } from './fleet/org-hub';
 export { Plans } from './plans/plans-do';
+// Cloud spaces (docs/cloud.md "Cloud spaces: containers"): one class per
+// machine size; ContainerProxy carries the containers' egress allowlist.
+export {
+  SpaceContainerLarge,
+  SpaceContainerSmall,
+  SpaceContainerStandard,
+} from './cloud/space-container';
+export { ContainerProxy } from '@cloudflare/containers';
+export { UserVault } from './vault';
 
 /** A rate-limit bucket: which binding counts the key. */
 export type Bucket = 'public' | 'user' | 'telemetry';
@@ -134,10 +161,16 @@ export interface Deps {
   plans?: (orgId: string) => PlansApi;
   /** The blob bucket; absent: the blob routes answer cloud.config. */
   blobs?: BlobBucket;
+  /** The cloud spaces' container routes (`/v1/cloud/shard|state|cache/*`); absent: cloud.config. */
+  containers?: Omit<ContainerRouteDeps, 'rateLimit' | 'log'>;
   /** `false`: over the limit for `key` in `bucket`. Absent: no limits. */
   limit?: (bucket: Bucket, key: string) => Promise<boolean>;
   /** Origins of the web app (set by `handle` from its argument). */
   webOrigins?: readonly string[];
+  /** `CLOUD_SHARD_SECRET`: cloud space containers' sockets; absent: none. */
+  shardSecret?: string;
+  /** `CLOUD_STATE`: cloud spaces' state bundles (purged on account deletion); absent: none. */
+  cloudState?: Pick<R2Bucket, 'list' | 'delete'>;
   /** The MCP OAuth store (grants revoked on account deletion); absent: none. */
   oauthKv?: KVNamespace;
   /** The cloud's logger (set by `handle`); absent: nothing is logged. */
@@ -148,6 +181,10 @@ export interface Deps {
   relay?: (batch: RelayBatch) => Promise<void>;
   /** Deletes a PostHog person on account deletion; absent: no key configured. */
   forgetPerson?: ForgetPerson;
+  /** The agent-token vault (`USER_VAULT`); absent: its routes answer cloud.config. */
+  vault?: VaultBackend;
+  /** `fetch` for GitHub's `GET /user` (`POST /v1/cloud/github`); absent: the global one. */
+  fetch?: typeof fetch;
 }
 
 /** `WEB_ORIGINS` as a list: trimmed, empty entries and trailing `/` gone. */
@@ -169,7 +206,8 @@ const corsPath = (path: string) =>
   path === '/v1/telemetry/logs' ||
   BILLING_CORS_PATHS.includes(path) ||
   path === PLAN_PATH ||
-  path === CATALOG_PATH;
+  path === CATALOG_PATH ||
+  isVaultPath(path);
 
 /** CORS headers for an allowed origin; none for any other. */
 function corsHeaders(
@@ -192,11 +230,17 @@ const preflight = (path: string) =>
         'access-control-allow-headers': `Authorization, Content-Type, ${CHUNKS_HEADER}`,
         'access-control-max-age': '600',
       }
-    : {
-        'access-control-allow-methods': 'GET, POST, DELETE, OPTIONS',
-        'access-control-allow-headers': 'Authorization, Content-Type',
-        'access-control-max-age': '600',
-      };
+    : isVaultPath(path)
+      ? {
+          'access-control-allow-methods': 'GET, PUT, POST, DELETE, OPTIONS',
+          'access-control-allow-headers': 'Authorization, Content-Type',
+          'access-control-max-age': '600',
+        }
+      : {
+          'access-control-allow-methods': 'GET, POST, DELETE, OPTIONS',
+          'access-control-allow-headers': 'Authorization, Content-Type',
+          'access-control-max-age': '600',
+        };
 
 async function within(deps: Deps, bucket: Bucket, key: string): Promise<void> {
   if (deps.limit && !(await deps.limit(bucket, key))) {
@@ -212,6 +256,19 @@ const clientIp = (request: Request) =>
 
 /** A declared body over this is refused unread; `readJson` caps the rest. */
 const MAX_BODY_BYTES = 64 * 1024;
+
+/** The container routes' bindings; none while `CLOUD_SPACES` isn't `"1"`. */
+function containerDeps(env: Env): Deps['containers'] {
+  if (env.CLOUD_SPACES !== '1') return undefined;
+  const directory = new SpaceDirectory(spaceNamespaces(env), env);
+  return {
+    shardSecret: env.CLOUD_SHARD_SECRET,
+    bucket: env.CLOUD_STATE,
+    locate: async (space, hint) =>
+      (await directory.locate(space, hint))?.run ?? null,
+    github: githubAppFor(env),
+  };
+}
 
 export function depsFor(
   env: Env,
@@ -243,6 +300,9 @@ export function depsFor(
       });
     },
     blobs: env.BLOBS,
+    containers: containerDeps(env),
+    shardSecret: env.CLOUD_SHARD_SECRET,
+    cloudState: env.CLOUD_STATE,
     oauthKv: env.OAUTH_KV,
     limit: async (bucket, key) => {
       const rl =
@@ -258,6 +318,7 @@ export function depsFor(
     defer: ctx ? (work) => ctx.waitUntil(work) : undefined,
     relay: telemetry.remote ? (batch) => telemetry.relay(batch) : undefined,
     forgetPerson: posthogForgetter(env) ?? undefined,
+    vault: vaultFor(env),
   };
 }
 
@@ -295,7 +356,13 @@ const routes: Record<string, Partial<Record<string, Route>>> = {
   '/v1/fleet/ws': {
     GET: async (request, deps) => {
       await within(deps, 'public', clientIp(request));
-      return fleetConnect(request, deps.verify, deps.hub, deps.webOrigins);
+      return fleetConnect(
+        request,
+        deps.verify,
+        deps.hub,
+        deps.webOrigins,
+        deps.shardSecret,
+      );
     },
   },
   '/v1/fleet/request': {
@@ -419,6 +486,19 @@ async function dispatch(
   log: Logger,
 ): Promise<Response> {
   try {
+    if (isContainerRoute(path)) {
+      // A state bundle or clone cache streams to R2 (its own caps), so it
+      // skips MAX_BODY_BYTES; auth is the container's shard token.
+      const d = { ...deps(), log };
+      if (!d.containers) {
+        throw new CloudError(500, 'cloud.config', 'cloud spaces are off');
+      }
+      return await containerRoute(request, path, {
+        ...d.containers,
+        rateLimit: (userId) => within(d, 'user', userId),
+        log,
+      });
+    }
     if (path.startsWith(BLOBS_PATH)) {
       // A chunk is far over MAX_BODY_BYTES and never read here: it streams
       // to R2, capped by its own Content-Length check.
@@ -434,6 +514,16 @@ async function dispatch(
     if (path.startsWith('/v1/billing/')) {
       const billed = await deps().billing?.(request, log);
       if (billed) return billed;
+    }
+    if (isVaultPath(path)) {
+      const d = { ...deps(), log };
+      return await vaultRoute(request, path, {
+        verify: d.verify,
+        vault: d.vault,
+        rateLimit: (userId) => within(d, 'user', userId),
+        fetch: d.fetch,
+        log,
+      });
     }
     const methods = routes[path];
     if (!methods) throw new CloudError(404, 'cloud.not_found', 'no such route');

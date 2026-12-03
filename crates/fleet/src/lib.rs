@@ -87,6 +87,10 @@ pub struct WsFleet {
     tls: OnceLock<Result<Arc<rustls::ClientConfig>, String>>,
     /// The blob routes, over plain HTTP (`blobs`).
     blobs: blobs::Blobs,
+    /// A cloud container's link (docs/cloud-spaces.md "Shards"): every
+    /// hello says this connection is the shard of its `DeviceKind::Cloud`
+    /// device hosting exactly this space. `None` for every other device.
+    shard: Option<String>,
 }
 
 impl Default for WsFleet {
@@ -105,7 +109,16 @@ impl WsFleet {
             timing,
             tls: OnceLock::new(),
             blobs: blobs::Blobs::new(),
+            shard: None,
         }
+    }
+
+    /// Links started from here are the shard of the cloud device that
+    /// hosts space `space` (`rs_…`): their hello carries `shard`
+    /// (protocol 14). Only `theodore-host` sets it.
+    pub fn with_shard(mut self, space: impl Into<String>) -> Self {
+        self.shard = Some(space.into());
+        self
     }
 
     /// rustls on aws-lc-rs with the OS verifier, as reqwest builds it; once
@@ -182,7 +195,8 @@ impl FleetPort for WsFleet {
                     cfg,
                     commands_rx,
                     events.clone(),
-                );
+                )
+                .with_shard(self.shard.clone());
                 tokio::spawn(task.run());
             }
         }

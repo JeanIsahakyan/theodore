@@ -582,6 +582,16 @@ impl Core {
                 if goal.trim().is_empty() {
                     return Err(refuse(codes::INVALID, "a remote space needs a goal"));
                 }
+                // A cloud container hosts the one space its shard is for
+                // (docs/cloud-spaces.md "Shards").
+                if let Some(only) = self.fleet_only_space()
+                    && *space != only
+                {
+                    return Err(refuse(
+                        codes::INVALID,
+                        "this cloud container hosts only its own space",
+                    ));
+                }
                 // Checked and reserved under one lock: starts that passed
                 // the gate count until they end, so concurrent ones can't
                 // all pass. A re-delivery of the same request keeps its own
@@ -1036,6 +1046,7 @@ impl Core {
             parent,
             depth,
             attachments,
+            ..
         } = req.op.clone()
         else {
             return Err(refuse(codes::INTERNAL, "not a start"));
@@ -1062,9 +1073,11 @@ impl Core {
         // must already be a hosted space's.
         let core = self.clone();
         let origin = req.origin_device.clone();
+        let fleet_id = remote.clone();
         let mark: crate::usecases::spaces::OnSpaceCreated = Box::new(move |s: &Space| {
             core.fleet().hosting.insert(s.id.clone(), origin);
             core.fleet_stash_context(&s.id, files);
+            core.note_hosted_created(&s.id, &fleet_id, std::path::Path::new(&s.worktree));
         });
         let space = self
             .create_space_then(

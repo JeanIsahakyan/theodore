@@ -109,6 +109,7 @@ import {
   sealBlob,
   validateBlobRef,
 } from './blob';
+import { isCloud, uiCloudOffer } from '../ui/cloud';
 import { createBlobStore, type BlobStore } from './blob-store';
 import { FleetError } from './errors';
 import type { AuthClient, Session } from '../auth/types';
@@ -674,19 +675,34 @@ export function createFleetClient(
     const views: FleetDeviceView[] = devices.map((d) => {
       const pin = pinned.get(d.device_id);
       const trusted = !!pin && pin.publicKey === d.public_key;
+      const kind = String(d.info?.kind ?? '');
+      // Theodore Cloud (docs/cloud-spaces.md): always there, a daemon's
+      // rules, only the agents whose token is in the vault.
+      const cloud = isCloud(kind) ? uiCloudOffer(d.info?.cloud) : null;
+      const listed =
+        d.info?.accepts_remote === true || isCloud(kind)
+          ? uiAgents(d.info?.agents)
+          : [];
       return {
         deviceId: d.device_id,
         name: nameOf(d),
-        kind: String(d.info?.kind ?? ''),
+        kind,
         os: String(d.info?.os ?? ''),
-        online: d.online === true,
-        acceptsRemote: d.info?.accepts_remote === true,
-        maxMode: isMode(d.info?.max_mode) ? d.info.max_mode : 'ask',
+        online: isCloud(kind) || d.online === true,
+        acceptsRemote: d.info?.accepts_remote === true || isCloud(kind),
+        maxMode: isMode(d.info?.max_mode)
+          ? d.info.max_mode
+          : isCloud(kind)
+            ? 'run'
+            : 'ask',
         projects: Array.isArray(d.info?.projects)
           ? d.info.projects.map((p) => ({ id: p.id, name: p.name }))
           : [],
         // Only from a host that takes remote spaces (docs/fleet.md).
-        agents: d.info?.accepts_remote === true ? uiAgents(d.info.agents) : [],
+        agents: cloud
+          ? listed.filter((a) => cloud.agentsConnected.includes(a.id))
+          : listed,
+        ...(isCloud(kind) ? { cloud } : {}),
         publicKey: d.public_key,
         fingerprint: fingerprint(d.public_key),
         trusted,
@@ -2395,7 +2411,8 @@ export function createFleetClient(
       const target = devices.find((d) => d.device_id === req.deviceId);
       if (!target)
         throw new FleetError(`device ${req.deviceId} isn't in the fleet`);
-      if (!hosts(target.info.kind)) {
+      const toCloud = isCloud(String(target.info.kind));
+      if (!hosts(target.info.kind) && !toCloud) {
         throw new FleetError('only a computer can run spaces');
       }
       const pin = await pins.get(target.device_id);
@@ -2456,6 +2473,8 @@ export function createFleetClient(
             effort: req.effort ?? null,
             depth: 0,
             attachments: checkedAttachments(req.attachments),
+            // Theodore Cloud's size; a computer never gets one.
+            ...(toCloud && req.machine ? { machine: req.machine } : {}),
           },
           true,
         ));

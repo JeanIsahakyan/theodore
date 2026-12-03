@@ -1289,6 +1289,61 @@ pub async fn account_billing_portal(
         .await
 }
 
+/// Settings → Cloud (docs/cloud-spaces.md "Agent tokens: the vault"): the
+/// agents with a token stored in the cloud, never a value.
+#[tauri::command]
+#[specta::specta]
+pub async fn cloud_secrets(
+    op: crate::op::Op,
+    core: State<'_, Arc<dyn CoreApi>>,
+) -> Result<theodore_contract::CloudSecretsStatus, CommandError> {
+    op.run(async move { core.cloud_secrets().await }).await
+}
+
+/// Stores (or replaces) one agent's token in the cloud; the value is sent
+/// once and never kept or logged here.
+#[tauri::command]
+#[specta::specta]
+pub async fn cloud_secret_put(
+    op: crate::op::Op,
+    req: theodore_contract::CloudSecretPutRequest,
+    core: State<'_, Arc<dyn CoreApi>>,
+) -> Result<theodore_contract::CloudSecretsStatus, CommandError> {
+    op.run(async move { core.cloud_secret_put(req).await })
+        .await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn cloud_secret_remove(
+    op: crate::op::Op,
+    agent: String,
+    core: State<'_, Arc<dyn CoreApi>>,
+) -> Result<theodore_contract::CloudSecretsStatus, CommandError> {
+    op.run(async move { core.cloud_secret_remove(agent).await })
+        .await
+}
+
+/// Sends this computer's GitHub token once so the cloud learns the login.
+#[tauri::command]
+#[specta::specta]
+pub async fn cloud_github_link(
+    op: crate::op::Op,
+    core: State<'_, Arc<dyn CoreApi>>,
+) -> Result<theodore_contract::CloudSecretsStatus, CommandError> {
+    op.run(async move { core.cloud_github_link().await }).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn cloud_github_unlink(
+    op: crate::op::Op,
+    core: State<'_, Arc<dyn CoreApi>>,
+) -> Result<theodore_contract::CloudSecretsStatus, CommandError> {
+    op.run(async move { core.cloud_github_unlink().await })
+        .await
+}
+
 #[tauri::command]
 #[specta::specta]
 pub async fn fleet_status(
@@ -1360,9 +1415,10 @@ pub async fn fleet_delegate(
 pub async fn fleet_start_space(
     op: crate::op::Op,
     req: theodore_contract::FleetStartRequest,
+    machine: Option<theodore_contract::FleetMachineSize>,
     core: State<'_, Arc<dyn CoreApi>>,
 ) -> Result<theodore_contract::FleetRemoteSpace, CommandError> {
-    op.run(async move { core.fleet_start_space(req).await })
+    op.run(async move { core.fleet_start_space(req, machine).await })
         .await
 }
 

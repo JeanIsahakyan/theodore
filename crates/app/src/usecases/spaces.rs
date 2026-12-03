@@ -1114,7 +1114,8 @@ impl Core {
             match saved {
                 // Its `.git` is gone: nothing git can save, and the remove
                 // below moves the directory aside instead of deleting it.
-                Ok(_) | Err(theodore_ports::GitError::NotAWorktree(_)) => {}
+                Ok(_) => self.note_checkpoint(&space.id),
+                Err(theodore_ports::GitError::NotAWorktree(_)) => {}
                 Err(e) => return Err(e.into()),
             }
         }
@@ -2156,7 +2157,10 @@ async fn drive_turn(core: &Core, turn: Turn) {
     // snapshot waits for the next turn, and the space says why.
     let mut skipped = None;
     let checkpoint = match saved.result {
-        Ok(cp) => Some(cp),
+        Ok(cp) => {
+            core.note_checkpoint(&space.id);
+            Some(cp)
+        }
         Err(theodore_ports::GitError::Busy(busy)) => {
             skipped = Some(
                 saved

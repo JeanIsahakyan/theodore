@@ -12,7 +12,10 @@
  * Worker /mcp (OAuth grant: user, org) ─▶ POST /mcp/call ─▶ McpFleet: the
  *   user's MCP device, connected to the same Hub in process (src/mcp/)
  * Worker DELETE /v1/account ─▶ POST /v1/account/purge ─▶ the user's rows (or,
- *   a personal org, all) gone; that user refused on every path for a day
+ *   a personal org, all) gone, its cloud containers stopped; that user
+ *   refused on every path for a day
+ * Worker /v1/fleet/ws + shard token ─▶ caller {…, shard} ─▶ a cloud space's
+ *   container, connected as the user's cloud device (src/fleet/cloud-device.ts)
  * ```
  *
  * Not reachable from the internet: only the Worker holds the binding, and it
@@ -24,6 +27,7 @@
  * hibernation).
  */
 import { verifierFor } from '../auth';
+import { cloudPorts, type CloudEnv } from '../cloud/ports';
 import { McpFleet } from '../mcp/fleet';
 import { MCP_CALL_PATH, MCP_ENABLE_PATH, answerMcp } from '../mcp/route';
 import { McpStore } from '../mcp/store';
@@ -49,7 +53,7 @@ import {
 
 export { CALLER_HEADER };
 
-export interface OrgHubEnv extends TelemetryEnv, PlansBindings {
+export interface OrgHubEnv extends TelemetryEnv, PlansBindings, CloudEnv {
   WORKOS_CLIENT_ID: string;
   WORKOS_API_BASE?: string;
   /** Expo's access token, if the project has "enhanced push security" on. */
@@ -100,11 +104,21 @@ export function readCaller(header: string | null): FleetCaller | null {
     ) {
       return null;
     }
+    const sh = c.shard as Partial<FleetCaller['shard']> | undefined;
+    const shard =
+      sh &&
+      typeof sh.space === 'string' &&
+      sh.space !== '' &&
+      typeof sh.device === 'string' &&
+      sh.device !== ''
+        ? { space: sh.space, device: sh.device }
+        : undefined;
     return {
       userId: c.userId,
       orgId: c.orgId,
       sessionId: c.sessionId,
       expMs: c.expMs,
+      ...(shard ? { shard } : {}),
     };
   } catch {
     return null;
@@ -174,6 +188,12 @@ export class OrgHub implements DurableObject {
       defer: (work) => ctx.waitUntil(work),
       log,
       plans: this.plans,
+      cloud: {
+        enabled: env.CLOUD_SPACES === '1',
+        keyWrap: env.CLOUD_KEY_WRAP,
+        shardSecret: env.CLOUD_SHARD_SECRET,
+        ports: cloudPorts(env),
+      },
     });
     // MCP off now doesn't mean its tables never held rows.
     const mcpStore = () => this.mcp?.store ?? new McpStore(sql);

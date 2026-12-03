@@ -156,6 +156,7 @@ impl Core {
                 .await;
             match saved {
                 Ok(cp) => {
+                    self.note_checkpoint(&space.id);
                     worktree_head = Some(cp.head);
                     cp.sha
                 }

@@ -8,3 +8,7 @@ dist/
 # Worker local secrets and wrangler state (docs/cloud.md)
 .dev.vars
 .wrangler/
+
+# scripts/cloud-host-dev.sh: its env (secrets) and its data
+/.cloud-host.env
+/.cloud-host/

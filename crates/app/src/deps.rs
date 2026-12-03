@@ -128,6 +128,11 @@ pub trait RunTools: Send + Sync {
 pub trait TokenStatus: Send + Sync {
     fn source(&self) -> TokenSource;
     fn invalidate(&self);
+    /// The GitHub token the `gh` / env fallback finds (the keychain's is
+    /// read through `Secrets`); sent once to link GitHub for cloud spaces.
+    fn github_token(&self) -> Option<String> {
+        None
+    }
 }
 
 #[derive(Clone)]

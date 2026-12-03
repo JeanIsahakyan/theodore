@@ -36,7 +36,11 @@ mod activity_tests;
 #[cfg(test)]
 mod attachments_tests;
 #[cfg(test)]
+mod cloud_secrets_tests;
+#[cfg(test)]
 mod code_intel_tests;
+#[cfg(test)]
+mod fleet_cloud_tests;
 #[cfg(test)]
 mod fleet_tests;
 
@@ -114,6 +118,7 @@ pub use error::{AppError, AppResult, GrouperError};
 pub use snapshot::PrSnapshot;
 pub use usecases::account::{AccountGate, resolve_client_id};
 pub use usecases::code_intel::{CodeEdits, CodeRoot, CodeScope, LspPolicy, code_prompt};
+pub use usecases::fleet_shard::{CloudPreset, HostHooks, PresetPin, ShardAuth};
 pub use usecases::grouping::{SymbolLinkLimits, symbol_links};
 pub use usecases::open_pr::parse_pr_ref;
 pub use usecases::space_restart::{PAUSE_BUDGET, RestartPaused, continuation_text};

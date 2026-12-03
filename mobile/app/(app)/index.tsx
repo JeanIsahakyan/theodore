@@ -95,6 +95,7 @@ import {
   loadingText,
   unreachableHint,
 } from '../../src/ui/load';
+import { isCloud, resolveMachine } from '../../src/ui/cloud';
 import { RUN_WARNING, errorText, refusalCode } from '../../src/ui/logic';
 import { Button, Glass } from '../../src/ui/native';
 import { ConfirmsBanner } from '../../src/ui/ConfirmsBanner';
@@ -198,6 +199,10 @@ export default function NewSpaceScreen() {
         mode,
         ...picks,
         attachments: refs,
+        // Theodore Cloud's size: the one picked while the plan allows it.
+        machine: isCloud(device.kind)
+          ? resolveMachine(device.cloud, useCompose.getState().machine)
+          : null,
       })
       .then((space) => {
         if (!web)

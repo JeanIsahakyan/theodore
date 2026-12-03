@@ -21,7 +21,7 @@ export function useTrust(
   device: Pick<
     FleetDeviceView,
     'deviceId' | 'name' | 'fingerprint' | 'publicKey'
-  >,
+  > & { kind?: string },
 ) {
   const { fleet } = useServices();
   const [busy, setBusy] = useState(false);

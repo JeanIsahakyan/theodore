@@ -179,6 +179,10 @@ impl theodore_app::TokenStatus for HostToken {
     fn invalidate(&self) {
         self.invalidate_fallback();
     }
+
+    fn github_token(&self) -> Option<String> {
+        theodore_host_http::TokenSource::token(self)
+    }
 }
 
 #[cfg(test)]

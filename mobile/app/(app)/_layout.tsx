@@ -149,6 +149,7 @@ export default function AppLayout() {
             options={pushed('This device')}
           />
           <Stack.Screen name="settings/about" options={pushed('About')} />
+          <Stack.Screen name="settings/cloud" options={pushed('Cloud')} />
           <Stack.Screen
             name="settings/collected"
             options={pushed("What's collected")}

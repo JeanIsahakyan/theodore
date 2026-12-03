@@ -166,6 +166,7 @@ impl Conn {
             signature,
             info,
             spaces,
+            ..
         } = self.recv().await
         else {
             panic!("hello first");
@@ -219,6 +220,7 @@ fn info(name: &str) -> DeviceInfo {
         max_mode: FleetMode::Edit,
         agents: vec![],
         mcp_auto: vec![],
+        cloud: None,
     }
 }
 

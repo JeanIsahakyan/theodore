@@ -779,6 +779,36 @@ confirm" while on and not yet). A delegation grants nothing on hosts: the
 phone's answer to a space hosted elsewhere runs there only if that host
 trusts the phone.
 
+### Theodore Cloud (kind `cloud`)
+
+The cloud device (docs/cloud-spaces.md, protocol 14) is listed like a
+computer: a cloud icon, "Theodore Cloud", "Runs spaces in Theodore's
+cloud", never shown offline (it wakes a container per space), never
+removable while listed, never a delegate. Its row and trust dialog say
+"Its key is held by the Theodore cloud. Trust it to run spaces there; it
+can't reach this computer's spaces."
+
+```
+FleetDevice.cloud ◀─ DeviceInfo.cloud (only for kind cloud; a computer's is dropped)
+New space ─▶ Run on: …computers… │ Theodore Cloud (once trusted)
+                                 │ Set up Theodore Cloud ─▶ Settings → Devices (not yet)
+  cloud picked ─▶ projects = its github: repos, agents = its listed ones
+               ─▶ Machine: Small │ Standard · Pro │ Large · Team (not allowed: disabled)
+               ─▶ "Uses cloud hours · 2.1 of 40.0 h used this month · 1 of 5 running"
+               ─▶ no agent ─▶ "Connect an agent" ─▶ Settings → Cloud
+  fleet_start_space{req, machine} ─▶ StartSpace.machine (a computer's op: None)
+refused fleet.quota_exceeded   ─▶ "Out of cloud hours, or too many cloud spaces running. See Settings → Cloud."
+refused fleet.cloud_unavailable ─▶ "The cloud couldn't start this space."
+```
+
+Settings → Cloud (listed with Devices) goes through the core, which holds
+the account's token: `cloud_secrets`, `cloud_secret_put`,
+`cloud_secret_remove` (`/v1/cloud/secrets[/{agent}]`), `cloud_github_link`
+(this computer's GitHub token sent once to `POST /v1/cloud/github`; the
+login is kept here, the cloud lists none back) and `cloud_github_unlink`.
+A value is sent once and never kept, shown back or logged; logs name the
+route, agent and error code only.
+
 ## Cloud
 
 `OrgHub` details, storage and limits: `docs/cloud.md` "Fleet". Where it

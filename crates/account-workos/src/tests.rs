@@ -1215,3 +1215,134 @@ async fn a_billing_portal_refused_to_a_member_is_a_protocol_error() {
         AccountError::Protocol("billing.forbidden: admins only".into())
     );
 }
+
+#[tokio::test]
+async fn cloud_secrets_lists_the_connected_agents() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/cloud/v1/cloud/secrets"))
+        .and(header("authorization", "Bearer at_v"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "agents": [{"agent": "claude", "kind": "oauth_token", "updated_ms": 17}],
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let list = account(&server)
+        .cloud_secrets(&cloud_cfg(&server), "at_v")
+        .await
+        .unwrap();
+    assert_eq!(
+        list,
+        vec![theodore_ports::CloudSecretEntry {
+            agent: "claude".into(),
+            kind: "oauth_token".into(),
+            updated_ms: 17,
+        }]
+    );
+}
+
+#[tokio::test]
+async fn a_put_secret_sends_kind_and_value_to_the_agents_route() {
+    let server = MockServer::start().await;
+    Mock::given(method("PUT"))
+        .and(path("/cloud/v1/cloud/secrets/codex"))
+        .and(header("authorization", "Bearer at_v"))
+        .and(body_json(
+            json!({"kind": "api_key", "value": "sk-proj-secret"}),
+        ))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(1)
+        .mount(&server)
+        .await;
+    account(&server)
+        .put_cloud_secret(
+            &cloud_cfg(&server),
+            "at_v",
+            "codex",
+            "api_key",
+            "sk-proj-secret",
+        )
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn a_refused_put_names_the_code_and_never_the_value() {
+    let server = MockServer::start().await;
+    Mock::given(method("PUT"))
+        .and(path("/cloud/v1/cloud/secrets/claude"))
+        .respond_with(ResponseTemplate::new(400).set_body_json(json!({
+            "error": {"code": "cloud.bad_request", "message": "not a Claude key"},
+        })))
+        .mount(&server)
+        .await;
+    let err = account(&server)
+        .put_cloud_secret(
+            &cloud_cfg(&server),
+            "at_v",
+            "claude",
+            "api_key",
+            "sk-ant-api-secret",
+        )
+        .await
+        .unwrap_err();
+    let text = format!("{err} {err:?}");
+    assert!(text.contains("cloud.bad_request"), "{text}");
+    assert!(!text.contains("sk-ant-api-secret"), "{text}");
+}
+
+#[tokio::test]
+async fn a_delete_secret_hits_the_agents_route() {
+    let server = MockServer::start().await;
+    Mock::given(method("DELETE"))
+        .and(path("/cloud/v1/cloud/secrets/gemini"))
+        .and(header("authorization", "Bearer at_v"))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(1)
+        .mount(&server)
+        .await;
+    account(&server)
+        .delete_cloud_secret(&cloud_cfg(&server), "at_v", "gemini")
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn an_agent_that_isnt_a_plain_id_never_reaches_the_cloud() {
+    let server = MockServer::start().await;
+    let err = account(&server)
+        .delete_cloud_secret(&cloud_cfg(&server), "at_v", "../account")
+        .await
+        .unwrap_err();
+    assert!(matches!(err, AccountError::Config(_)), "{err:?}");
+    assert!(server.received_requests().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn linking_github_sends_the_token_once_and_returns_the_login() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/cloud/v1/cloud/github"))
+        .and(header("authorization", "Bearer at_v"))
+        .and(body_json(json!({"token": "gho_secret"})))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"login": "ada"})))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/cloud/v1/cloud/github"))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let acct = account(&server);
+    let login = acct
+        .link_cloud_github(&cloud_cfg(&server), "at_v", "gho_secret")
+        .await
+        .unwrap();
+    assert_eq!(login, "ada");
+    acct.unlink_cloud_github(&cloud_cfg(&server), "at_v")
+        .await
+        .unwrap();
+}

@@ -16,6 +16,7 @@ import {
   ChevronRight,
   CodeMerge,
   CodePullRequest,
+  Cloud,
   Display,
   Folder,
   FolderOpen,
@@ -48,6 +49,7 @@ import type {
   SpaceConfigView,
   SpaceMode,
   SpaceStart,
+  FleetMachineSize,
 } from '../../gen/contract';
 import { api, CommandFailure, HOST_UNSUPPORTED } from '../../core/api';
 import { STORAGE_NS } from '../../stores/UiStore';
@@ -68,6 +70,13 @@ import {
   modesUpTo,
   startableDevices,
 } from '../fleet/fleet';
+import {
+  CLOUD_NAME,
+  cloudToSetUp,
+  defaultMachine,
+  isCloud,
+} from '../fleet/cloud';
+import { CloudMachinePicker } from '../fleet/CloudMachinePicker';
 import { sendToSpace, stopSpace } from './send';
 import type { VirtualChatControl } from './VirtualChat';
 import { canSendNow } from './queue';
@@ -1566,6 +1575,8 @@ const START_KIND_ITEMS: { id: StartKind; label: string; hint?: string }[] = [
 
 /** "Run on" this device, not one of the fleet. */
 const HERE = 'here';
+/** "Set up Theodore Cloud": the cloud device isn't trusted yet. */
+const SETUP_CLOUD = 'setup-cloud';
 
 /** New space: a composer, not a form — say what you want; the project,
  *  agent and base sit as chips around it. ⏎ creates it and sends what you
@@ -1592,6 +1603,23 @@ export const NewSpaceModal = observer(function NewSpaceModal() {
   );
   // The device picked, while it can still take one; else this device.
   const target = devices.find((d) => d.device_id === runOn) ?? null;
+  // Theodore Cloud, listed but not trusted yet: offered as "Set up".
+  const cloudSetup = store.fleet.enabled
+    ? cloudToSetUp(store.fleet.devices)
+    : null;
+  const cloudOffer = target && isCloud(target) ? (target.cloud ?? null) : null;
+  const [pickedMachine, setPickedMachine] = useState<FleetMachineSize | null>(
+    null,
+  );
+  // What's shown is what goes: a size the plan allows, else its first.
+  const machine =
+    cloudOffer &&
+    pickedMachine &&
+    cloudOffer.machines.some((m) => m.size === pickedMachine && m.allowed)
+      ? pickedMachine
+      : defaultMachine(cloudOffer);
+  // The cloud runs only the agents whose token is stored there.
+  const noCloudAgent = !!target && isCloud(target) && !target.agents?.length;
   const [remoteProjectId, setRemoteProjectId] = useState<string | null>(null);
   const remoteProject =
     target?.projects.find((p) => p.id === remoteProjectId) ??
@@ -1694,13 +1722,16 @@ export const NewSpaceModal = observer(function NewSpaceModal() {
     if (!target || !remoteProject || !typed || busy) return;
     setBusy(true);
     try {
-      const s = await store.fleet.start({
-        device_id: target.device_id,
-        project_id: remoteProject.id,
-        goal: typed,
-        mode: shownMode,
-        ...remotePicks,
-      });
+      const s = await store.fleet.start(
+        {
+          device_id: target.device_id,
+          project_id: remoteProject.id,
+          goal: typed,
+          mode: shownMode,
+          ...remotePicks,
+        },
+        cloudOffer ? machine : null,
+      );
       store.drafts.clear(NEW_SPACE);
       ui.closeModal();
       // Its mirrored row comes from the host; the page waits for it.
@@ -1830,22 +1861,57 @@ export const NewSpaceModal = observer(function NewSpaceModal() {
             skills={target ? [] : skills}
             chips={
               <>
-                {devices.length > 0 && (
+                {(devices.length > 0 || cloudSetup) && (
                   <ChipMenu
                     ariaLabel="Run on"
-                    label={target ? target.name : 'This device'}
-                    icon={<Display className="size-3.5" />}
+                    label={
+                      target
+                        ? isCloud(target)
+                          ? CLOUD_NAME
+                          : target.name
+                        : 'This device'
+                    }
+                    icon={
+                      target && isCloud(target) ? (
+                        <Cloud className="size-3.5" />
+                      ) : (
+                        <Display className="size-3.5" />
+                      )
+                    }
                     items={[
                       { id: HERE, label: 'This device' },
-                      ...devices.map((d) => ({
-                        id: d.device_id,
-                        label: d.name,
-                        hint: `up to ${MODE_LABEL[d.max_mode]}`,
-                      })),
+                      ...devices.map((d) =>
+                        isCloud(d)
+                          ? {
+                              id: d.device_id,
+                              label: CLOUD_NAME,
+                              hint: 'Run in the cloud',
+                            }
+                          : {
+                              id: d.device_id,
+                              label: d.name,
+                              hint: `up to ${MODE_LABEL[d.max_mode]}`,
+                            },
+                      ),
+                      ...(cloudSetup
+                        ? [
+                            {
+                              id: SETUP_CLOUD,
+                              label: 'Set up Theodore Cloud',
+                              hint: 'Trust it in Settings → Devices',
+                            },
+                          ]
+                        : []),
                     ]}
                     selected={target?.device_id ?? HERE}
                     onSelect={(id) => {
+                      if (id === SETUP_CLOUD) {
+                        ui.closeModal();
+                        ui.go({ name: 'settings', page: 'devices' });
+                        return;
+                      }
                       setRunOn(id);
+                      setPickedMachine(null);
                       setRemoteProjectId(null);
                       // Another device lists its own agents and models.
                       setAgent(null);
@@ -1898,6 +1964,29 @@ export const NewSpaceModal = observer(function NewSpaceModal() {
               </>
             }
           />
+          {cloudOffer && (
+            <CloudMachinePicker
+              offer={cloudOffer}
+              value={machine}
+              onChange={setPickedMachine}
+            />
+          )}
+          {noCloudAgent && (
+            <span className="cloud-no-agent flex items-center gap-2 px-2 text-xs text-muted">
+              No agent is connected to Theodore Cloud.
+              <Button
+                size="sm"
+                variant="ghost"
+                className="cloud-connect-agent"
+                onPress={() => {
+                  ui.closeModal();
+                  ui.go({ name: 'settings', page: 'cloud' });
+                }}
+              >
+                Connect an agent
+              </Button>
+            </span>
+          )}
           {!target &&
             startKind === 'issue' &&
             (noIssues ? (
@@ -1975,7 +2064,9 @@ export const NewSpaceModal = observer(function NewSpaceModal() {
           )}
           <span className="px-2 text-xs text-muted">
             {target
-              ? `Runs on ${target.name}, which allows up to ${MODE_LABEL[target.max_mode]}.`
+              ? isCloud(target)
+                ? "Runs in Theodore's cloud, in a container of its own."
+                : `Runs on ${target.name}, which allows up to ${MODE_LABEL[target.max_mode]}.`
               : startFooter(startKind, chosen?.default_branch ?? undefined)}
             {(target || startKind === 'goal') && (
               <>

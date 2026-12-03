@@ -20,6 +20,11 @@ Why it exists:
 | `POST /v1/orgs/personal` | bearer access JWT | the caller's personal org, created once: `{ organization_id, created }` |
 | `POST /v1/auth/select-organization` | none (the pending token is the credential) | finishes a sign-in that needs an org picked: `{ user, organization_id, access_token, refresh_token }` |
 | `DELETE /v1/account` | bearer access JWT | deletes the caller's account and what the cloud keeps of it ("Account deletion" below): `204`, no body; idempotent |
+| `GET /v1/cloud/secrets` | bearer access JWT | which agents have a token stored ("Vault" below): `{ agents: [{ agent, kind, updated_ms }] }`, never a value |
+| `PUT /v1/cloud/secrets/{agent}` | bearer access JWT | stores the user's token for `claude`, `codex` or `gemini`: `{ kind, value }` ─▶ `204`; replaces the one stored |
+| `DELETE /v1/cloud/secrets/{agent}` | bearer access JWT | forgets it ─▶ `204` (none stored: `204`) |
+| `POST /v1/cloud/github` | bearer access JWT | `{ token }`: a GitHub token used once for `GET /user`, never kept ─▶ `{ login }`, the account stored as the user's |
+| `DELETE /v1/cloud/github` | bearer access JWT | forgets the GitHub account ─▶ `204` |
 | `POST /mcp` | MCP OAuth access token (scope `fleet`) | MCP over Streamable HTTP for Claude ("MCP" below) |
 | `/.well-known/oauth-protected-resource/mcp`, `/.well-known/oauth-authorization-server`, `/oauth/register`, `/oauth/authorize`, `/oauth/callback`, `/oauth/org`, `/oauth/token` | none (OAuth itself) | the authorization server for `/mcp` ("MCP" below) |
 | `GET /v1/fleet/ws` | bearer access JWT with `org_id`; from a browser, the subprotocol `bearer.<JWT>` (below) | WebSocket upgrade to the org's fleet hub (below, and `docs/fleet.md`) |
@@ -87,11 +92,99 @@ environment; over: `429 cloud.rate_limited`):
 | Bucket | Key | Limit | Routes |
 | --- | --- | --- | --- |
 | `RL_PUBLIC` | client IP (`cf-connecting-ip`) | 30 / min | `POST /v1/auth/select-organization`, `GET /v1/fleet/ws`, `GET /v1/plans/catalog`, `/oauth/*` |
-| `RL_USER` | user (`sub`, after the token checks out) | 120 / min | `GET /v1/orgs`, `POST /v1/orgs/personal`, `POST /v1/fleet/request`, `/v1/fleet/blobs/*`, `DELETE /v1/account`, `GET /v1/plan`, `POST /mcp`, `POST /v1/telemetry/logs` with a token |
+| `RL_USER` | user (`sub`, after the token checks out) | 120 / min | `GET /v1/orgs`, `POST /v1/orgs/personal`, `POST /v1/fleet/request`, `/v1/fleet/blobs/*`, `DELETE /v1/account`, `GET /v1/plan`, `/v1/cloud/secrets*`, `/v1/cloud/github`, `POST /mcp`, `POST /v1/telemetry/logs` with a token |
 | `RL_TELEMETRY` | client IP | 10 / min | `POST /v1/telemetry/logs` without a token |
 
 Every hit is one `rate limited` log line (`bucket`), never the key. Blob
 uploads have a daily quota on top ("Blobs" below).
+
+## Vault
+
+Cloud spaces (`docs/cloud-spaces.md`) run the user's agent with the user's
+own Claude / Codex / Gemini token. The vault keeps those tokens, encrypted,
+per user, and the GitHub account the user proved. Code: `src/vault/`
+(`routes.ts` the routes, `user-vault.ts` the `UserVault` Durable Object,
+`store.ts` its logic, `crypto.ts`, `shape.ts` the checks).
+
+```
+Worker ─ /v1/cloud/secrets*, /v1/cloud/github ─▶ UserVault(idFromName(user)) ─▶ SQLite
+container launch ─▶ CloudVault.envFor(user) ─▶ decrypt ─▶ env map ─▶ the container only
+```
+
+| Route | Body | Answer |
+| --- | --- | --- |
+| `GET /v1/cloud/secrets` | none | `{ agents: [{ agent, kind, updated_ms }] }`; no value, no last four |
+| `PUT /v1/cloud/secrets/{agent}` | `{ kind, value }` | `204`; one record per agent, a PUT replaces it |
+| `DELETE /v1/cloud/secrets/{agent}` | none | `204`, also when none is stored |
+| `POST /v1/cloud/github` | `{ token }` | `{ login }` |
+| `DELETE /v1/cloud/github` | none | `204` |
+
+Auth, order of checks: the method (`405 cloud.method`), the bearer access
+JWT (`401 cloud.unauthorized`), `RL_USER` (`429`), the bindings
+(`500 cloud.config`), then the body. CORS as the other app routes
+(`WEB_ORIGINS`; `GET, PUT, POST, DELETE`).
+
+| `agent` | `kind` | Env var(s) in the container | Shape checked |
+| --- | --- | --- | --- |
+| `claude` | `api_key` | `ANTHROPIC_API_KEY` | starts `sk-ant-api` |
+| `claude` | `oauth_token` (`claude setup-token`) | `CLAUDE_CODE_OAUTH_TOKEN` | starts `sk-ant-oat` |
+| `codex` | `api_key` | `CODEX_API_KEY`, `OPENAI_API_KEY` | starts `sk-` |
+| `gemini` | `api_key` | `GEMINI_API_KEY` | 20 to 200 of `[A-Za-z0-9_-]` (Google's own keys are `AIza` + 35, 39 chars, but newer shapes exist and Google has no published spec, so the check is lenient) |
+
+Every value: printable ASCII with no whitespace, at most 4096 bytes. The
+cloud never calls the provider with it, so a well-shaped but dead token is
+stored; the agent fails in the container.
+
+### Crypto
+
+Envelope encryption, WebCrypto only. `00` is a zero byte.
+
+```
+DEK      = 32 random bytes, one per record
+value_ct = AES-256-GCM(DEK, iv1 (12 random bytes),
+             aad = "theodore-vault-v1" 00 user 00 agent 00 kind)
+KEK      = HKDF-SHA256(ikm = CLOUD_SECRETS_KEK (its UTF-8 bytes), salt = user,
+             info = "theodore-vault-kek-v1")                       per user, not stored
+dek_ct   = AES-256-GCM(KEK, iv2 (12 random bytes),
+             aad = "theodore-vault-dek-v1" 00 user 00 agent)
+kek_v    = 1
+```
+
+- A record opens only for the same user, agent and kind and the same
+  secret: a row copied to another user's vault, another agent's slot, or
+  re-labelled with another kind fails the GCM tag.
+- `CLOUD_SECRETS_KEK` under 32 bytes (or missing) is `cloud.config` for
+  every operation but a purge. It is a Worker secret (`openssl rand -base64
+  48`); losing or changing it makes every stored token unreadable (those
+  rows are skipped by `envFor`, and the user connects again). `kek_v` is
+  what a later rotation reads to pick the key.
+- Storage, per user (the DO holds one user; the user id is in the AAD
+  instead of a column):
+
+  | Table | Columns |
+  | --- | --- |
+  | `secrets` | `agent` (primary key), `kind`, `value_ct`, `iv1`, `dek_ct`, `iv2`, `kek_v`, `updated_ms` (blobs base64) |
+  | `github` | `id`, `login`, `updated_ms` |
+
+- Plaintext crosses only: the PUT body into the DO, and `envFor` out of it
+  to the container launcher. Neither is logged or returned by a route.
+
+### GitHub identity
+
+`POST /v1/cloud/github {token}` calls `GET https://api.github.com/user`
+with the token, stores `{id, login}` and answers `{login}`. The token is
+never stored or logged. `401` / `403` from GitHub ─▶ `400 cloud.rejected`;
+GitHub down or an odd answer ─▶ `502 cloud.github`. The stored id is what
+`CloudVault.github(user)` hands the cloud-spaces code as the user's proven
+GitHub identity.
+
+### Logs
+
+One `vault list|put|delete|github` line per route outcome: `agent` (where
+there is one), `outcome` (`ok`, `refused`, `error`), `error.code`, and the
+user id (hashed when it leaves for New Relic, as every cloud log). Never a
+value, its length or prefix, the GitHub token or the GitHub login. A stored
+row that no longer opens is `vault record unreadable` (warn, `agent` only).
 
 ## Auth
 
@@ -141,6 +234,8 @@ Code: `src/account.ts`; the hub side is `Hub.purgeUser` / `purgeAll` and
 DELETE /v1/account + Bearer <access JWT> ─▶ verify (401) ─▶ RL_USER
   ─▶ WorkOS GET user ── 404 ─▶ 204          (already deleted: a retry after step 5)
   1 ─▶ OAUTH_KV: every MCP grant of the user revoked, its access and refresh tokens with it
+  1b ─▶ vault: UserVault(idFromName(user)) purge ─▶ every agent token and the GitHub identity
+        (USER_VAULT; none bound or nothing stored: nothing to do)
   2 ─▶ WorkOS: memberships (any status) + the org with external_id personal:<user>
        ─▶ each other org: GET its memberships ─▶ anyone else (any status)?
             yes, shared ─▶ OrgHub purge {scope: user} ─▶ the user's rows only
@@ -160,7 +255,7 @@ any step fails ─▶ the usual error (500 cloud.internal, 502 cloud.workos, …
 ```
 
 Logs: a failed step is one `cloud.account_delete <step> <error kind>` line
-(`user`, `mcp_grants`, `orgs`, `org_members`, `hubs`, `org_hubs`, `blobs`,
+(`user`, `mcp_grants`, `vault`, `orgs`, `org_members`, `hubs`, `org_hubs`, `blobs`,
 `delete_org`, `posthog`, `workos_user`), never an id, an email or a token;
 the route's own request line carries `error.code`.
 
@@ -316,14 +411,15 @@ Stable `area.kind` codes, same form as the app's `error.code`
 | --- | --- | --- |
 | `cloud.unauthorized` | 401 | no or malformed bearer, bad signature, expired, wrong issuer or client, no subject |
 | `cloud.jwks_unavailable` | 503 | the WorkOS signing keys couldn't be fetched |
-| `cloud.rejected` | 400 | WorkOS refused with its own 4xx code (used pending token, org the user isn't in); the message carries it |
+| `cloud.rejected` | 400 | WorkOS refused with its own 4xx code (used pending token, org the user isn't in); the message carries it. `POST /v1/cloud/github`: GitHub answered 401 / 403 to the token |
 | `cloud.workos` | 502 | WorkOS failed otherwise (5xx, no code) |
-| `cloud.bad_request` | 400 | body isn't a JSON object, or a required field is missing or too long |
+| `cloud.bad_request` | 400 | body isn't a JSON object, or a required field is missing or too long; a vault route with an unknown agent, a kind the agent doesn't have, or a value of the wrong shape ("Vault" below) |
 | `cloud.too_large` | 413 | body over 64 KiB |
 | `cloud.not_found` | 404 | no such route |
 | `cloud.method` | 405 | method not allowed on that route |
 | `cloud.membership_inactive` | 409 | the caller's personal-org membership is inactive or pending |
-| `cloud.config` | 500 | `WORKOS_API_KEY` or `WORKOS_CLIENT_ID` missing |
+| `cloud.config` | 500 | `WORKOS_API_KEY` or `WORKOS_CLIENT_ID` missing; a vault route without the `USER_VAULT` binding, or with `CLOUD_SECRETS_KEK` missing or under 32 bytes |
+| `cloud.github` | 502 | `POST /v1/cloud/github`: GitHub unreachable, 5xx, or an answer without an `id` and `login` |
 | `cloud.rate_limited` | 429 | over a rate limit (above) |
 | `cloud.internal` | 500 | anything unexpected, or a hub's purge failed (account deletion); the log names the error kind (and the deletion step), never the request |
 | `fleet.unauthorized` | 401 | a fleet route (`/v1/fleet/*`) without a valid bearer, or a deleted account |
@@ -644,7 +740,65 @@ from a host moves its rows off an id the hub doesn't know (below 13:
 `fleet.bad_message`); every `error` carries `space` (the space a refused
 `subscribe`, `space_event` or `ask` named, else `null`). 14: composer
 drafts, `draft_put` / `drafts_sync` and `drafts` ("Drafts" below); below
-14 the frames are `fleet.bad_message` and `drafts` is never sent.
+14 the frames are `fleet.bad_message` and `drafts` is never sent. 15 (below): the
+`cloud` device, listed only to 15 and only with `CLOUD_SPACES=1`; a
+hello's `shard`, `StartSpace.machine`, `DeviceInfo.cloud` (≤ 3 machines,
+plan ≤ 16 chars, `agents_connected` ⊆ `claude` / `codex` / `gemini`).
+
+### The cloud device and shards (protocol 15)
+
+Design: `docs/cloud-spaces.md`. Code: `src/fleet/cloud-device.ts` (key,
+info, launch spec) and the cloud branch of `hub.ts`; the launcher, plans
+and vault come from `cloudPorts(env)` (`src/cloud/ports.ts`).
+
+```
+a ≥ 15 hello or a computer's announce (CLOUD_SPACES=1, CLOUD_KEY_WRAP set)
+  ─▶ the user's cloud device made once: ed25519, private key wrapped
+     (AES-256-GCM, HKDF(CLOUD_KEY_WRAP), AAD org ‖ user ‖ public key) ─▶ cloud_devices
+  ─▶ devices row: kind cloud, "Theodore Cloud", linux; listed online, seen now;
+     projects = github: repos (earlier cloud spaces', then the computers'; ≤ 50),
+     agents = the vault's connected ones (a computer's listing of the same id,
+     else the id alone), cloud = CloudOffer (plans.offer + MACHINES + running)
+request to it ─▶ start_space: same user, not mcp in Edit/Run (fleet.denied),
+                 github: repo it lists (fleet.unknown_project), agent connected
+                 (fleet.agent_unavailable), machine (named, else the plan's default),
+                 canStart{running} (fleet.quota_exceeded + reason), launch
+                 (its code) ─▶ pending for the space, grace CLOUD_WAKE_MS (90 s)
+            ─▶ list_spaces: answered by the hub (its spaces rows), signed (Reply)
+            ─▶ merge_child, confirm, set_mcp_auto: fleet.invalid
+            ─▶ any other op naming an rs_ space it hosts: its shard; none
+               connected ─▶ wake (canStart + launch from cloud_spaces), 90 s grace
+               (mcp: archive / unarchive and Edit/Run sends refused fleet.denied)
+container ─GET /v1/fleet/ws, Bearer tcs1.…─▶ verifyShardToken(CLOUD_SHARD_SECRET)
+  ─▶ OrgHub(claims.org) + caller {…, shard: {space, device}}
+  ─▶ hello: device_id and key = the user's cloud device's, kind cloud,
+     shard = the token's space, the space launched here (else fleet.not_yours /
+     fleet.key_mismatch, closed) ─▶ welcome{generation per space, resume: its space}
+  ─▶ its space's unclaimed requests
+```
+
+| From a shard | Hub |
+| --- | --- |
+| `claim`, `reply`, `space_event`, `ask`, `ask_resolved` | its own space only; another's: `fleet.not_yours`, closed |
+| `request` | `refused{fleet.invalid}` |
+| `announce`, `presence`, `unsubscribe` | ignored |
+| `reauth` | a fresh shard token for the same user, org, space and device: the deadline moves to its `exp_ms` + 60 s; a bad one `error{fleet.unauthorized}`, another shard's: closed |
+| anything else | `error{fleet.invalid}` |
+
+| Signal | To the launcher |
+| --- | --- |
+| a verified `status` event from a shard | `activity(space, status)` |
+| an `archive_space` ok reply from a shard (after it is forwarded) | `stop(space, archived)` |
+| a cloud start nobody took within its grace, or one its host refused | `stop(space, archived)`; its `cloud_spaces` row goes |
+| account deletion (`purgeUser` / `purgeAll`) | `stop(space, deleted)` for every cloud space of the user; `cloud_devices`, `cloud_spaces` rows dropped |
+
+`running` (plans, offer) = the user's cloud spaces with a shard connected
+or a launch within its 90 s. A shard's socket coming and going changes
+nothing in the device's listing. The launch spec's `author` is the user's
+proven GitHub login (`<id>+<login>@users.noreply.github.com`), else
+"Theodore user" / `<user>@users.noreply.theodore.cloud`; `trusted` is the
+user's devices of kind desktop, daemon, mobile and web, never `mcp` nor
+another user's.
 
 Kind `mcp` is the cloud's own device ("MCP" below): only its in-process
 connection says it, and says nothing else; a socket's hello or `announce`
@@ -1061,6 +1215,8 @@ Storage (DO SQLite):
 | `drafts` | (user, space key) ─ a composer draft as its writer signed it (sealed; the cloud can't read it): `updated_ms`, writer, envelope ("Drafts"); not part of a schema reset |
 | `blob_quota` | (user, UTC day) ─ bytes and chunks uploaded through `/v1/fleet/blobs` ("Blobs"); not part of a schema reset |
 | `blob_chunks` | (blob, chunk) ─ uploader, sealed bytes, when: a blob's size counted chunk by chunk for the plan's file size ("Plan limits"); rows older than 2 days dropped on the next count; not part of a schema reset |
+| `cloud_devices` | user ─ org, the cloud device's id, public key, private key wrapped under `CLOUD_KEY_WRAP`; not part of a schema reset |
+| `cloud_spaces` | space ─ user, origin, project, machine, agent (a relaunch's spec, no secret), its shard's generation and connection, `launching_until`; not part of a schema reset |
 | `meta` | `schema` = 7; on any other value every table but `devices`, `conns`, `push_tokens`, `delegations` and `gone_users` is dropped (older rows carry older signatures); a new table (`confirms`) needs no bump. `mcp_schema` = 2 for the MCP device's own tables ("MCP" below) |
 
 Limits:
@@ -1070,7 +1226,9 @@ Limits:
 | frame | 256 KiB (UTF-8 bytes) | `fleet.too_large`, close 1009 |
 | rate per connection | 50 msgs/s, burst 500 | frame dropped, `fleet.rate_limited` (once a second) |
 | devices per user | 20; with `PLANS_ENFORCE` on, a new one past the plan's (Free 3, Pro/Team 10; the `mcp` device not counted, registered ones never kicked) | `fleet.too_many_devices`, close 4003; over the plan: `plan.limit_reached`, close 4003 |
-| open sockets per user (said hello or not) | 10 | `fleet.too_many_connections`, close 1008 (redial) |
+| open sockets per user (said hello or not) | 10 (shards not counted) | `fleet.too_many_connections`, close 1008 (redial) |
+| shard sockets per user (cloud space containers) | 20, a constant above any plan's parallel limit (the plan caps what runs) | `fleet.too_many_connections`, close 1008 |
+| a request waiting for a cloud space's shard | 90 s (`CLOUD_WAKE_MS`) | `refused{fleet.offline}` |
 | requests in flight per user | 100 | `refused{fleet.busy}` |
 | spaces per user (pending starts count) | 200 | the oldest finished (stopped/failed) one is forgotten; none: `refused{fleet.too_many_spaces}` |
 | open questions | 20 per space, 100 per user | `error{fleet.busy}` (the host's own card stays) |
@@ -1327,6 +1485,175 @@ cloud spaces ─▶ canStart (machine ─▶ parallel ─▶ minutes; ok reserve
   `plan would refuse`.
 - No `PLANS` binding (a bare `wrangler dev`): every org is Free, nothing used,
   nothing refused.
+
+## Cloud spaces: containers
+
+The container side of cloud spaces (design: `docs/cloud-spaces.md`):
+the image, one SpaceContainer Durable Object per cloud space, its
+sleep timer and usage segments, the routes a container calls, and the
+GitHub App. Code: `cloud/src/cloud/` (`space.ts` the lifecycle,
+`space-container.ts` the DO classes, `launcher.ts`, `routes.ts`,
+`state.ts`, `github-app.ts`, `env.ts`), `cloud/containers/space/`.
+Off unless `CLOUD_SPACES = "1"`.
+
+```
+hub ─▶ createLauncher(env).launch(spec)
+  ─▶ SPACE_<SIZE>.idFromName(rs_…) ─RPC─▶ SpaceContainer<Size>.launchSpace
+       up already ─▶ ok                     (idempotent)
+       shard token (1 h, CLOUD_SHARD_SECRET) + App installation token
+       + CloudVault.envFor(user) (agent vars only) ─▶ container env
+       ─▶ Container.start(env, enableInternet: false) ─▶ segment opens
+       ─▶ DO row {space, user, org, machine, project, device, status}
+          (never the seed, a token or the author)
+hub ─▶ activity(space, status) ─▶ running: timer off │ idle, failed: 10 min │ waiting: 30 min │ stopped: stop
+alarm ─▶ sleep due ─▶ SIGTERM ─▶ 60 s ─▶ SIGKILL
+      ─▶ every 15 min, and on stop ─▶ CloudPlans.usage(segment) ─▶ continue: false ─▶ stop(quota)
+                                     throws ─▶ kept in the DO, retried (1, 2, 4, 8, 15 min)
+```
+
+### Classes and bindings
+
+| Size | DO binding | Class | `instance_type` | `max_instances` |
+| --- | --- | --- | --- | --- |
+| small | `SPACE_SMALL` | `SpaceContainerSmall` | `standard-1` | 20 |
+| standard | `SPACE_STANDARD` | `SpaceContainerStandard` | `standard-2` | 10 |
+| large | `SPACE_LARGE` | `SpaceContainerLarge` | `standard-4` | 5 |
+
+- One shared base class (`SpaceContainer`, `@cloudflare/containers`'
+  `Container`); migration `v2` adds the three as `new_sqlite_classes`.
+- `[[containers]]`, DO bindings and R2 buckets aren't inherited: the top
+  level and every `[env.*]` repeat them.
+- `image = "./containers/space/Dockerfile"` is relative to
+  `wrangler.toml`; `image_build_context = ".."` makes the repo root the
+  context. wrangler builds it with the local Docker on `wrangler deploy`
+  and `wrangler dev`.
+- `ContainerProxy` is exported from `src/index.ts`: egress interception
+  needs it.
+- Sleep: the DO's alarm (through `Container.schedule('tick')`; the base
+  class owns `alarm()`). `sleepAfter = 2h` is only a backstop: it counts
+  inbound requests, which a shard never gets, so on expiry the DO stops
+  the container only if no status came for 2 h.
+- Running count for `CloudPlans.canStart`: the hub counts its own live
+  shard sockets. No registry on this side.
+- `stop` / `activity` carry no size, so the launcher finds a space's
+  class by asking: its isolate cache, then small ─▶ standard ─▶ large
+  (`peek()`); a miss costs up to three DO calls and makes empty DOs in
+  the classes probed. Containers send `x-theodore-machine`
+  (`THEODORE_MACHINE`) on their routes to skip the probe.
+
+| Binding / var / secret | Where | What |
+| --- | --- | --- |
+| `CLOUD_SPACES` | var, `"0"` in every environment | `"1"` turns cloud spaces and these routes on |
+| `CLOUD_PUBLIC_URL` | var: `https://api-staging.theodore.cloud`, `https://api.theodore.cloud` | the Worker's origin as a container reaches it: `THEODORE_CLOUD_URL`, and the egress allowlist |
+| `CLOUD_SHARD_SECRET` | secret, ≥ 32 chars | HMAC key of shard tokens |
+| `CLOUD_STATE` | R2: `theodore-cloud-state-staging`, `theodore-cloud-state` | state bundles, clone caches |
+| `GITHUB_APP_ID` | var (unset until the App exists) | the App's id |
+| `GITHUB_APP_PRIVATE_KEY` | secret | PKCS#8 PEM (a PKCS#1 `BEGIN RSA PRIVATE KEY` is wrapped; `\n` escapes tolerated) |
+| `THEODORE_DEV_REPO` | `.dev.vars` only | without the App: what containers clone, no token |
+
+Merging this turns nothing on, but a deploy now builds the image (the
+CI runner needs Docker) and needs `CLOUD_STATE`'s bucket to exist:
+`docs/cloud-spaces.md` "Turning it on".
+
+### Routes a container calls
+
+Auth: the container's shard token (`Authorization: Bearer tcs1.…`),
+verified with `CLOUD_SHARD_SECRET`; rate-limited per user (`RL_USER`).
+
+| Route | Does |
+| --- | --- |
+| `POST /v1/cloud/shard/refresh` | `{ token, expires_ms }`: same claims, a new hour. `401` once the DO says stopped, or the DO's user / org / device differ from the token's |
+| `POST /v1/cloud/shard/git-token` | `{ token, expires_ms }`: a fresh App installation token for the space's repo. `500 cloud.config` without the App |
+| `PUT /v1/cloud/state/{rs_…}` | the state bundle streamed to `cloud-state/<org>/<user>/<rs_…>.tar.zst`, ≤ 512 MiB, `Content-Length` required ─▶ `204` |
+| `GET /v1/cloud/state/{rs_…}` | the bundle streamed, or `404 cloud.not_found` |
+| `DELETE /v1/cloud/state/{rs_…}` | `204` |
+| `GET /v1/cloud/cache/{owner}/{repo}` | the clone cache `cloud-cache/<org>/<owner>/<repo>.bundle` (lower-cased), or `404` |
+| `PUT /v1/cloud/cache/{owner}/{repo}` | ≤ 2 GiB ─▶ `204`; only a token whose space is on that repo (`403` otherwise) |
+
+| Code | HTTP | When |
+| --- | --- | --- |
+| `cloud.unauthorized` | 401 / 403 | no, forged or expired shard token; the DO doesn't host it or says stopped (401); another space's state or another repo's cache (403) |
+| `cloud.too_large` | 413 | over 512 MiB (state) or 2 GiB (cache) |
+| `cloud.bad_request` | 400 / 411 | an empty body; no `Content-Length` (411) |
+| `cloud.not_found` | 404 | nothing stored; the App isn't on the repo; a malformed path |
+| `cloud.config` | 500 | `CLOUD_SPACES` off, or no `CLOUD_SHARD_SECRET`, `CLOUD_STATE` or App |
+| `cloud.github` | 502 | GitHub failed minting a token |
+
+Account deletion: `purgeCloudState(bucket, org, user)` (`state.ts`)
+drops the user's state bundles in an org; clone caches are the org's and
+stay (the 30-day lifecycle rule drops them).
+
+### GitHub App
+
+`github-app.ts`: an RS256 App JWT (`iat` now − 60 s, `exp` + 9 min,
+reused 8 min) ─▶ `GET /repos/{o}/{r}/installation` (id cached 10 min)
+─▶ `POST /app/installations/{id}/access_tokens` with `repositories: [r]`,
+`contents: write`, `pull_requests: write`, `metadata: read` (never
+cached). `canPush` reads `…/collaborators/{login}/permission` (write,
+maintain, admin); `reposFor(login)` walks the App's installations (≤ 50,
+≤ 200 repos), cached 10 min per login, 256 logins. Without
+`GITHUB_APP_*`, launch refuses `fleet.cloud_unavailable` unless
+`THEODORE_DEV_REPO` is set.
+
+### The image
+
+`cloud/containers/space/Dockerfile`, context = the repo root:
+
+```
+docker build --platform linux/amd64 -f cloud/containers/space/Dockerfile .
+  host   rust slim (trixie) ─▶ cargo build --release --locked -p theodore-host
+  base   node:24-trixie-slim + git, zstd, tini ─▶ npm -g claude-code, codex, gemini-cli
+         (pinned: CLAUDE_CODE_VERSION, CODEX_VERSION, GEMINI_CLI_VERSION build args)
+         user theodore (uid 10001), WORKDIR /data
+  final  base + theodore-host + entrypoint.sh (tini ─▶ CA bundle ─▶ exec theodore-host)
+```
+
+- Size: `base` measured at **1.31 GB** uncompressed (2026-12): Debian
+  + Node ~250 MB, the Claude Code and Codex native binaries ~400 MB
+  each (linux-x64 only already), Gemini CLI ~120 MB. `final` adds the
+  host binary (tens of MB). Dropping an agent is the only big saving.
+- `Dockerfile.dockerignore` is an allowlist: only the Rust workspace and
+  the entrypoint reach the build.
+- Egress: `enableInternet = false`, `interceptHttps = true`,
+  `allowedHosts` = the "Trust" list in `docs/cloud-spaces.md` plus the
+  Worker's own host; anything else answers 520. HTTPS interception signs
+  with Cloudflare's CA at `/etc/cloudflare/certs/cloudflare-containers-ca.crt`:
+  the entrypoint appends it to a bundle and sets `SSL_CERT_FILE`,
+  `GIT_SSL_CAINFO`, `NODE_EXTRA_CA_CERTS`, `REQUESTS_CA_BUNDLE` (no root
+  needed). To check on staging: the shard's WebSocket through the
+  proxy, and a Worker reaching its own custom domain.
+
+### Local dev
+
+```
+cloud/.dev.vars:
+  CLOUD_SPACES=1
+  CLOUD_SHARD_SECRET=<openssl rand -base64 48>
+  CLOUD_KEY_WRAP=<openssl rand -base64 48>
+  CLOUD_SECRETS_KEK=<openssl rand -base64 48>
+  CLOUD_PUBLIC_URL=http://host.docker.internal:8787
+  THEODORE_DEV_REPO=https://github.com/<you>/<public repo>   (or a local path)
+
+cd cloud && pnpm dev                     # wrangler dev; with Docker running it builds the
+                                         # image and runs containers locally
+DEV_USER=user_… DEV_ORG=org_… scripts/dev-container.sh
+                                         # or: one container by hand, a dev shard token
+                                         # minted by scripts/mint-shard-token.ts
+pnpm test                                # test/cloud-*.test.ts, fakes only
+```
+
+Without Docker, `pnpm exec wrangler dev --enable-containers=false` runs
+the rest of the Worker. The first image build compiles the Rust
+workspace under amd64 emulation on Apple silicon: slow.
+
+Tests (`test/cloud-*.test.ts`): the lifecycle over node:sqlite with a
+FakeContainerRuntime, ticker and clock (env table, nothing secret in
+storage or logs, idempotence, sleep timers, SIGKILL, segments, retries,
+quota); the launcher over fake namespaces (class per size, probing);
+the routes against in-memory R2 (refresh, git-token, state and cache with
+caps and refusals, `purgeCloudState`, registration in `handle`); the
+GitHub App against a fake GitHub (JWT verified with the public key,
+token exchange, push checks, caches).
 
 ## License
 

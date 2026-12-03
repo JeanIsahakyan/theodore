@@ -26,10 +26,100 @@ import type { PushMessage, PushResult } from '../src/fleet/push';
 import type { Logger } from '../src/telemetry/log';
 import { McpFleet } from '../src/mcp/fleet';
 import { b64, signedBytes, unb64, type Domain } from '../src/fleet/wire';
+import type {
+  CloudAgent,
+  CloudLauncher,
+  CloudPlans,
+  CloudVault,
+  LaunchResult,
+  LaunchSpec,
+  MachineSize,
+  PlanOffer,
+  ShardStatus,
+  StartVerdict,
+  StopReason,
+} from '../src/cloud/contract';
+import { pkcs8Of } from '../src/fleet/cloud-device';
 
 export const T0 = 1_800_000_000_000;
 /** Tests only: wraps MCP device keys (production: the MCP_KEY_WRAP secret). */
 export const MCP_TEST_SECRET = 'test-only-mcp-key-wrap-0123456789abcdef';
+/** Tests only: wraps cloud device keys (production: CLOUD_KEY_WRAP). */
+export const CLOUD_TEST_WRAP = 'test-only-cloud-key-wrap-0123456789abcdef';
+/** Tests only: signs shard tokens (production: CLOUD_SHARD_SECRET). */
+export const SHARD_TEST_SECRET = 'test-only-shard-secret-0123456789abcdef';
+
+/** A launcher that records what the hub asked of it. */
+export class FakeLauncher implements CloudLauncher {
+  launches: LaunchSpec[] = [];
+  stops: { space: string; why: StopReason }[] = [];
+  activities: { space: string; status: ShardStatus }[] = [];
+  result: LaunchResult = { ok: true };
+  launch(spec: LaunchSpec): Promise<LaunchResult> {
+    this.launches.push(spec);
+    return Promise.resolve(this.result);
+  }
+  stop(space: string, why: StopReason): Promise<void> {
+    this.stops.push({ space, why });
+    return Promise.resolve();
+  }
+  activity(space: string, status: ShardStatus): Promise<void> {
+    this.activities.push({ space, status });
+    return Promise.resolve();
+  }
+}
+
+/** Plans whose answers a test sets; every `canStart` asked is kept. */
+export class FakePlans implements CloudPlans {
+  asked: {
+    user: string;
+    org: string;
+    machine: MachineSize;
+    running: number;
+  }[] = [];
+  verdict: StartVerdict = { ok: true };
+  offered: PlanOffer = {
+    plan: 'pro',
+    minutes_used: 126,
+    minutes_included: 2400,
+    parallel_limit: 5,
+    machines: ['small', 'standard'],
+    default_machine: 'small',
+  };
+  canStart(q: {
+    user: string;
+    org: string;
+    machine: MachineSize;
+    running: number;
+  }): Promise<StartVerdict> {
+    this.asked.push(q);
+    return Promise.resolve(this.verdict);
+  }
+  usage(): Promise<{ continue: boolean }> {
+    return Promise.resolve({ continue: true });
+  }
+  offer(): Promise<PlanOffer> {
+    return Promise.resolve(this.offered);
+  }
+}
+
+/** A vault with the agents a test says are connected. */
+export class FakeVault implements CloudVault {
+  agents: CloudAgent[] = ['claude'];
+  login: { id: number; login: string } | null = null;
+  connected(): Promise<CloudAgent[]> {
+    return Promise.resolve(this.agents);
+  }
+  envFor(): Promise<Record<string, string>> {
+    return Promise.resolve({});
+  }
+  github(): Promise<{ id: number; login: string } | null> {
+    return Promise.resolve(this.login);
+  }
+  purge(): Promise<void> {
+    return Promise.resolve();
+  }
+}
 
 export class FakeConn implements Conn {
   open = true;
@@ -83,7 +173,13 @@ export class Device {
   id?: string;
   generation = 0;
   publicKey = '';
-  private keys!: CryptoKeyPair;
+  private keys!: { privateKey: CryptoKey };
+  /** The cloud's own in-process device (kind `mcp`), not a socket. */
+  internal = false;
+  /** A cloud space's container: its shard token's space and device. */
+  shard?: { space: string; device: string };
+  /** Fields added to (or replacing) the hello's. */
+  helloOver: Record<string, unknown> = {};
 
   constructor(
     readonly h: Harness,
@@ -92,12 +188,27 @@ export class Device {
   ) {}
 
   async init() {
-    this.keys = (await crypto.subtle.generateKey({ name: 'Ed25519' }, true, [
+    const pair = (await crypto.subtle.generateKey({ name: 'Ed25519' }, true, [
       'sign',
       'verify',
     ])) as CryptoKeyPair;
-    const raw = await crypto.subtle.exportKey('raw', this.keys.publicKey);
+    this.keys = pair;
+    const raw = await crypto.subtle.exportKey('raw', pair.publicKey);
     this.publicKey = b64(new Uint8Array(raw as ArrayBuffer));
+    return this;
+  }
+
+  /** Signs with this seed (the cloud device's, from a launch spec). */
+  async useSeed(seed: string, publicKey: string) {
+    const privateKey = await crypto.subtle.importKey(
+      'pkcs8',
+      pkcs8Of(seed),
+      { name: 'Ed25519' },
+      false,
+      ['sign'],
+    );
+    this.keys = { privateKey };
+    this.publicKey = publicKey;
     return this;
   }
 
@@ -147,11 +258,16 @@ export class Device {
   ): Promise<{ conn: FakeConn; nonce: string }> {
     const conn = new FakeConn(this.user);
     this.h.conns.push(conn);
-    await this.h.hub.open(conn, {
-      userId: this.user,
-      orgId: o.org ?? 'org_1',
-      expMs: o.expMs ?? this.h.now + 3_600_000,
-    });
+    await this.h.hub.open(
+      conn,
+      {
+        userId: this.user,
+        orgId: o.org ?? 'org_1',
+        expMs: o.expMs ?? this.h.now + 3_600_000,
+        ...(this.shard ? { shard: this.shard } : {}),
+      },
+      this.internal,
+    );
     const challenge = conn.sent.shift() as Msg<'challenge'>;
     if (challenge.type !== 'challenge') throw new Error('no challenge');
     this.conn = conn;
@@ -191,7 +307,9 @@ export class Device {
         project: null,
         ...c,
       })),
-    });
+      ...(this.shard ? { shard: this.shard.space } : {}),
+      ...this.helloOver,
+    } as ClientMessage);
     const welcome = this.take('welcome')[0];
     if (!welcome) throw new Error(`no welcome: ${JSON.stringify(this.sent)}`);
     this.id = welcome.device_id;
@@ -311,6 +429,10 @@ export class Harness {
   pushResult: (m: PushMessage) => PushResult = () => 'ok';
   /** Work the hub handed to `waitUntil`. */
   deferred: Promise<unknown>[] = [];
+  /** Cloud spaces' parts (`{ cloud: … }`): the launcher, plans, vault. */
+  readonly launcher = new FakeLauncher();
+  readonly plans = new FakePlans();
+  readonly vault = new FakeVault();
 
   readonly db: DatabaseSync;
   /** The cloud's MCP devices, on the same hub (`{ mcp: true }`). */
@@ -326,6 +448,8 @@ export class Harness {
       log?: Logger;
       /** The org's plan limits (src/fleet/plan-gate.ts); default none. */
       plans?: PlanGate;
+      /** Cloud spaces: on (`CLOUD_SPACES=1`) or off; default absent. */
+      cloud?: boolean;
     } = {},
   ) {
     this.db = db;
@@ -376,6 +500,20 @@ export class Harness {
       },
       log: o.log,
       plans: o.plans,
+      ...(o.cloud === undefined
+        ? {}
+        : {
+            cloud: {
+              enabled: o.cloud,
+              keyWrap: CLOUD_TEST_WRAP,
+              shardSecret: SHARD_TEST_SECRET,
+              ports: {
+                launcher: this.launcher,
+                plans: this.plans,
+                vault: this.vault,
+              },
+            },
+          }),
     });
   }
 

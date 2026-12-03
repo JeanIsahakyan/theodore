@@ -19,6 +19,10 @@
 //!          GET  /v1/orgs           (Bearer access token) ─▶ organizations[]
 //!          GET  /v1/plan           (Bearer access token) ─▶ Entitlements; 404 ─▶ None
 //!          POST /v1/billing/portal (Bearer access token) ─▶ { url } (https only)
+//! vault    GET / PUT / DELETE /v1/cloud/secrets[/{agent}], POST / DELETE
+//!          /v1/cloud/github (Bearer access token; docs/cloud-spaces.md
+//!          "Agent tokens: the vault"): a value or a GitHub token goes in
+//!          the body once, never in an error or a log
 //! validate GET  /sso/jwks/<client_id> ─▶ RS256, iss, exp, sub
 //!            claims carried into the session: sid, org_id, role, permissions
 //!            JWKS unreachable: a token straight from WorkOS keeps its claim
@@ -43,9 +47,9 @@ use async_trait::async_trait;
 use serde::Deserialize;
 use theodore_ports::{
     AccountConfig, AccountError, AccountOrganization, AccountPlan, AccountPort, AccountProfile,
-    AccountResult, AccountSession, BrowserSignIn, CallbackListener, DeviceSignIn, DeviceSignInPoll,
-    OrganizationChoice, OrganizationSelection, PLAN_LIMIT_REACHED, PlanLimitReached,
-    is_loopback_redirect,
+    AccountResult, AccountSession, BrowserSignIn, CallbackListener, CloudSecretEntry, DeviceSignIn,
+    DeviceSignInPoll, OrganizationChoice, OrganizationSelection, PLAN_LIMIT_REACHED,
+    PlanLimitReached, is_loopback_redirect,
 };
 use url::Url;
 
@@ -782,6 +786,104 @@ impl AccountPort for WorkosAccount {
             .collect())
     }
 
+    async fn cloud_secrets(
+        &self,
+        cfg: &AccountConfig,
+        access_token: &str,
+    ) -> AccountResult<Vec<CloudSecretEntry>> {
+        let body = self
+            .cloud(
+                cfg,
+                reqwest::Method::GET,
+                "v1/cloud/secrets",
+                Some(access_token),
+                None,
+            )
+            .await?;
+        let list: SecretsResponse = serde_json::from_str(&body)
+            .map_err(|e| AccountError::Protocol(format!("decode cloud secrets: {e}")))?;
+        Ok(list.agents)
+    }
+
+    async fn put_cloud_secret(
+        &self,
+        cfg: &AccountConfig,
+        access_token: &str,
+        agent: &str,
+        kind: &str,
+        value: &str,
+    ) -> AccountResult<()> {
+        let path = secret_path(agent)?;
+        self.cloud(
+            cfg,
+            reqwest::Method::PUT,
+            &path,
+            Some(access_token),
+            Some(serde_json::json!({ "kind": kind, "value": value })),
+        )
+        .await
+        .map(|_| ())
+    }
+
+    async fn delete_cloud_secret(
+        &self,
+        cfg: &AccountConfig,
+        access_token: &str,
+        agent: &str,
+    ) -> AccountResult<()> {
+        let path = secret_path(agent)?;
+        self.cloud(
+            cfg,
+            reqwest::Method::DELETE,
+            &path,
+            Some(access_token),
+            None,
+        )
+        .await
+        .map(|_| ())
+    }
+
+    async fn link_cloud_github(
+        &self,
+        cfg: &AccountConfig,
+        access_token: &str,
+        github_token: &str,
+    ) -> AccountResult<String> {
+        let body = self
+            .cloud(
+                cfg,
+                reqwest::Method::POST,
+                "v1/cloud/github",
+                Some(access_token),
+                Some(serde_json::json!({ "token": github_token })),
+            )
+            .await?;
+        let linked: GithubLinked = serde_json::from_str(&body)
+            .map_err(|e| AccountError::Protocol(format!("decode GitHub link: {e}")))?;
+        if linked.login.trim().is_empty() {
+            return Err(AccountError::Protocol(
+                "the cloud returned an empty GitHub login".into(),
+            ));
+        }
+        Ok(linked.login)
+    }
+
+    async fn unlink_cloud_github(
+        &self,
+        cfg: &AccountConfig,
+        access_token: &str,
+    ) -> AccountResult<()> {
+        self.cloud(
+            cfg,
+            reqwest::Method::DELETE,
+            "v1/cloud/github",
+            Some(access_token),
+            None,
+        )
+        .await
+        .map(|_| ())
+    }
+
     async fn delete_account(&self, cfg: &AccountConfig, access_token: &str) -> AccountResult<()> {
         // 204, no body; a retry after success is a 204 too.
         self.cloud(
@@ -864,6 +966,33 @@ impl AccountPort for WorkosAccount {
             Err(AccountError::Rejected(format!("logout failed ({status})")))
         }
     }
+}
+
+/// `GET /v1/cloud/secrets`.
+#[derive(Deserialize)]
+struct SecretsResponse {
+    #[serde(default)]
+    agents: Vec<CloudSecretEntry>,
+}
+
+/// `POST /v1/cloud/github`.
+#[derive(Deserialize)]
+struct GithubLinked {
+    login: String,
+}
+
+/// `v1/cloud/secrets/<agent>`, for a plain agent id only (it's a path
+/// segment).
+fn secret_path(agent: &str) -> AccountResult<String> {
+    let plain = !agent.is_empty()
+        && agent.len() <= 32
+        && agent
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_');
+    if !plain {
+        return Err(AccountError::Config(format!("not an agent id: {agent:?}")));
+    }
+    Ok(format!("v1/cloud/secrets/{agent}"))
 }
 
 #[cfg(test)]

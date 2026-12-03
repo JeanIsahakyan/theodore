@@ -32,6 +32,7 @@ fn req(origin: &str) -> RemoteRequest {
             parent: None,
             depth: 0,
             attachments: vec![],
+            machine: None,
         },
     }
 }
@@ -376,6 +377,7 @@ fn info_with(agents: Vec<FleetAgentInfo>) -> DeviceInfo {
         max_mode: FleetMode::Edit,
         agents,
         mcp_auto: vec![],
+        cloud: None,
     }
 }
 
@@ -1163,6 +1165,7 @@ mod blobs {
             parent: None,
             depth: 0,
             attachments: list,
+            machine: None,
         };
         let distinct = |n: usize| -> Vec<BlobRef> {
             (0..n)
