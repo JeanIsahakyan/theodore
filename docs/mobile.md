@@ -22,7 +22,7 @@ iPhone / Android / browser                     Theodore cloud            your co
 | Screen | Does |
 | --- | --- |
 | Sign in | AuthKit hosted page (PKCE, no secret), org picker when you're in several (through the cloud, like the desktop); several accounts can be signed in at once ("Several accounts" below) |
-| Drawer | Fleet spaces you started from here or follow, newest activity first by day (Today, Yesterday, Previous 7 days, Older), a status dot, search; Devices; the bottom row "(JI) Jean · Personal ⇅ ⚙": the active account and organization, a tap opens the Accounts sheet, ⚙ Settings. No "New space" row: that is the header's ✎ |
+| Drawer | One list: the spaces you started from here or follow and the ones your trusted computers run, each once, newest activity first by day (Today, Yesterday, Previous 7 days, Older); each row with its computer under the title ("Zhan-mac · 2 sub-spaces, 1 running"; offline: dimmed), a status dot, search over all of them; Devices; the bottom row "(JI) Jean · Personal ⇅ ⚙": the active account and organization, a tap opens the Accounts sheet, ⚙ Settings. No "New space" row: that is the header's ✎ |
 | Home (new space) | The goal in the composer; under the hint a project chip and a computer chip ("theodore on mac-A", a sheet each; the computer's sheet holds the mode up to its cap), in the composer the model chip (top 4, All models, Effort); last picks remembered (below, "New space"). Before this run's first devices list: skeleton chips and "Connecting to your devices…", typing allowed, Send off; the server unreachable ─▶ "Can't reach the server", Retry (below, "First connection") |
 | Devices | This device's fingerprint (large, copy) to show on the computer; a card per device, computers first (kind, online, OS · mode cap · agents, fingerprint), trust / untrust with the fingerprint confirm; on a computer, its auto mode per Claude via cloud device (Off / Auto Edit / Full auto, for 1 hour, until end of day or until turned off) |
 | Settings | Account card (the active account); Accounts (the same sheet as the drawer's: switch account or organization, add one, sign out), Organization (switch), Devices, This device (fingerprint, copy), Appearance (Light / Dark / System), Notifications, About (version, server); sign out (of the active account) |
@@ -161,13 +161,18 @@ adopt sent ─▶ list_my_spaces (the welcome's list predates the move)
 first devices list of the link, back in the foreground, every minute while
 the list shows, pull-to-refresh
    ─▶ list_spaces (Ask) to each trusted computer online
-   ─▶ "On your computers": its top-level spaces (no parent), online
-      computers first, then newest; without archived / done ones and
+   ─▶ its top-level spaces (no parent), without archived / done ones and
       mirrors of spaces running elsewhere; a space tracked here left out:
       the computer names its fleet id (`fleet_space`), an older one is
       matched by its name for it (src/fleet/computers.ts)
-   ─▶ a row opens the sub-space screen (/sub-space/<computer id>/<local id>):
-      read_space now, then every 3 s while in front; send_to, answer_space
+   ─▶ one list with the phone's own (`drawerSections`, src/ui/drawer.ts):
+      each space once (a computer's row naming a tracked rs_ id is dropped),
+      by last activity, in the same day sections; the computer's name under
+      every row's title
+   ─▶ a row opens /computer/<computer id>/<local id>: a root screen like
+      /space/<id> (☰, new space, no Back), the remote space screen
+      (src/components/remote-space.tsx): read_space now, then every 3 s
+      while in front; send_to, answer_space
 pull-to-refresh ─▶ list_my_spaces + the computers again (`refreshSpaces`)
 ```
 
@@ -264,7 +269,9 @@ mobile/
                        devices, settings pushed over it; start ─▶ /;
                        model-, computer-, project-picker, activity-sheet: the
                        composer's and the strip's sheets (iOS);
-                       space/[id], sub-space/[space]/[child], file/[space] (a file
+                       space/[id] and computer/[device]/[space] (a computer's
+                       own space; both root screens with ☰);
+                       sub-space/[space]/[child], file/[space] (a file
                        of a space on its computer), devices, settings
                        (+ settings/organization, device, about) pushed over it;
                        start ─▶ /
@@ -560,7 +567,8 @@ The look follows Evan Bacon's chat template (MIT,
 ```text
 iOS / Android  DrawerLayout (src/components/drawer-layout.tsx) ── Stack
                  a rightward swipe anywhere on the content opens it on Home
-                 and a space (src/ui/drawer.ts swipeOpensOn); not on pushed
+                 and a space, its own or a computer's (src/ui/drawer.ts
+                 swipeOpensOn); not on pushed
                  screens, whose left edge is the system's back swipe. A
                  vertical or leftward move is the content's, and a horizontal
                  scroll view under the finger (chips, code block, table) wins:
@@ -576,7 +584,7 @@ route change ─▶ to a page: the drawer closes   to or from a sheet route: it 
 
 | Piece | File |
 | --- | --- |
-| Drawer content (spaces by day, search, Devices, the account row, Settings) | `src/components/drawer-content.tsx`, groups in `src/ui/drawer.ts` |
+| Drawer content (one list of spaces by day, the phone's and its computers', search, Devices, the account row, Settings) | `src/components/drawer-content.tsx`, groups in `src/ui/drawer.ts` |
 | Accounts sheet (rows: `src/ui/accountsSheet.ts`) | `src/components/accounts/` (`accounts-list.tsx` iOS / web, `accounts-sheet.android.tsx` Compose, `use-accounts.ts`), route `app/(app)/accounts-sheet.tsx` |
 | Home's header | `src/components/main-header{.ios,.android,}.tsx` |
 | Composer: `PromptInput` (field, Send / Stop, `leading` / `trailing` chips, `above` the field: the attached files) and `ComposerDock` (rides on the keyboard) | `src/components/chat/` |
@@ -588,7 +596,7 @@ route change ─▶ to a page: the drawer closes   to or from a sheet route: it 
 | Long press a message: Copy, Select text (in place, partial selection; "Select text" below) | `src/components/chat/long-press{.web,}.tsx`, `inline-select.tsx`, rules `src/ui/messageMenu.ts`, state `src/state/selectText.ts` |
 | What you did before the host answered: sends, Approve, answers, a start (rules: `src/ui/pending.ts`) | `src/state/pending.ts`, `PendingRow` in `src/ui/SpaceChat.tsx` |
 | The activity strip above a space's composer and its sheet (rules: `src/ui/activity.ts`) | `src/ui/ActivityStrip.tsx`, `src/ui/ActivitySheet{.android,}.tsx`, route `app/(app)/activity-sheet.tsx` |
-| A sub-space's screen (words: `src/ui/subSpaceScreen.ts`) | `app/(app)/sub-space/[space]/[child].tsx` |
+| A sub-space's screen and a computer's own space's (words: `src/ui/subSpaceScreen.ts`) | `src/components/remote-space.tsx`; routes `app/(app)/sub-space/[space]/[child].tsx` (pushed, Back), `app/(app)/computer/[device]/[space].tsx` (root, ☰) |
 | Composer chip, Home's where chips and picker sheets (computer + Mode, project, agent · model · effort + a space's Mode; the same `useSheet` opens Activity and Accounts) | `src/components/pickers/` (`sheet-chip.*` a chip per platform, `sheet-host.*` opens a sheet per platform, `where-chips.tsx`), routes `app/(app)/model-picker.tsx`, `computer-picker.tsx`, `project-picker.tsx`; logic `src/ui/modelPicker.ts`, `src/ui/homeDraft.ts`, `modeRows` in `src/ui/logic.ts`; picks `src/state/compose.ts` |
 | Icons: SF Symbols (iOS), Material Symbols (Android), Lucide (web) | `src/components/symbol-image.tsx` |
 | Settings and Devices: rows, sections, account / fingerprint / device cards | `src/components/settings/` (below) |
@@ -793,6 +801,8 @@ space on a computer"), by its local id.
 ```text
 [‹]      Fix the flaky test                          /sub-space/<space>/<child>
          sub-space of Retry on 429 · on mac-A · Waiting for you
+[☰]      Port the parser                   [✎]       /computer/<dev>/<id>: the same
+         on mac-A · Running                          screen as a root, the main header
  ... its last messages (read_space, up to 50) ...    yours and its parent agent's
  ⟳ Running: Edit tests/flaky.rs              32s     as bubbles, the agent's full width
  ╭ ? Which fixture should it use? ─────────╮         its question ─▶ answer_space
