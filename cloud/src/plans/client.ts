@@ -17,6 +17,7 @@ import {
   PRICING_URL,
   type BillingStore,
   type Entitlements,
+  type MemberCap,
   type PlansApi,
   type Subscription,
 } from './contract';
@@ -43,7 +44,14 @@ export function clearPlansCache() {
 export function plansClient(
   env: PlansBindings,
   orgId: string,
-  o: { cacheMs?: number } = {},
+  o: {
+    cacheMs?: number;
+    /**
+     * A Team org's per-member cap (docs/team.md): checked before the
+     * Plans DO reserves a lease; a refusal is `team.policy_blocked`.
+     */
+    memberCap?: MemberCap;
+  } = {},
 ): PlansClient {
   const ns = env.PLANS;
   if (!ns) return freePlans();
@@ -117,6 +125,17 @@ export function plansClient(
     },
     async canStart(input) {
       same(input.orgId);
+      if (o.memberCap) {
+        const cap = await o.memberCap(input.orgId, input.userId);
+        if (!cap.ok) {
+          return {
+            ok: false,
+            code: 'team.policy_blocked',
+            rule: 'cloud_hours',
+            message: cap.blocked.message,
+          };
+        }
+      }
       return changed(await call('POST', PLANS_PATHS.canStart, input));
     },
     async usage(input) {

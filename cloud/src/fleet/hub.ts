@@ -817,6 +817,19 @@ export class Hub {
    * user's devices. A failure (the plans or the vault unreachable) is
    * logged; the info stays what it was.
    */
+  /**
+   * Automation's `CloudSpacesPort.ensureHost`: the user's cloud device,
+   * trusting the automation device (Edit), listed to the user's devices.
+   */
+  async ensureCloudHost(
+    input: Parameters<CloudDevice['ensureHost']>[0],
+  ): ReturnType<CloudDevice['ensureHost']> {
+    if (!this.cloud.on) return { ok: false, code: 'cloud.unavailable' };
+    const r = await this.cloud.ensureHost(input);
+    if (r.ok) this.pushDevices(input.user_id);
+    return r;
+  }
+
   private async refreshCloud(user: string, org: string, push = true) {
     if (!this.cloud.on) return;
     try {
@@ -1784,8 +1797,15 @@ export class Hub {
     }
     const origin = this.store.device(route.origin_device);
     // Nobody sits at the cloud: Claude via the cloud's edits and runs are
-    // refused, as a daemon refuses them.
+    // refused, as a daemon refuses them. The user's automation device
+    // (`ensureHost`) may start and send in Edit, never Run: the host trusts
+    // it with auto mode Edit.
     const fromMcp = !origin || infoOf(origin).kind === 'mcp';
+    const automation =
+      !!origin &&
+      this.cloud.isAutomation(user, origin.device_id, origin.public_key);
+    const allowed = (mode: string | null) =>
+      readOnly(mode) || (automation && mode === 'edit');
     const denied = () =>
       refuse(codes.DENIED, 'nobody at Theodore Cloud can allow this');
     try {
@@ -1797,7 +1817,7 @@ export class Hub {
         case 'list_spaces':
           return await this.cloudList(user, route, cd, f.project);
         case 'start_space': {
-          if (fromMcp && !readOnly(f.mode)) return denied();
+          if (fromMcp && !allowed(f.mode)) return denied();
           return await this.cloudStart(user, org, envelope, route, cd, f);
         }
         default:
@@ -1816,7 +1836,7 @@ export class Hub {
             : route.op === 'send_to'
               ? this.modeOf(space)
               : null;
-        if (mode !== null && !readOnly(mode)) return denied();
+        if (mode !== null && !allowed(mode)) return denied();
       }
       return await this.cloudDeliver(user, org, envelope, route, cd, cs);
     } catch (e) {
@@ -4237,6 +4257,8 @@ function quotaWords(reason: string): string {
       return 'too many cloud spaces running';
     case 'machine':
       return 'that size needs another plan';
+    case 'policy':
+      return 'your team’s policy caps your cloud hours';
     default:
       return 'the plan doesn’t allow this now';
   }

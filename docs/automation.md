@@ -194,10 +194,15 @@ trigger ─▶ delivery seen? ─▶ dropped        connection? no ─▶ droppe
   device for Edit, never Run. The hub's `canStart` runs at each start or
   wake: `refused{fleet.quota_exceeded}` ─▶ the run is refused
   `plan.limit_reached` with `https://theodore.cloud/pricing`.
-- Ports until the sibling modules land: entitlements say no (upgrade
-  `https://theodore.cloud/pricing`; the adapter is named in `ports.ts`),
-  `ensureHost` says `cloud.unavailable` (cloud spaces' `cloudPorts` in
-  `src/fleet/cloud-device.ts` replaces it).
+- Entitlements: `plansEntitlements(env)` (`ports.ts`): the org's
+  `limits.automation` (Pro, Team), else the plan's upgrade URL; without a
+  `PLANS` binding every org is Free, so automation is off.
+- `ensureHost` is the hub's `ensureCloudHost` (the cloud device in the same
+  `OrgHub`): `cloud.unavailable` while cloud spaces are off; else the cloud
+  device, with the automation device recorded (`cloud_automation`) so the
+  hub lets it start and send in Edit (Run: `fleet.denied`) and each
+  container's host trusts it with auto mode Edit. A team policy refusal of
+  the start is `fleet.quota_exceeded` too (reason `policy`).
 
 ## Desktop
 

@@ -1,12 +1,11 @@
 /**
- * The plans side of cloud spaces: `createPlans(env)` implements the
- * cloud-spaces coordinator's `CloudPlans` (cloud/src/cloud/contract.ts on
- * its branch) over `plansClient`. The types are restated here structurally
- * so this file builds without that branch; once both land, `cloudPorts`
- * wires `createPlans(env)` in.
+ * The plans side of cloud spaces: `createPlans(env)` is the `CloudPlans`
+ * (src/cloud/contract.ts) `cloudPorts` wires in, over `plansClient`.
  *
  * ```text
  * canStart{user, org, machine, running, space?}
+ *   team org with ORG_TEAM ─▶ memberCapCheck: the member's own hours cap
+ *                             ─▶ refused policy
  *   space given ─▶ Plans canStart (org-pooled parallel lease + minutes + machine)
  *   no space    ─▶ machine and minutes from entitlements; parallel from `running`
  *                  (the user's own count: exact for a personal org, under-counts
@@ -17,46 +16,19 @@
  * offer ─▶ entitlements ─▶ plan, minutes used / included, parallel, machines
  * ```
  */
+import type {
+  CloudPlans,
+  MachineSize,
+  QuotaReason,
+  StartVerdict,
+} from '../cloud/contract';
+import { memberCapCheck } from '../team/plans';
 import { plansClient, type PlansBindings } from './client';
-import type { CanStartResult, LimitName, Machine, PlanId } from './contract';
+import type { CanStartResult, LimitName, MemberCap } from './contract';
 
-export type QuotaReason = 'hours' | 'parallel' | 'machine';
-
-export type StartVerdict =
-  | { ok: true }
-  | { ok: false; code: 'fleet.quota_exceeded'; reason: QuotaReason };
-
-export interface CloudUsageRecord {
-  user: string;
-  org: string;
-  space: string;
-  machine: Machine;
-  started_ms: number;
-  stopped_ms: number;
-  /** The run's last segment (on stop): releases the parallel slot at once. */
-  final?: boolean;
-}
-
-export interface PlanOffer {
-  plan: PlanId;
-  minutes_used: number;
-  minutes_included: number;
-  parallel_limit: number;
-  machines: readonly Machine[];
-  default_machine: Machine;
-}
-
-export interface CloudPlans {
-  canStart(q: {
-    user: string;
-    org: string;
-    machine: Machine;
-    running: number;
-    /** The fleet id: with it the slot is reserved and pooled per org. */
-    space?: string;
-  }): Promise<StartVerdict>;
-  usage(r: CloudUsageRecord): Promise<{ continue: boolean }>;
-  offer(q: { user: string; org: string; running: number }): Promise<PlanOffer>;
+/** What `createPlans` reads: the Plans DO and, for Team caps, the OrgTeam DO. */
+export interface CloudPlansEnv extends PlansBindings {
+  ORG_TEAM?: DurableObjectNamespace;
 }
 
 const REASON: Partial<Record<LimitName, QuotaReason>> = {
@@ -73,22 +45,31 @@ const refused = (reason: QuotaReason): StartVerdict => ({
 
 function verdict(r: CanStartResult): StartVerdict {
   if (r.ok) return { ok: true };
+  if (r.code === 'team.policy_blocked') return refused('policy');
   return refused(REASON[r.limit] ?? 'hours');
 }
 
 /** The best machine a plan allows that isn't `large` (a 2× hour). */
-function defaultMachine(machines: readonly Machine[]): Machine {
+function defaultMachine(machines: readonly MachineSize[]): MachineSize {
   if (machines.includes('standard')) return 'standard';
   return machines[0] ?? 'small';
 }
 
+/** The org's OrgTeam cap check, when the Worker has the binding. */
+function teamCap(env: CloudPlansEnv): MemberCap | undefined {
+  const ns = env.ORG_TEAM;
+  if (!ns) return undefined;
+  return memberCapCheck((orgId) => ns.get(ns.idFromName(orgId)));
+}
+
 export function createPlans(
-  env: PlansBindings,
+  env: CloudPlansEnv,
   now: () => number = Date.now,
 ): CloudPlans {
+  const memberCap = teamCap(env);
   return {
     async canStart(q) {
-      const plans = plansClient(env, q.org);
+      const plans = plansClient(env, q.org, { memberCap });
       const nowMs = now();
       if (q.space) {
         return verdict(
@@ -100,6 +81,10 @@ export function createPlans(
             nowMs,
           }),
         );
+      }
+      if (memberCap) {
+        const cap = await memberCap(q.org, q.user);
+        if (!cap.ok) return refused('policy');
       }
       const e = await plans.entitlements(q.org, nowMs);
       if (!e.limits.machines.includes(q.machine)) return refused('machine');

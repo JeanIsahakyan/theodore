@@ -63,6 +63,7 @@ async fn cloud_host(f: &Fixtures, origin: &DeviceKey) -> (Core, Receivers, Arc<H
             public_key: origin.public_key(),
             kind: "desktop".into(),
             name: "mac".into(),
+            auto: theodore_fleet_protocol::McpAuto::Off,
         }],
     })
     .await

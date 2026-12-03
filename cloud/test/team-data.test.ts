@@ -1,7 +1,7 @@
 // Repos, assignments, skills, config defaults and policy: validation,
 // storage, what the state shows, and the policy check.
 import { describe, expect, it } from 'vitest';
-import { defaultTeamPlans, memberCapCheck } from '../src/team/plans';
+import { staticTeamPlans, memberCapCheck } from '../src/team/plans';
 import { checkPolicy, listed } from '../src/team/policy';
 import { DAY_MS } from '../src/team/team';
 import {
@@ -371,15 +371,15 @@ describe('policy', () => {
 
 describe('the default TeamPlans (TEAM_ORGS)', () => {
   it('turns team on for listed orgs, or every org with *', async () => {
-    expect((await defaultTeamPlans('').team('org_a')).enabled).toBe(false);
-    expect((await defaultTeamPlans(undefined).team('org_a')).enabled).toBe(
+    expect((await staticTeamPlans('').team('org_a')).enabled).toBe(false);
+    expect((await staticTeamPlans(undefined).team('org_a')).enabled).toBe(
       false,
     );
-    const some = defaultTeamPlans(' org_a , org_b');
+    const some = staticTeamPlans(' org_a , org_b');
     expect((await some.team('org_a')).enabled).toBe(true);
     expect((await some.team('org_c')).enabled).toBe(false);
-    expect((await defaultTeamPlans('*').team('org_z')).enabled).toBe(true);
-    expect(await defaultTeamPlans('*').memberMinutes('org_z', 'u')).toBe(0);
+    expect((await staticTeamPlans('*').team('org_z')).enabled).toBe(true);
+    expect(await staticTeamPlans('*').memberMinutes('org_z', 'u')).toBe(0);
   });
 
   it('records seats in the DO', async () => {

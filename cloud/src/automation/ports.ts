@@ -1,17 +1,17 @@
 /**
- * The seams around the automation core: the sibling coordinators' ports
- * (with the defaults used until their modules land) and the calls between
+ * The seams around the automation core: plans (`plansEntitlements`), cloud
+ * spaces (the hub's `ensureCloudHost`, wired in OrgHub) and the calls between
  * the `AutomationDirectory` and the org's `OrgHub`.
  *
  * ```text
  * Directory ──dispatch / send / stop / poke──▶ AutomationHub (OrgHub: automation device)
  * automation device ──DeviceReport──▶ RunSink (the Directory) ──▶ Provider.report
  * Directory ──EntitlementsPort.automation──▶ plans
- * automation device ──CloudSpacesPort.ensureHost──▶ cloud spaces
+ * automation device ──CloudSpacesPort.ensureHost──▶ the hub's cloud device
  * ```
  */
+import { plansClient, type PlansBindings } from '../plans/client';
 import type {
-  CloudSpacesPort,
   EntitlementsPort,
   RunOn,
   RunUpdate,
@@ -23,27 +23,23 @@ import type {
 export const PRICING_URL = 'https://theodore.cloud/pricing';
 
 /**
- * Plans: no plan module yet, so automation is off for everyone.
- * TODO(plans-billing-quotas): once src/plans/ lands (DO binding `PLANS`),
- * the adapter is: `(await plansClient(env, org).entitlements(org, now))
- * .limits.automation` ─▶ allowed; else `{allowed: false, upgrade_url:
- * PRICING_URL}` (src/plans/contract.ts; the billing subject is the org).
+ * Plans: automation is the plan's `limits.automation` (Pro, Team) for the
+ * org, the billing subject (src/plans/contract.ts); else the upgrade URL.
+ * Without a `PLANS` binding every org is Free: off.
  */
-export const defaultEntitlements: EntitlementsPort = {
-  automation: async () => ({ allowed: false, upgrade_url: PRICING_URL }),
-};
-
-/**
- * Cloud spaces: none yet, so a run goes to a computer or nowhere.
- * TODO(cloud-spaces): replace with the coordinator's `CloudSpacesPort`
- * (`ensureHost`: the user's cloud host as a fleet device, trusting ours).
- */
-export const defaultCloudSpaces: CloudSpacesPort = {
-  ensureHost: async () => ({
-    ok: false,
-    code: 'cloud.unavailable',
-  }),
-};
+export function plansEntitlements(
+  env: PlansBindings,
+  now: () => number = Date.now,
+): EntitlementsPort {
+  return {
+    automation: async (org_id) => {
+      const e = await plansClient(env, org_id).entitlements(org_id, now());
+      return e.limits.automation
+        ? { allowed: true }
+        : { allowed: false, upgrade_url: e.upgradeUrl || PRICING_URL };
+    },
+  };
+}
 
 /** What a run asks the automation device to start. */
 export interface DispatchInput {

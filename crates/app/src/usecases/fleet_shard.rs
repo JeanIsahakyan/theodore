@@ -238,9 +238,12 @@ impl Core {
 pub struct PresetPin {
     pub device_id: String,
     pub public_key: String,
-    /// `desktop`, `daemon`, `mobile` or `web`.
+    /// `desktop`, `daemon`, `mobile` or `web`; `mcp` for the automation
+    /// device.
     pub kind: String,
     pub name: String,
+    /// The automation device's auto mode (Edit); `Off` for every other.
+    pub auto: theodore_fleet_protocol::McpAuto,
 }
 
 /// The fleet settings a cloud container boots with (docs/cloud-host.md).
@@ -273,7 +276,13 @@ impl Core {
                 public_key: t.public_key,
                 name: crate::usecases::fleet::pin_name(&t.name),
                 kind: Some(t.kind),
-                auto: theodore_fleet_protocol::McpAuto::Off,
+                // Never Full: Run from automation always waits.
+                auto: match t.auto {
+                    theodore_fleet_protocol::McpAuto::Full => {
+                        theodore_fleet_protocol::McpAuto::Edit
+                    }
+                    a => a,
+                },
                 auto_until_ms: None,
             })
             .collect();

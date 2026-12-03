@@ -370,6 +370,11 @@ pub async fn run(cfg: HostConfig, scrub: Scrubber) -> Exit {
                 public_key: t.public_key.clone(),
                 kind: t.kind.clone(),
                 name: t.name.clone(),
+                auto: if t.kind == "mcp" && t.auto.as_deref() == Some("edit") {
+                    theodore_fleet_protocol::McpAuto::Edit
+                } else {
+                    theodore_fleet_protocol::McpAuto::Off
+                },
             })
             .collect(),
     };

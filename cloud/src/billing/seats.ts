@@ -1,7 +1,7 @@
 /**
  * Team seats follow the org's members: `syncSeats` sets the Team
- * subscription's quantity (prorated, Stripe's default). Not wired yet: the
- * org membership changes (WorkOS) will call it. The webhook's
+ * subscription's quantity (prorated, Stripe's default). The team module
+ * calls it on every member or invite change (`plansTeamPlans`). The webhook's
  * `customer.subscription.updated` then records the new seats.
  */
 import type { BillingStore } from '../plans/contract';

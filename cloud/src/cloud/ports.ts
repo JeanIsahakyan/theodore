@@ -1,18 +1,16 @@
 /**
- * Where the cloud-spaces parts meet (docs/cloud-spaces.md "Parts"). Every
- * slice ships this file unchanged with the stand-ins below; the
- * integrating PR swaps in the real launcher, vault and plans.
+ * Where the cloud-spaces parts meet (docs/cloud-spaces.md "Parts"): the
+ * launcher, the vault and the plans (`createPlans`, src/plans/).
  */
 import type {
   CloudLauncher,
   CloudPlans,
   CloudVault,
   LaunchResult,
-  PlanOffer,
-  StartVerdict,
 } from './contract';
 import type { SpacesEnv } from './env';
 import { createLauncher } from './launcher';
+import { createPlans, type CloudPlansEnv } from '../plans/cloud-adapter';
 import { createVault, type VaultEnv } from '../vault';
 
 /** Worker bindings and secrets cloud spaces read (all optional: off without them). */
@@ -66,38 +64,17 @@ export const noVault: CloudVault = {
 };
 
 /**
- * Until the plans work lands: everyone is on Free's shape (one small
- * container at a time); hours are recorded, not enforced.
- */
-export const freePlans: CloudPlans = {
-  canStart: async ({ machine, running }): Promise<StartVerdict> => {
-    if (machine !== 'small')
-      return { ok: false, code: 'fleet.quota_exceeded', reason: 'machine' };
-    if (running >= 1)
-      return { ok: false, code: 'fleet.quota_exceeded', reason: 'parallel' };
-    return { ok: true };
-  },
-  usage: async () => ({ continue: true }),
-  offer: async (): Promise<PlanOffer> => ({
-    plan: 'free',
-    minutes_used: 0,
-    minutes_included: 180,
-    parallel_limit: 1,
-    machines: ['small'],
-    default_machine: 'small',
-  }),
-};
-
-/**
  * The parts for this Worker's env: the real launcher when a container
- * binding exists, the vault when `USER_VAULT` does. Plans stay `freePlans`
- * until the plans work's `createPlans(env)` lands (it plugs in here).
+ * binding exists, the vault when `USER_VAULT` does, and the org's plan
+ * (`PLANS`; without it every org is Free, `plansClient`).
  */
-export function cloudPorts(env: SpacesEnv & VaultEnv): CloudPorts {
+export function cloudPorts(
+  env: SpacesEnv & VaultEnv & CloudPlansEnv,
+): CloudPorts {
   const containers = env.SPACE_SMALL || env.SPACE_STANDARD || env.SPACE_LARGE;
   return {
     launcher: containers ? createLauncher(env) : noLauncher,
     vault: env.USER_VAULT ? createVault(env) : noVault,
-    plans: freePlans,
+    plans: createPlans(env),
   };
 }

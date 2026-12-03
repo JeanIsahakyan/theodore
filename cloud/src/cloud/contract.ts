@@ -1,6 +1,7 @@
 /**
- * Contracts between the cloud-spaces parts (docs/cloud-spaces.md). Every
- * slice ships this file unchanged; only the integrating PR edits it.
+ * Contracts between the cloud-spaces parts (docs/cloud-spaces.md). The
+ * plans side is `createPlans(env)` (src/plans/cloud-adapter.ts); automation
+ * reaches the cloud device through `CloudDevice.ensureHost`.
  *
  * ```text
  * hub (CloudDevice, src/fleet/cloud-device.ts)
@@ -49,7 +50,7 @@ export const MACHINE_SIZES: readonly MachineSize[] = [
   'large',
 ];
 
-// ── plans (implemented by the plans/billing work) ──────────────────────────
+// ── plans (createPlans in src/plans/cloud-adapter.ts) ──────────────────────
 
 /** One closed interval a container ran. A long run is several segments. */
 export interface UsageRecord {
@@ -64,7 +65,11 @@ export interface UsageRecord {
   final?: boolean;
 }
 
-export type QuotaReason = 'hours' | 'parallel' | 'machine';
+/**
+ * Why a start was refused: the plan's hours, parallel slots or sizes, or
+ * the org's team policy (a member's own cloud-hours cap).
+ */
+export type QuotaReason = 'hours' | 'parallel' | 'machine' | 'policy';
 
 export type StartVerdict =
   | { ok: true }
@@ -103,12 +108,18 @@ export const USAGE_SEGMENT_MS = 15 * 60_000;
 
 // ── launch (SpaceContainer implements, the hub calls) ───────────────────────
 
-/** A device the container's host trusts (the user's own, as the hub lists them). */
+/**
+ * A device the container's host trusts: the user's own, as the hub lists
+ * them, and the user's automation device (kind `mcp`, auto mode `edit`,
+ * never Run) once automation asked for the cloud host (`ensureHost`).
+ */
 export interface TrustedDevice {
   device_id: string;
   public_key: string;
-  kind: 'desktop' | 'daemon' | 'mobile' | 'web';
+  kind: 'desktop' | 'daemon' | 'mobile' | 'web' | 'mcp';
   name: string;
+  /** Only on the automation device: its Edit starts and sends run at once. */
+  auto?: 'edit';
 }
 
 export interface LaunchSpec {

@@ -17,7 +17,8 @@ import {
 } from '../telemetry/cloud';
 import { Directory } from './directory';
 import { hubClient } from './org';
-import { defaultEntitlements } from './ports';
+import type { PlansBindings } from '../plans/client';
+import { plansEntitlements } from './ports';
 import { providerEnv, providersFor } from './providers';
 import { remote, serve, type FetchTarget, type Remote } from './rpc';
 
@@ -51,7 +52,7 @@ export const DIRECTORY_CALLS = [
 
 export type DirectoryApi = Pick<Directory, (typeof DIRECTORY_CALLS)[number]>;
 
-export interface AutomationEnv extends TelemetryEnv {
+export interface AutomationEnv extends TelemetryEnv, PlansBindings {
   /** Wraps provider secrets and automation device keys; absent: off. */
   AUTOMATION_KEY_WRAP?: string;
   AUTOMATION?: DurableObjectNamespace;
@@ -102,7 +103,7 @@ export class AutomationDirectory implements DurableObject {
             providers: providersFor(env),
             providerEnv: providerEnv(env),
             fetch: (input, init) => fetch(input, init),
-            entitlements: defaultEntitlements,
+            entitlements: plansEntitlements(env),
             hub: hubClient((org) => hubs.get(hubs.idFromName(org))),
             appUrl: appUrlOf(env.WEB_ORIGINS),
             log: (event, fields) => log.info(event, fields),

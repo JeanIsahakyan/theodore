@@ -63,6 +63,8 @@ your device ─▶ Devices: "Theodore Cloud" (cloud icon), fingerprint shown,
 container host ─▶ trusts the user's devices as the hub lists them when the
                container starts (kinds desktop / daemon / mobile / web, same
                user; never mcp, never another user's): THEODORE_TRUSTED_DEVICES
+             ─▶ and the user's automation device, once automation asked for
+               the cloud host (ensureHost): kind mcp, auto "edit", never Run
 ```
 
 | Guard | Holds |
@@ -249,13 +251,16 @@ One container class per size (`SpaceContainerSmall` / `Standard` /
 `Large`, each its own `[[containers]]` with its `instance_type`); a space
 keeps the size it started with.
 
-The plans work implements `CloudPlans` (`cloud/src/cloud/contract.ts`);
-until it lands `freePlans` stands in (one small container at a time,
-hours recorded, not enforced).
+`CloudPlans` (`cloud/src/cloud/contract.ts`) is `createPlans(env)`
+(`cloud/src/plans/cloud-adapter.ts`, docs/plans.md) over the `PLANS`
+binding; without it every org is Free. In a Team org the member's own
+cloud-hours cap (`memberCapCheck`, docs/team.md) runs first and refuses
+with reason `policy`.
 
 ```
-before every start (a wake too) ─▶ canStart{user, org, machine, running} ─▶ ok | quota_exceeded{hours | parallel | machine}
-every run ─▶ segments of ≤ 15 min ─▶ usage{user, org, space, machine, started_ms, stopped_ms} ─▶ {continue}
+before every start (a wake too) ─▶ canStart{user, org, machine, running, space} ─▶ ok | quota_exceeded{hours | parallel | machine | policy}
+every run ─▶ segments of ≤ 15 min ─▶ usage{user, org, space, machine, started_ms, stopped_ms, final?} ─▶ {continue}
+             the last segment (the container stopped): final ─▶ the lease is freed at once
              continue: false ─▶ stop (quota): the turn is stopped, the space says "Out of cloud hours"
 pickers ─▶ DeviceInfo.cloud = offer{plan, minutes_used, minutes_included, parallel_limit, machines}
 ```
@@ -315,8 +320,9 @@ pnpm test                        # FakeContainerRuntime, fake GitHub, fake vault
 without `GITHUB_APP_*` the launcher clones from `THEODORE_DEV_REPO` (a
 local path or public URL) instead.
 
-## Turning it on (owner, later; not part of these PRs)
+## Turning it on (owner, later)
 
+The whole launch, in order, with the other parts: `docs/cloud-launch.md`.
 Nothing below is done, and none of it is run by an agent:
 
 1. R2 buckets `theodore-cloud-state[-staging]` (lifecycle: `cloud-cache/`
@@ -347,9 +353,8 @@ Nothing below is done, and none of it is run by an agent:
 
 | What | Why / where |
 | --- | --- |
-| Real plans | `cloudPorts` still uses `freePlans`; the plans work's `createPlans(env)` (`cloud/src/plans/cloud-adapter.ts`, its PR) plugs in there with the `PLANS` binding. The contract already carries `space` on `canStart` and `final` on the last usage record |
-| Automation starts | the automation work's in-process device needs `ensureHost({org_id, user_id, trust})` and a trusted `{kind: 'mcp', auto: 'edit'}` entry in `LaunchSpec.trusted`; the hub's cloud device refuses an `mcp` Edit start until then |
-| Team audit | the host should mark itself `where: 'cloud'` once the team work's core flag exists |
+| Automation repos | an automation start passes the same project check as any start: the repo must be one the cloud device lists (a computer's `github:` project, or an earlier cloud space's). A repo only the GitHub App reaches is `fleet.unknown_project` until the cloud device lists the App's installations |
+| Team audit | the host doesn't mark its audit events `where: 'cloud'` yet (the team core's flag exists; the host doesn't set it) |
 | Unarchive with a fresh store | the host restores the worktree from the ref only when a `start_space` for the space comes again; the hub doesn't resend one on unarchive yet |
 | Sub-spaces inside a cloud space | kept in the store, but only the top space's checkpoint ref is pushed: a child's worktree doesn't survive a sleep |
 | Android machine step | the Android computer sheet lists the cloud but starts on the plan's default size |

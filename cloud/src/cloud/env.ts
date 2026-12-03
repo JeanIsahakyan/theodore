@@ -71,6 +71,7 @@ export function containerEnv(i: EnvInputs): Record<string, string> {
         public_key: d.public_key,
         kind: d.kind,
         name: d.name,
+        ...(d.auto ? { auto: d.auto } : {}),
       })),
     ),
     THEODORE_PROJECT: i.spec.project_id,

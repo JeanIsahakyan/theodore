@@ -400,6 +400,50 @@ describe('start', () => {
     expect(h.launcher.launches).toHaveLength(1);
   });
 
+  it('lets the automation device ensureHost asked for start in Edit, never Run', async () => {
+    const { h, cloudId } = await setup();
+    const auto = await h.device('user_1', 'automation');
+    auto.internal = true;
+    auto.infoOver = { kind: 'mcp', projects: [], accepts_remote: false };
+    await auto.connect();
+    const r = await h.hub.ensureCloudHost({
+      org_id: 'org_1',
+      user_id: 'user_1',
+      trust: { device_id: auto.id!, public_key: auto.publicKey },
+    });
+    expect(r).toMatchObject({ ok: true, device_id: cloudId });
+    await auto.request(cloudId, start(SPACE2, { mode: 'run' }));
+    expect(refusals(auto)).toEqual(['fleet.denied']);
+    await auto.request(cloudId, start(SPACE, { mode: 'edit' }));
+    expect(refusals(auto)).toEqual([]);
+    const spec = h.launcher.launches.at(-1)!;
+    expect(spec.trusted).toContainEqual({
+      device_id: auto.id,
+      public_key: auto.publicKey,
+      kind: 'mcp',
+      name: 'Theodore Automation',
+      auto: 'edit',
+    });
+    // Another mcp device of the user is still Claude via the cloud.
+    const mcp = await h.device('user_1', 'claude');
+    mcp.internal = true;
+    mcp.infoOver = { kind: 'mcp', projects: [], accepts_remote: false };
+    await mcp.connect();
+    await mcp.request(cloudId, start(SPACE2, { mode: 'edit' }));
+    expect(refusals(mcp)).toEqual(['fleet.denied']);
+  });
+
+  it('answers ensureHost cloud.unavailable while cloud spaces are off', async () => {
+    const { h } = await setup(false);
+    expect(
+      await h.hub.ensureCloudHost({
+        org_id: 'org_1',
+        user_id: 'user_1',
+        trust: { device_id: 'dev_x', public_key: 'AAAA' },
+      }),
+    ).toEqual({ ok: false, code: 'cloud.unavailable' });
+  });
+
   it('gives a launch 90 s, then fleet.offline', async () => {
     const { h, mac, cloudId } = await setup();
     await mac.request(cloudId, start());

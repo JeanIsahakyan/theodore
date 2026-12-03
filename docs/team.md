@@ -51,14 +51,14 @@ export interface TeamPlans {
 }
 ```
 
-Until the plans module is merged the default `TeamPlans` reads the Worker var
-`TEAM_ORGS` (comma-separated org ids with team on; `*` = every non-personal
-org, for local dev), reports 50 purchased seats, records seats used in the
-DO only, and counts 0 member minutes (so the cloud-hours rule can't block
-yet). Once the plans PR lands the adapter is: `team()` ─▶
+The adapter is `plansTeamPlans(env)`: `team()` ─▶
 `plansClient(env, orgId).entitlements(orgId, now)` (`limits.teamFeatures`,
-`seats`, upgrade url `PRICING_URL`), `seatsChanged()` ─▶ `syncSeats(orgId,
-seats)` (`cloud/src/billing/seats.ts`); no plan numbers are duplicated here.
+`seats`, the plan's upgrade url), `seatsChanged()` ─▶ `syncSeats(orgId,
+seats)` (`cloud/src/billing/seats.ts`; no Stripe config: nothing; a Stripe
+failure is logged `team.seats_failed` and never blocks the member change),
+`memberMinutes()` ─▶ the Plans DO's ledger. No plan numbers are duplicated
+here. `TEAM_ORGS` is local dev only (`env.local`: `*`): those orgs get team
+features (50 seats) without a Team subscription.
 `memberCapCheck(teamFor)` returns the `(orgId, userId)` check; the plans
 client runs it before the Plans DO reserves a lease
 (`plansClient(env, org, { memberCap: memberCapCheck(teamFor) })`), and a

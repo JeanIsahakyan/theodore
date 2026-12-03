@@ -41,6 +41,8 @@
  * cloud_devices  user ─ the user's cloud device (docs/cloud-spaces.md): its
  *          id, public key and private key wrapped under CLOUD_KEY_WRAP
  *          (never in plain), made the first time it is listed
+ * cloud_automation  user ─ the user's automation device the cloud host
+ *          trusts with auto mode Edit (`ensureHost`; docs/automation.md)
  * cloud_spaces  space ─ a cloud space: what launching its container again
  *          needs (no secret: origin, project, size, agent), its shard's
  *          generation and live connection, and how long a launch may take
@@ -242,6 +244,11 @@ const SCHEMA = [
     launching_until INTEGER,
     created_ms INTEGER NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS cloud_spaces_user ON cloud_spaces (user_id)`,
+  `CREATE TABLE IF NOT EXISTS cloud_automation (
+    user_id TEXT PRIMARY KEY,
+    device_id TEXT NOT NULL,
+    public_key TEXT NOT NULL,
+    updated_ms INTEGER NOT NULL)`,
 ];
 
 /** The hub's tables that hold users' data (all but `meta`, `gone_users`). */
@@ -261,11 +268,14 @@ export const DATA_TABLES = [
   'forgotten',
   'space_titles',
   'drafts',
-  'space_titles',
 ];
 
 /** The cloud devices' tables (users' data too; emptied with the rest). */
-export const CLOUD_TABLES = ['cloud_devices', 'cloud_spaces'];
+export const CLOUD_TABLES = [
+  'cloud_devices',
+  'cloud_spaces',
+  'cloud_automation',
+];
 
 export interface DeviceRow {
   device_id: string;

@@ -91,7 +91,7 @@ PUT /v1/fleet/blobs          blobs fileMaxBytes   ─▶ 402 plan.limit_reached
                                    fileRetention  ─▶ R2 prefix by retention
 cloud space start            Plans canStart       ─▶ machine / parallel / cloud_hours
 cloud space running          Plans usage          ─▶ stop: true (Free, minutes spent)
-automation trigger           (automation slice)   ─▶ limits.automation
+automation trigger           plansEntitlements    ─▶ limits.automation
 ```
 
 | Refusal | HTTP | Fleet frame |
@@ -132,9 +132,11 @@ month on Free; a record that spans a boundary is split. The contract is
 Cloud spaces call it through `createPlans(env)` (`cloud/src/plans/cloud-adapter.ts`),
 which speaks their `CloudPlans` shape: refusals become
 `fleet.quota_exceeded` with `hours` / `parallel` / `machine`, `stop` becomes
-`continue: false`. Their 15 min usage segments refresh the lease (TTL 20 min);
-`space` on `canStart` and `final` on the last segment are optional but make
-Team's pooled parallel limit exact and free the slot at once.
+`continue: false`. Their 15 min usage segments refresh the lease (TTL 20 min).
+Cloud spaces always send `space` on `canStart` and `final` on the last
+segment, so Team's pooled parallel limit is exact and the slot is freed at
+once. In a Team org the member's own cap (`memberCapCheck`, docs/team.md)
+runs in the client first: `team.policy_blocked`, reason `policy`.
 
 ## Stripe
 
@@ -168,7 +170,7 @@ wins).
 | Team | team org only; seats = subscription quantity |
 | Who buys | org admin (JWT `role = admin`) |
 | No config | billing routes answer `503 billing.unavailable` |
-| Seats | `syncSeats(org, n)` exists; not yet called on membership changes |
+| Seats | `syncSeats(org, n)`, called by the team module on every member or invite change (`plansTeamPlans`, docs/team.md) |
 
 ## iOS, Android, desktop, web
 
@@ -181,6 +183,8 @@ wins).
 | Site | /pricing | buttons go to the web app's `/upgrade` |
 
 ## Turning it on (owner)
+
+The whole launch, in order: `docs/cloud-launch.md`.
 
 1. Stripe: products Pro, Team (per seat), a metered overage price on a
    meter (sum of minutes), webhook endpoint, secrets on the Worker.

@@ -15,15 +15,14 @@
  * 2026-11 alarm loop).
  */
 import { WorkosClient } from '../workos';
-import { defaultTeamPlans } from './plans';
+import { telemetryFor, type TelemetryEnv } from '../telemetry/cloud';
+import { plansTeamPlans, type TeamPlansEnv } from './plans';
 import { readTeamCaller, TEAM_CALLER_HEADER } from './route';
 import { DAY_MS, Team } from './team';
 
-export interface OrgTeamEnv {
+export interface OrgTeamEnv extends TeamPlansEnv, TelemetryEnv {
   WORKOS_API_KEY: string;
   WORKOS_API_BASE?: string;
-  /** Orgs with team on until plans lands: ids, comma-separated, or `*`. */
-  TEAM_ORGS?: string;
 }
 
 export class OrgTeam implements DurableObject {
@@ -44,7 +43,13 @@ export class OrgTeam implements DurableObject {
         env.WORKOS_API_KEY,
         env.WORKOS_API_BASE ?? 'https://api.workos.com',
       ),
-      plans: defaultTeamPlans(env.TEAM_ORGS),
+      plans: plansTeamPlans(env, {
+        onError: (e) => {
+          const t = telemetryFor(env);
+          t.log.exception('seat sync failed', e, { code: 'team.seats_failed' });
+          ctx.waitUntil(t.flush());
+        },
+      }),
       schedule: (at) => this.schedule(at),
       cancelAlarm: () => ctx.storage.deleteAlarm(),
     });

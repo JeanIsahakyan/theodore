@@ -187,12 +187,6 @@ new_sqlite_classes = ["OrgTeam"]
 tag = "automation-v1"
 new_sqlite_classes = ["AutomationDirectory"]
 
-# Orgs with team features until the plans module lands (src/team/plans.ts):
-# ids, comma-separated, or "*" for every non-personal org. Empty: none.
-# Staging and production set it in their own vars below.
-[vars]
-TEAM_ORGS = ""
-
 
 [env.staging]
 name = "theodore-cloud-staging"
@@ -201,7 +195,7 @@ routes = [
   { pattern = "api-staging.theodore.cloud", custom_domain = true },
   { pattern = "mcp-staging.theodore.cloud", custom_domain = true },
 ]
-vars = { WORKOS_CLIENT_ID = "client_01M5RM1W36AHHEGBE37QD3PS6K", WORKOS_API_BASE = "https://api.workos.com", WEB_ORIGINS = "https://app-staging.theodore.cloud,https://theodore-web-staging.prd-instance.workers.dev", THEODORE_ENV = "staging", THEODORE_OTLP_ENDPOINT = "https://otlp.nr-data.net", PLANS_ENFORCE = "off", CLOUD_SPACES = "0", CLOUD_PUBLIC_URL = "https://api-staging.theodore.cloud", TEAM_ORGS = "", AUTOMATION_PUBLIC_ORIGIN = "https://api-staging.theodore.cloud" }
+vars = { WORKOS_CLIENT_ID = "client_01M5RM1W36AHHEGBE37QD3PS6K", WORKOS_API_BASE = "https://api.workos.com", WEB_ORIGINS = "https://app-staging.theodore.cloud,https://theodore-web-staging.prd-instance.workers.dev", THEODORE_ENV = "staging", THEODORE_OTLP_ENDPOINT = "https://otlp.nr-data.net", PLANS_ENFORCE = "off", CLOUD_SPACES = "0", CLOUD_PUBLIC_URL = "https://api-staging.theodore.cloud", AUTOMATION_PUBLIC_ORIGIN = "https://api-staging.theodore.cloud" }
 durable_objects.bindings = [
   { name = "ORG_HUB", class_name = "OrgHub" },
   { name = "PLANS", class_name = "Plans" },
@@ -233,7 +227,7 @@ routes = [
   { pattern = "api.theodore.cloud", custom_domain = true },
   { pattern = "mcp.theodore.cloud", custom_domain = true },
 ]
-vars = { WORKOS_CLIENT_ID = "client_01M5RMBK860S2JJZNWJDDSH0BM", WORKOS_API_BASE = "https://api.workos.com", WEB_ORIGINS = "https://app.theodore.cloud,https://theodore-web.prd-instance.workers.dev", THEODORE_ENV = "production", THEODORE_OTLP_ENDPOINT = "https://otlp.nr-data.net", PLANS_ENFORCE = "off", CLOUD_SPACES = "0", CLOUD_PUBLIC_URL = "https://api.theodore.cloud", TEAM_ORGS = "", AUTOMATION_PUBLIC_ORIGIN = "https://api.theodore.cloud" }
+vars = { WORKOS_CLIENT_ID = "client_01M5RMBK860S2JJZNWJDDSH0BM", WORKOS_API_BASE = "https://api.workos.com", WEB_ORIGINS = "https://app.theodore.cloud,https://theodore-web.prd-instance.workers.dev", THEODORE_ENV = "production", THEODORE_OTLP_ENDPOINT = "https://otlp.nr-data.net", PLANS_ENFORCE = "off", CLOUD_SPACES = "0", CLOUD_PUBLIC_URL = "https://api.theodore.cloud", AUTOMATION_PUBLIC_ORIGIN = "https://api.theodore.cloud" }
 durable_objects.bindings = [
   { name = "ORG_HUB", class_name = "OrgHub" },
   { name = "PLANS", class_name = "Plans" },

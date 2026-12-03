@@ -32,7 +32,7 @@ import {
   MACHINE_WEIGHT,
   PRICING_URL,
   type CanStartInput,
-  type CanStartResult,
+  type PlanCanStartResult,
   type Entitlements,
   type LimitName,
   type LimitReached,
@@ -218,12 +218,12 @@ export class EntitlementsService implements PlansApi {
     return sum;
   }
 
-  async canStart(input: CanStartInput): Promise<CanStartResult> {
+  async canStart(input: CanStartInput): Promise<PlanCanStartResult> {
     const { state, period } = await this.state(input.orgId, input.nowMs);
     const { limits } = state;
     const used = await this.store.usedMinutes(period.startMs, period.endMs);
     const remainingMinutes = Math.max(0, limits.cloudMinutesPerMonth - used);
-    const granted: CanStartResult = {
+    const granted: PlanCanStartResult = {
       ok: true,
       remainingMinutes,
       overage: remainingMinutes <= 0 && limits.overage,

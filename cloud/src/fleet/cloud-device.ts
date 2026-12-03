@@ -47,7 +47,7 @@ export interface CloudConfig {
   keyWrap?: string;
   /** `CLOUD_SHARD_SECRET`: a shard's `reauth` token is checked with it. */
   shardSecret?: string;
-  /** Launcher, vault and plans; default the stand-ins (`cloudPorts`). */
+  /** Launcher, vault and plans; default `cloudPorts({})` (nothing configured). */
   ports?: CloudPorts;
   /**
    * The `github:<owner>/<repo>` projects the user may start in; default
@@ -58,6 +58,8 @@ export interface CloudConfig {
 }
 
 export const CLOUD_NAME = 'Theodore Cloud';
+/** How a cloud space's host names the automation device it trusts. */
+export const AUTOMATION_NAME = 'Theodore Automation';
 /** A project a cloud space may run in. */
 export const CLOUD_PROJECT = /^github:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 
@@ -67,7 +69,10 @@ const AGENT_LABELS: Record<CloudAgent, string> = {
   gemini: 'Gemini CLI',
 };
 
-/** Kinds a cloud space's host trusts (never `mcp`, never another `cloud`). */
+/**
+ * Kinds a cloud space's host trusts from the user's listing (never `mcp`,
+ * never another `cloud`); the automation device is added on its own.
+ */
 const TRUSTED_KINDS: readonly TrustedDevice['kind'][] = [
   'desktop',
   'daemon',
@@ -459,7 +464,73 @@ export class CloudDevice {
             name: info.name,
           },
         ];
-      });
+      })
+      .concat(this.automationTrusted(user));
+  }
+
+  /** The user's automation device, as a cloud space's host trusts it. */
+  private automationTrusted(user: string): TrustedDevice[] {
+    const a = this.automation(user);
+    if (!a) return [];
+    return [
+      {
+        device_id: a.device_id,
+        public_key: a.public_key,
+        kind: 'mcp',
+        name: AUTOMATION_NAME,
+        auto: 'edit',
+      },
+    ];
+  }
+
+  /** The automation device `ensureHost` recorded for the user. */
+  automation(
+    user: string,
+  ): { device_id: string; public_key: string } | undefined {
+    return this.store.one<{ device_id: string; public_key: string }>(
+      'SELECT device_id, public_key FROM cloud_automation WHERE user_id = ?',
+      user,
+    );
+  }
+
+  /** `device` (with this key) is the user's automation device. */
+  isAutomation(user: string, device: string, publicKey: string): boolean {
+    const a = this.automation(user);
+    return !!a && a.device_id === device && a.public_key === publicKey;
+  }
+
+  /**
+   * Automation's `CloudSpacesPort.ensureHost` (docs/automation.md): the
+   * user's cloud device made (and listed), and the automation device
+   * recorded so each cloud space's host trusts it with auto mode Edit.
+   * Off (cloud spaces off, or no key wrap): `cloud.unavailable`.
+   */
+  async ensureHost(input: {
+    org_id: string;
+    user_id: string;
+    trust: { device_id: string; public_key: string };
+  }): Promise<
+    | { ok: true; device_id: string; public_key: string; name: string }
+    | { ok: false; code: 'cloud.unavailable' }
+  > {
+    const row = await this.refresh(input.user_id, input.org_id);
+    if (!row) return { ok: false, code: 'cloud.unavailable' };
+    this.store.run(
+      `INSERT INTO cloud_automation (user_id, device_id, public_key, updated_ms)
+       VALUES (?, ?, ?, ?)
+       ON CONFLICT (user_id) DO UPDATE SET device_id = excluded.device_id,
+         public_key = excluded.public_key, updated_ms = excluded.updated_ms`,
+      input.user_id,
+      input.trust.device_id,
+      input.trust.public_key,
+      this.now(),
+    );
+    return {
+      ok: true,
+      device_id: row.device_id,
+      public_key: row.public_key,
+      name: CLOUD_NAME,
+    };
   }
 
   /**
@@ -517,6 +588,7 @@ export class CloudDevice {
       .map((r) => r.space);
     this.store.run('DELETE FROM cloud_spaces WHERE user_id = ?', user);
     this.store.run('DELETE FROM cloud_devices WHERE user_id = ?', user);
+    this.store.run('DELETE FROM cloud_automation WHERE user_id = ?', user);
     for (const k of [...this.keys.keys()]) {
       if (k.startsWith(`${user}\0`)) this.keys.delete(k);
     }

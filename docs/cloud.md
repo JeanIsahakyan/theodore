@@ -748,13 +748,13 @@ alarm (set a day out by the first audit write / done, then by itself while rows 
   never sooner, never in a loop) ─▶ audit > 30 days, done assignments > 7 days gone
 ```
 
-- **Plans port.** `TeamPlans` (`src/team/plans.ts`). Until the plans module
-  lands, the Worker var `TEAM_ORGS` turns team on: org ids, comma-separated,
-  or `*` (every non-personal org). `*` only in `local`; empty in staging and
-  production. Seats used (active members + pending invites) are recounted
-  after every member or invite change and kept in the DO; purchased is 50.
-  `memberMinutes` is 0, so `cloud_hours` never blocks yet.
-  `memberCapCheck(teamFor)(org, user)` is the hook plans' `canStart` calls.
+- **Plans port.** `TeamPlans` (`src/team/plans.ts`) is `plansTeamPlans(env)`:
+  team features and purchased seats from the org's plan, seats used
+  (active members + pending invites, recounted after every member or invite
+  change) sent to Stripe through `syncSeats`, member minutes from the Plans
+  ledger. `memberCapCheck(teamFor)(org, user)` runs in the plans client
+  before a cloud start's lease (`createPlans`). `TEAM_ORGS` (`local` only,
+  `*`) turns team on without a subscription for dev.
 - **WorkOS.** Roles are the slugs `owner`, `admin`, `member` (any other
   counts as member): the environment needs `owner` as a role. A team org is
   a WorkOS org without an external id; personal orgs have

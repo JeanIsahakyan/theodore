@@ -56,7 +56,7 @@
 import { deleteAccount } from './account';
 import { directoryClient, type AutomationEnv } from './automation/directory-do';
 import { hubClient } from './automation/org';
-import { defaultEntitlements } from './automation/ports';
+import { plansEntitlements } from './automation/ports';
 import { providerEnv, providersFor } from './automation/providers';
 import {
   AUTOMATION_PREFIX,
@@ -159,7 +159,7 @@ export interface Env
   EXPO_ACCESS_TOKEN?: string;
   /** The team store, one Durable Object per org (src/team/). */
   ORG_TEAM?: DurableObjectNamespace;
-  /** Orgs with team features until plans lands: ids, comma-separated, or `*`. */
+  /** Local dev only: orgs with team features without a subscription (`*`: all). */
   TEAM_ORGS?: string;
   /** Automation providers' vars and secrets (docs/automation.md). */
   GITHUB_APP_ID?: string;
@@ -407,8 +407,7 @@ export function automationFor(env: Env): AutomationDeps | undefined {
     hub: hubClient((org) => hubs.get(hubs.idFromName(org))),
     providers: providersFor(raw),
     providerEnv: providerEnv(raw),
-    // TODO(plans-billing-quotas): the coordinator's entitlements module.
-    entitlements: defaultEntitlements,
+    entitlements: plansEntitlements(env),
     fetch: (input, init) => fetch(input, init),
     now: () => Date.now(),
   };

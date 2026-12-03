@@ -55,13 +55,18 @@ pub enum ConfigError {
     Invalid(&'static str, &'static str),
 }
 
-/// A device the host trusts from the start: the user's own.
+/// A device the host trusts from the start: the user's own, and the
+/// user's automation device (kind `mcp`, `auto: "edit"`).
 #[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
 pub struct Trusted {
     pub device_id: String,
     pub public_key: String,
     pub kind: String,
     pub name: String,
+    /// `"edit"` on the automation device only: its Edit starts and sends
+    /// run at once, never Run.
+    #[serde(default)]
+    pub auto: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -285,8 +290,9 @@ fn parse_project(raw: &str) -> Result<Repo, ConfigError> {
     })
 }
 
-/// The user's own devices; never an `mcp` or `cloud` one (docs/cloud-spaces.md
-/// "Trust"), which are dropped with a warning.
+/// The user's own devices, and the automation device as an `mcp` one with
+/// `auto: "edit"`; any other `mcp`, a `cloud` one or an unknown kind is
+/// dropped with a warning (docs/cloud-spaces.md "Trust").
 fn parse_trusted(raw: &str) -> Result<Vec<Trusted>, ConfigError> {
     let list: Vec<Trusted> = serde_json::from_str(raw)
         .map_err(|_| ConfigError::Invalid(TRUSTED_DEVICES, "not a JSON list of devices"))?;
@@ -307,7 +313,9 @@ fn parse_trusted(raw: &str) -> Result<Vec<Trusted>, ConfigError> {
                 "a public key isn't 32 bytes of base64",
             ));
         }
-        if !matches!(t.kind.as_str(), "desktop" | "daemon" | "mobile" | "web") {
+        let own = matches!(t.kind.as_str(), "desktop" | "daemon" | "mobile" | "web");
+        let automation = t.kind == "mcp" && t.auto.as_deref() == Some("edit");
+        if (!own && !automation) || (own && t.auto.is_some()) {
             tracing::warn!(
                 device = %t.device_id,
                 kind = %t.kind,

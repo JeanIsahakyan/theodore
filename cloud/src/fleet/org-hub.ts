@@ -33,7 +33,6 @@ import { cloudPorts, type CloudEnv } from '../cloud/ports';
 import { AutomationDevice } from '../automation/device';
 import { directoryClient } from '../automation/directory-do';
 import { AUTOMATION_HUB_PATH, HUB_CALLS, hubApi } from '../automation/org';
-import { defaultCloudSpaces } from '../automation/ports';
 import { serve } from '../automation/rpc';
 import { McpFleet } from '../mcp/fleet';
 import { MCP_CALL_PATH, MCP_ENABLE_PATH, answerMcp } from '../mcp/route';
@@ -189,8 +188,8 @@ export class OrgHub implements DurableObject {
             now: () => Date.now(),
             hub: () => this.hub,
             secret: env.AUTOMATION_KEY_WRAP,
-            // TODO(cloud-spaces): the coordinator's CloudSpacesPort.
-            cloud: defaultCloudSpaces,
+            // Cloud spaces' side: the user's cloud device in this hub.
+            cloud: { ensureHost: (i) => this.hub.ensureCloudHost(i) },
             report: (r) => directoryClient(directory).report(r),
             defer: (work) => ctx.waitUntil(work),
             log: (event, fields) => log.info(event, fields),

@@ -118,3 +118,23 @@ fn the_configs_debug_shows_no_secret() {
     }
     assert_eq!(c.secrets().len(), 4);
 }
+
+#[test]
+fn the_automation_device_is_trusted_with_auto_edit_only() {
+    let key = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+    let list = serde_json::json!([
+        {"device_id": "dev_00000000-0000-4000-8000-0000000000a1", "public_key": key,
+         "kind": "mcp", "name": "Theodore Automation", "auto": "edit"},
+        {"device_id": "dev_00000000-0000-4000-8000-0000000000a2", "public_key": key,
+         "kind": "mcp", "name": "Claude"},
+        {"device_id": "dev_00000000-0000-4000-8000-0000000000a3", "public_key": key,
+         "kind": "mcp", "name": "full", "auto": "full"},
+        {"device_id": "dev_00000000-0000-4000-8000-0000000000a4", "public_key": key,
+         "kind": "desktop", "name": "mac", "auto": "edit"},
+    ]);
+    let c =
+        HostConfig::from_vars(with(&ok(), "THEODORE_TRUSTED_DEVICES", &list.to_string())).unwrap();
+    assert_eq!(c.trusted.len(), 1, "{:?}", c.trusted);
+    assert_eq!(c.trusted[0].kind, "mcp");
+    assert_eq!(c.trusted[0].auto.as_deref(), Some("edit"));
+}

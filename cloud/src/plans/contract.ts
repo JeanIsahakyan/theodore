@@ -191,9 +191,34 @@ export interface CanStartInput {
   nowMs: number;
 }
 
-export type CanStartResult =
+/**
+ * A Team org's policy refused the member (their own cloud-hours cap, in
+ * the org's `OrgTeam`): the plans client's `memberCap` hook, checked before
+ * the Plans DO reserves a lease (docs/team.md "Plans").
+ */
+export interface PolicyBlocked {
+  code: 'team.policy_blocked';
+  rule: 'cloud_hours';
+  message: string;
+}
+
+/**
+ * The per-member cap a Team org's policy sets (`memberCapCheck` in
+ * src/team/plans.ts): the plans client runs it before `canStart`.
+ */
+export type MemberCap = (
+  orgId: string,
+  userId: string,
+) => Promise<{ ok: true } | { ok: false; blocked: { message: string } }>;
+
+/** What the Plans DO answers (the plan's own limits). */
+export type PlanCanStartResult =
   | { ok: true; remainingMinutes: number; overage: boolean }
   | ({ ok: false } & LimitReached);
+
+/** What the plans client answers: the DO's, or the member cap's refusal. */
+export type CanStartResult =
+  PlanCanStartResult | ({ ok: false } & PolicyBlocked);
 
 /**
  * Metering from cloud spaces. Idempotent per `(spaceId, startedMs)`: an
