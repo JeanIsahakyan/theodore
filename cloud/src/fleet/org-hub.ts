@@ -28,6 +28,7 @@
  * The hub sends no pings of its own (an alarm every 15 s would defeat
  * hibernation).
  */
+import { featuresOf, type FeatureEnv } from '../features';
 import { verifierFor } from '../auth';
 import { cloudPorts, type CloudEnv } from '../cloud/ports';
 import { AutomationDevice } from '../automation/device';
@@ -59,7 +60,8 @@ import {
 
 export { CALLER_HEADER };
 
-export interface OrgHubEnv extends TelemetryEnv, PlansBindings, CloudEnv {
+export interface OrgHubEnv
+  extends TelemetryEnv, PlansBindings, CloudEnv, FeatureEnv {
   WORKOS_CLIENT_ID: string;
   WORKOS_API_BASE?: string;
   /** Expo's access token, if the project has "enhanced push security" on. */
@@ -82,7 +84,8 @@ export interface OrgHubEnv extends TelemetryEnv, PlansBindings, CloudEnv {
  * 60 s by `PlanGate`. No `PLANS` binding: unknown, today's limits apply.
  */
 export function planLimitsFor(env: OrgHubEnv): PlanLimitsFn | undefined {
-  if (!env.PLANS) return undefined;
+  // PLANS_BILLING off: every org unknown, today's limits (src/features.ts).
+  if (!env.PLANS || !featuresOf(env).plans_billing) return undefined;
   return async (orgId) => {
     const e = await plansClient(env, orgId).entitlements(orgId, Date.now());
     return { plan: e.plan, limits: e.limits };
@@ -182,7 +185,7 @@ export class OrgHub implements DurableObject {
       : null;
     const directory = env.AUTOMATION;
     this.automation =
-      env.AUTOMATION_KEY_WRAP && directory
+      env.AUTOMATION_KEY_WRAP && directory && featuresOf(env).automation
         ? new AutomationDevice({
             sql,
             now: () => Date.now(),

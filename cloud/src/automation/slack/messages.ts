@@ -63,6 +63,8 @@ export function updateText(run: RunView, update: RunUpdate): string {
           return '💤 Nowhere to run this: no cloud host and no computer online.';
         case 'plan.limit_reached':
           return `⭐ Automation needs Theodore Pro or Team. ${link(update.link, 'Upgrade')}`;
+        case 'team.policy_blocked':
+          return "🛑 Your organization's policy caps your cloud hours. Ask an admin to raise it.";
       }
   }
 }

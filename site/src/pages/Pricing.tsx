@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { PLANS } from '@plans';
 import { ButtonLink, Container, TextLink } from '../components/ui';
+import { PRICING_LIVE } from '../pricing/live';
 import {
   bannerText,
   checkoutFromSearch,
@@ -108,7 +109,28 @@ const FAQ: { q: string; a: ReactNode }[] = [
   },
 ];
 
-export function Pricing() {
+/** /pricing before plans launch: no prices, no buttons. */
+function ComingSoon() {
+  return (
+    <div className="py-14 md:py-20">
+      <Container>
+        <h1 className="text-4xl font-semibold tracking-tight text-balance md:text-5xl">
+          Pricing
+        </h1>
+        <p className="mt-4 max-w-[62ch] text-[18px] leading-relaxed text-ink-2 md:text-xl">
+          Coming soon. Everything local, and your agents on your own Claude,
+          Codex or Gemini subscription, are free, forever.
+        </p>
+        <p className="mt-6">
+          <TextLink href="/download">Download Theodore</TextLink>.
+        </p>
+      </Container>
+    </div>
+  );
+}
+
+export function Pricing({ live = PRICING_LIVE }: { live?: boolean } = {}) {
+  if (!live) return <ComingSoon />;
   const groups = comparison();
   const columns = plans();
   return (

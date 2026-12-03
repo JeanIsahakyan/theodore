@@ -46,6 +46,7 @@ describe('automation Durable Objects', () => {
     const hub = new OrgHub(doState(new DatabaseSync(':memory:')), {
       WORKOS_CLIENT_ID: 'client_01APP',
       AUTOMATION_KEY_WRAP: SECRET,
+      AUTOMATION_ENABLED: '1',
       AUTOMATION: directory,
     });
     const api = remote<HubApi>(
@@ -104,6 +105,7 @@ describe('automation Durable Objects', () => {
     }));
     const env = {
       AUTOMATION_KEY_WRAP: SECRET,
+      AUTOMATION_ENABLED: '1',
       ORG_HUB: hubs,
       WEB_ORIGINS: 'https://app.theodore.test',
     };

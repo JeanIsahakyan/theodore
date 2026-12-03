@@ -300,6 +300,14 @@ fn the_clouds_refusals_say_what_to_do() {
         down.as_deref(),
         Some("The cloud couldn't start this space.")
     );
+    let policy = answer_error(&Answer::Refused {
+        code: "team.policy_blocked".into(),
+        words: None,
+    });
+    assert_eq!(
+        policy.as_deref(),
+        Some("Your organization's policy caps your cloud hours. Ask an admin to raise it.")
+    );
     // Every other code as before.
     let other = answer_error(&Answer::Refused {
         code: "fleet.offline".into(),

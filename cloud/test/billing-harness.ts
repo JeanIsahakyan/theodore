@@ -6,6 +6,7 @@ import { signStripePayload } from '../src/billing/webhook';
 import type { BillingStore, Subscription } from '../src/plans/contract';
 
 export const ENV: Required<BillingEnv> = {
+  PLANS_BILLING: '1',
   STRIPE_SECRET_KEY: 'sk_test_fake',
   STRIPE_WEBHOOK_SECRET: 'whsec_test_fake',
   STRIPE_PRICE_PRO: 'price_test_pro',

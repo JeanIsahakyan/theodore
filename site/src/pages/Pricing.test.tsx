@@ -18,9 +18,23 @@ import { Pricing } from './Pricing';
 
 const html = renderToString(
   <RouterProvider initialPath="/pricing">
-    <Pricing />
+    <Pricing live />
   </RouterProvider>,
 );
+
+describe('Pricing page before launch', () => {
+  const soon = renderToString(
+    <RouterProvider initialPath="/pricing">
+      <Pricing live={false} />
+    </RouterProvider>,
+  );
+  it('says coming soon, with no price and no upgrade button', () => {
+    expect(soon).toContain('Coming soon');
+    for (const p of plans())
+      expect(soon).not.toContain(formatUsd(p.priceCents));
+    expect(soon).not.toContain('/upgrade');
+  });
+});
 
 describe('Pricing page', () => {
   it('renders every plan of the catalog with its price', () => {

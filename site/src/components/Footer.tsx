@@ -1,11 +1,12 @@
 import { Link } from '../app/router';
 import { CLOUD_LICENSE, GITHUB, LICENSE } from '../content/links';
+import { PRICING_LIVE } from '../pricing/live';
 import { LogoArt } from '../shared/LogoArt';
 import { Container } from './ui';
 
 const LINKS = [
   { href: '/download', label: 'Download' },
-  { href: '/pricing', label: 'Pricing' },
+  ...(PRICING_LIVE ? [{ href: '/pricing', label: 'Pricing' }] : []),
   { href: '/releases', label: 'Changelog' },
   { href: GITHUB, label: 'GitHub' },
   { href: LICENSE, label: 'MIT License' },

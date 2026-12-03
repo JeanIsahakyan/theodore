@@ -10,6 +10,7 @@
  * OrgHub automation device ── report ─────▶ Directory ─▶ Provider.report
  * ```
  */
+import { featuresOf, type FeatureEnv } from '../features';
 import {
   telemetryFor,
   type Telemetry,
@@ -52,7 +53,7 @@ export const DIRECTORY_CALLS = [
 
 export type DirectoryApi = Pick<Directory, (typeof DIRECTORY_CALLS)[number]>;
 
-export interface AutomationEnv extends TelemetryEnv, PlansBindings {
+export interface AutomationEnv extends TelemetryEnv, PlansBindings, FeatureEnv {
   /** Wraps provider secrets and automation device keys; absent: off. */
   AUTOMATION_KEY_WRAP?: string;
   AUTOMATION?: DurableObjectNamespace;
@@ -89,7 +90,7 @@ export class AutomationDirectory implements DurableObject {
     const log = this.telemetry.log.child({ component: 'automation' });
     const hubs = env.ORG_HUB;
     this.directory =
-      env.AUTOMATION_KEY_WRAP && hubs
+      env.AUTOMATION_KEY_WRAP && hubs && featuresOf(env).automation
         ? new Directory({
             sql: {
               exec: (q: string, ...b: (string | number | null)[]) =>

@@ -130,7 +130,8 @@ export type RunUpdate =
         | 'automation.not_allowed' // no write access
         | 'automation.not_enabled' // repo not opted in
         | 'automation.no_target' // no cloud, no computer online
-        | 'plan.limit_reached';
+        | 'plan.limit_reached'
+        | 'team.policy_blocked'; // the org's policy caps the member's cloud hours
       link: string | null; // link-your-account / upgrade / settings URL
     };
 

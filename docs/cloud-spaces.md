@@ -255,10 +255,10 @@ keeps the size it started with.
 (`cloud/src/plans/cloud-adapter.ts`, docs/plans.md) over the `PLANS`
 binding; without it every org is Free. In a Team org the member's own
 cloud-hours cap (`memberCapCheck`, docs/team.md) runs first and refuses
-with reason `policy`.
+with its own code `team.policy_blocked` (no upgrade link).
 
 ```
-before every start (a wake too) ─▶ canStart{user, org, machine, running, space} ─▶ ok | quota_exceeded{hours | parallel | machine | policy}
+before every start (a wake too) ─▶ canStart{user, org, machine, running, space} ─▶ ok | quota_exceeded{hours | parallel | machine} | team.policy_blocked
 every run ─▶ segments of ≤ 15 min ─▶ usage{user, org, space, machine, started_ms, stopped_ms, final?} ─▶ {continue}
              the last segment (the container stopped): final ─▶ the lease is freed at once
              continue: false ─▶ stop (quota): the turn is stopped, the space says "Out of cloud hours"

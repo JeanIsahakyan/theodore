@@ -1265,6 +1265,9 @@ pub mod codes {
     /// The cloud couldn't run the space: no GitHub App installation for the
     /// repo, no token stored for the agent, or the container didn't start.
     pub const CLOUD_UNAVAILABLE: &str = "fleet.cloud_unavailable";
+    /// A cloud start a Team org's policy refuses (the member's own
+    /// cloud-hours cap, docs/team.md): not the plan, so no upgrade.
+    pub const TEAM_POLICY_BLOCKED: &str = "team.policy_blocked";
     // the cloud's own
     pub const UNAUTHORIZED: &str = "fleet.unauthorized";
     pub const NO_ORG: &str = "fleet.no_org";
@@ -1323,6 +1326,7 @@ pub mod codes {
         ("TIMEOUT", TIMEOUT),
         ("QUOTA_EXCEEDED", QUOTA_EXCEEDED),
         ("CLOUD_UNAVAILABLE", CLOUD_UNAVAILABLE),
+        ("TEAM_POLICY_BLOCKED", TEAM_POLICY_BLOCKED),
         ("UNAUTHORIZED", UNAUTHORIZED),
         ("NO_ORG", NO_ORG),
         ("VERSION", VERSION),

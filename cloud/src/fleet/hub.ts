@@ -1993,13 +1993,10 @@ export class Hub {
       if (!verdict.ok) {
         this.log.info('quota hit', {
           user_id: user,
-          code: codes.QUOTA_EXCEEDED,
+          code: verdict.code,
           reason: verdict.reason,
         });
-        return {
-          code: codes.QUOTA_EXCEEDED,
-          message: quotaWords(verdict.reason),
-        };
+        return { code: verdict.code, message: quotaWords(verdict.reason) };
       }
       result = await launcher.launch(await this.cloud.spec(cd, cs));
     } catch (e) {

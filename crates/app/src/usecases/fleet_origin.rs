@@ -102,6 +102,9 @@ pub(crate) fn cloud_refusal(code: &str) -> Option<&'static str> {
         theodore_fleet_protocol::codes::CLOUD_UNAVAILABLE => {
             Some("The cloud couldn't start this space.")
         }
+        theodore_fleet_protocol::codes::TEAM_POLICY_BLOCKED => {
+            Some("Your organization's policy caps your cloud hours. Ask an admin to raise it.")
+        }
         _ => None,
     }
 }

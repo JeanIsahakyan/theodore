@@ -6183,7 +6183,7 @@ dependencies = [
 
 [[package]]
 name = "theodore-host"
-version = "0.1.47"
+version = "0.1.48"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -6418,7 +6418,7 @@ dependencies = [
 
 [[package]]
 name = "theodore-team-http"
-version = "0.1.47"
+version = "0.1.48"
 dependencies = [
  "async-trait",
  "reqwest",

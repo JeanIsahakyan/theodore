@@ -53,6 +53,12 @@
  *      (the app validates the access token itself, as after a code exchange)
  * ```
  */
+import {
+  ALL_FEATURES,
+  featuresOf,
+  type Features,
+  type FeatureEnv,
+} from './features';
 import { deleteAccount } from './account';
 import { directoryClient, type AutomationEnv } from './automation/directory-do';
 import { hubClient } from './automation/org';
@@ -136,7 +142,8 @@ export interface Env
     SpacesEnv,
     CloudEnv,
     VaultEnv,
-    AutomationEnv {
+    AutomationEnv,
+    FeatureEnv {
   WORKOS_API_KEY: string;
   WORKOS_CLIENT_ID: string;
   WORKOS_API_BASE?: string;
@@ -196,6 +203,8 @@ export { AutomationDirectory } from './automation/directory-do';
 export type Bucket = 'public' | 'user' | 'telemetry';
 
 export interface Deps {
+  /** The feature flags (src/features.ts); absent (tests): every one on. */
+  features?: Features;
   /** Stripe billing (src/billing/): a response for a billing path, else null. */
   billing?: (request: Request, log: Logger) => Promise<Response | null>;
   workos: Workos;
@@ -351,6 +360,7 @@ export function depsFor(
   const teams = env.ORG_TEAM;
   const telemetry = telemetryFor(env);
   return {
+    features: featuresOf(env),
     workos: new WorkosClient(env.WORKOS_API_KEY, apiBase),
     clientId: env.WORKOS_CLIENT_ID,
     apiBase,
@@ -396,6 +406,7 @@ export function depsFor(
 
 /** Automation's deps: on only with its secret and both DO bindings. */
 export function automationFor(env: Env): AutomationDeps | undefined {
+  if (!featuresOf(env).automation) return undefined;
   const secret = env.AUTOMATION_KEY_WRAP;
   const ns = env.AUTOMATION;
   const hubs = env.ORG_HUB;
@@ -417,6 +428,10 @@ type Route = (request: Request, deps: Deps) => Promise<Response>;
 
 const routes: Record<string, Partial<Record<string, Route>>> = {
   '/v1/health': { GET: async () => json({ ok: true }) },
+  // Which features this cloud has on (src/features.ts); public, no token.
+  '/v1/features': {
+    GET: async (_r, d) => json(d.features ?? ALL_FEATURES),
+  },
   '/v1/orgs': {
     GET: async (request, deps) => {
       const caller = await deps.verify(bearer(request));
@@ -549,6 +564,36 @@ function withCors(
   return out;
 }
 
+/**
+ * A route of a feature that is off (src/features.ts): 404 as if it didn't
+ * exist; `GET /v1/team/state` answers `{team: false}` (clients poll it
+ * blindly). Null: the route is on.
+ */
+function gated(path: string, features: () => Features): Response | null {
+  let cached: Features | null = null;
+  const f = (): Features => (cached ??= features());
+  const notFound = () =>
+    errorResponse(new CloudError(404, 'cloud.not_found', 'no such route'));
+  if ((isContainerRoute(path) || isVaultPath(path)) && !f().cloud_spaces) {
+    return notFound();
+  }
+  if (path.startsWith(AUTOMATION_PREFIX) && !f().automation) return notFound();
+  if (
+    (path.startsWith('/v1/billing/') ||
+      path === PLAN_PATH ||
+      path === CATALOG_PATH) &&
+    !f().plans_billing
+  ) {
+    return notFound();
+  }
+  if (path.startsWith(TEAM_PATH) && !f().team) {
+    return path === `${TEAM_PATH}state` && !f().team
+      ? json({ team: false })
+      : notFound();
+  }
+  return null;
+}
+
 export async function handle(
   request: Request,
   deps: () => Deps,
@@ -577,6 +622,8 @@ async function dispatch(
   log: Logger,
 ): Promise<Response> {
   try {
+    const off = gated(path, () => deps().features ?? ALL_FEATURES);
+    if (off) return off;
     if (isContainerRoute(path)) {
       // A state bundle or clone cache streams to R2 (its own caps), so it
       // skips MAX_BODY_BYTES; auth is the container's shard token.
@@ -704,6 +751,7 @@ export default {
   // Every 5 min (wrangler.toml `[triggers]`): due schedules, old
   // deliveries, live runs' devices poked (docs/automation.md).
   scheduled: async (_event, env, ctx) => {
+    if (!featuresOf(env).automation) return;
     if (!env.AUTOMATION_KEY_WRAP || !env.AUTOMATION || !env.ORG_HUB) return;
     const telemetry = telemetryFor(env);
     ctx.waitUntil(

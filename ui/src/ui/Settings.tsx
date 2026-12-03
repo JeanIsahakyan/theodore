@@ -73,6 +73,7 @@ import { DeviceLoginPanel } from './DeviceLoginPanel';
 import { IntegrationsPage } from './linear/IntegrationsPage';
 import { AutomationIntegrations } from './automation/AutomationIntegrations';
 import { AutomationRunsPage } from './automation/AutomationRunsPage';
+import { isCloud } from './fleet/cloud';
 import { MyReports } from './MyReports';
 import { OrganizationPage } from './team/OrganizationPage';
 import { PrivacyCard } from './Privacy';
@@ -153,6 +154,10 @@ export const SettingsNav = observer(function SettingsNav({
 }) {
   const store = useRootStore();
   const ui = useUi();
+  // Whether the cloud has automation on decides its pages: asked once here.
+  useEffect(() => {
+    if (store.fleet.available) void store.automation.loadStatus();
+  }, [store, store.fleet.available]);
   // Esc leaves Settings, as the hint by "Back" says (inputs and dialogs keep
   // their own Esc: `useViewKeys` skips them).
   useViewKeys(
@@ -168,7 +173,11 @@ export const SettingsNav = observer(function SettingsNav({
   // Devices and automation exist only where a cloud and an account are
   // configured (the fleet's status says so).
   const fleet = store.fleet.available;
-  const automation = fleet || store.automation.available;
+  // Each cloud feature shows only when the cloud has it on (its flags):
+  // the cloud device is listed (CLOUD_SPACES), automation's status answers
+  // (AUTOMATION_ENABLED; off: 404 ─▶ unavailable).
+  const cloud = fleet && store.fleet.devices.some(isCloud);
+  const automation = store.automation.available;
   // Integrations: automation's connections, and Linear with its lab.
   const pages = visibleSettingsPages(PAGES, store.ephemeral.sandbox).filter(
     (p) =>
@@ -176,7 +185,7 @@ export const SettingsNav = observer(function SettingsNav({
       (p.id !== 'integrations' || linear || automation) &&
       (p.id !== 'automation' || automation) &&
       (p.id !== 'devices' || fleet) &&
-      (p.id !== 'cloud' || fleet) &&
+      (p.id !== 'cloud' || cloud) &&
       (p.id !== 'organization' || store.team.visible),
   );
   return (
@@ -1156,14 +1165,12 @@ export const SettingsPage = observer(function SettingsPage({
         ) : page === 'devices' ? (
           <DevicesPage />
         ) : page === 'cloud' ? (
-          store.fleet.available ? (
+          store.fleet.available && store.fleet.devices.some(isCloud) ? (
             <CloudSettingsPage />
           ) : null
         ) : page === 'integrations' ? (
           <>
-            {(store.fleet.available || store.automation.available) && (
-              <AutomationIntegrations />
-            )}
+            {store.automation.available && <AutomationIntegrations />}
             {isLinearOn(store) && <IntegrationsPage />}
           </>
         ) : page === 'automation' ? (

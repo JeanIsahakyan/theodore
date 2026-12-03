@@ -237,6 +237,8 @@ export const codes = {
   QUOTA_EXCEEDED: 'fleet.quota_exceeded',
   /** The cloud couldn't start a cloud space's container (protocol 15). */
   CLOUD_UNAVAILABLE: 'fleet.cloud_unavailable',
+  /** A Team org's policy refused a cloud start (the member's hours cap). */
+  TEAM_POLICY_BLOCKED: 'team.policy_blocked',
   // the cloud's own, not in the Rust list
   BAD_MESSAGE: 'fleet.bad_message',
   TOO_MANY_DEVICES: 'fleet.too_many_devices',

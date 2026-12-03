@@ -128,12 +128,19 @@ bucket_name = "theodore-blobs"
 binding = "CLOUD_STATE"
 bucket_name = "theodore-cloud-state"
 
+# Feature flags (src/features.ts, docs/cloud-launch.md "Flags"): each off
+# unless "1", per environment below. Off: the feature's routes answer 404 and
+# nothing of it reaches a client or a third party. CLOUD_SPACES off also
+# deploys without the [[containers]] (scripts/deploy-config.mjs, cloud.yml).
 # Cloud spaces are off unless "1" (src/cloud/ports.ts). GITHUB_APP_ID goes
 # here per environment when the App is set up; its private key is the
 # secret GITHUB_APP_PRIVATE_KEY. CLOUD_PUBLIC_URL: the Worker's origin as a
 # container reaches it (THEODORE_CLOUD_URL, egress allowlist).
 [vars]
 CLOUD_SPACES = "0"
+PLANS_BILLING = "0"
+AUTOMATION_ENABLED = "0"
+TEAM = "0"
 # GITHUB_APP_ID = ""
 
 # Rate limits (src/index.ts): per client IP for the routes without a session,
@@ -195,7 +202,7 @@ routes = [
   { pattern = "api-staging.theodore.cloud", custom_domain = true },
   { pattern = "mcp-staging.theodore.cloud", custom_domain = true },
 ]
-vars = { WORKOS_CLIENT_ID = "client_01M5RM1W36AHHEGBE37QD3PS6K", WORKOS_API_BASE = "https://api.workos.com", WEB_ORIGINS = "https://app-staging.theodore.cloud,https://theodore-web-staging.prd-instance.workers.dev", THEODORE_ENV = "staging", THEODORE_OTLP_ENDPOINT = "https://otlp.nr-data.net", PLANS_ENFORCE = "off", CLOUD_SPACES = "0", CLOUD_PUBLIC_URL = "https://api-staging.theodore.cloud", AUTOMATION_PUBLIC_ORIGIN = "https://api-staging.theodore.cloud" }
+vars = { WORKOS_CLIENT_ID = "client_01M5RM1W36AHHEGBE37QD3PS6K", WORKOS_API_BASE = "https://api.workos.com", WEB_ORIGINS = "https://app-staging.theodore.cloud,https://theodore-web-staging.prd-instance.workers.dev", THEODORE_ENV = "staging", THEODORE_OTLP_ENDPOINT = "https://otlp.nr-data.net", PLANS_ENFORCE = "off", CLOUD_SPACES = "0", PLANS_BILLING = "0", AUTOMATION_ENABLED = "0", TEAM = "0", CLOUD_PUBLIC_URL = "https://api-staging.theodore.cloud", AUTOMATION_PUBLIC_ORIGIN = "https://api-staging.theodore.cloud" }
 durable_objects.bindings = [
   { name = "ORG_HUB", class_name = "OrgHub" },
   { name = "PLANS", class_name = "Plans" },
@@ -227,7 +234,7 @@ routes = [
   { pattern = "api.theodore.cloud", custom_domain = true },
   { pattern = "mcp.theodore.cloud", custom_domain = true },
 ]
-vars = { WORKOS_CLIENT_ID = "client_01M5RMBK860S2JJZNWJDDSH0BM", WORKOS_API_BASE = "https://api.workos.com", WEB_ORIGINS = "https://app.theodore.cloud,https://theodore-web.prd-instance.workers.dev", THEODORE_ENV = "production", THEODORE_OTLP_ENDPOINT = "https://otlp.nr-data.net", PLANS_ENFORCE = "off", CLOUD_SPACES = "0", CLOUD_PUBLIC_URL = "https://api.theodore.cloud", AUTOMATION_PUBLIC_ORIGIN = "https://api.theodore.cloud" }
+vars = { WORKOS_CLIENT_ID = "client_01M5RMBK860S2JJZNWJDDSH0BM", WORKOS_API_BASE = "https://api.workos.com", WEB_ORIGINS = "https://app.theodore.cloud,https://theodore-web.prd-instance.workers.dev", THEODORE_ENV = "production", THEODORE_OTLP_ENDPOINT = "https://otlp.nr-data.net", PLANS_ENFORCE = "off", CLOUD_SPACES = "0", PLANS_BILLING = "0", AUTOMATION_ENABLED = "0", TEAM = "0", CLOUD_PUBLIC_URL = "https://api.theodore.cloud", AUTOMATION_PUBLIC_ORIGIN = "https://api.theodore.cloud" }
 durable_objects.bindings = [
   { name = "ORG_HUB", class_name = "OrgHub" },
   { name = "PLANS", class_name = "Plans" },
@@ -259,7 +266,7 @@ ratelimits = [
 # MCP_KEY_WRAP secret (docs/cloud.md "MCP").
 [env.local]
 name = "theodore-cloud-local"
-vars = { WORKOS_CLIENT_ID = "client_01M5RM1W36AHHEGBE37QD3PS6K", WORKOS_API_BASE = "https://api.workos.com", THEODORE_ENV = "local", PLANS_ENFORCE = "off", CLOUD_SPACES = "0", TEAM_ORGS = "*", AUTOMATION_PUBLIC_ORIGIN = "http://localhost:8787" }
+vars = { WORKOS_CLIENT_ID = "client_01M5RM1W36AHHEGBE37QD3PS6K", WORKOS_API_BASE = "https://api.workos.com", THEODORE_ENV = "local", PLANS_ENFORCE = "off", CLOUD_SPACES = "0", PLANS_BILLING = "1", AUTOMATION_ENABLED = "1", TEAM = "1", TEAM_ORGS = "*", AUTOMATION_PUBLIC_ORIGIN = "http://localhost:8787" }
 durable_objects.bindings = [
   { name = "ORG_HUB", class_name = "OrgHub" },
   { name = "PLANS", class_name = "Plans" },

@@ -10,6 +10,7 @@
  * automation device ──CloudSpacesPort.ensureHost──▶ the hub's cloud device
  * ```
  */
+import { flagOn, type FeatureEnv } from '../features';
 import { plansClient, type PlansBindings } from '../plans/client';
 import type {
   EntitlementsPort,
@@ -28,11 +29,14 @@ export const PRICING_URL = 'https://theodore.cloud/pricing';
  * Without a `PLANS` binding every org is Free: off.
  */
 export function plansEntitlements(
-  env: PlansBindings,
+  env: PlansBindings & FeatureEnv,
   now: () => number = Date.now,
 ): EntitlementsPort {
   return {
     automation: async (org_id) => {
+      // PLANS_BILLING off: nothing is sold, so no plan says no; the
+      // AUTOMATION_ENABLED flag alone decides (src/features.ts).
+      if (!flagOn(env.PLANS_BILLING)) return { allowed: true };
       const e = await plansClient(env, org_id).entitlements(org_id, now());
       return e.limits.automation
         ? { allowed: true }

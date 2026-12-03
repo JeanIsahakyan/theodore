@@ -275,6 +275,8 @@ const FLEET_HINTS: Record<string, string> = {
   'fleet.quota_exceeded':
     'Out of cloud hours, or too many cloud spaces running. See Settings → Cloud.',
   'fleet.cloud_unavailable': "The cloud couldn't start this space.",
+  'team.policy_blocked':
+    "Your organization's policy caps your cloud hours. Ask an admin to raise it.",
 };
 
 /** The refusal code in a thrown value (`fleet.offline`), else `null`:
