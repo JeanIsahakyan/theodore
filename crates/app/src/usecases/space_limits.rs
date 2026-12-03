@@ -222,8 +222,11 @@ impl Core {
 
     /// The automatic message that continues the space on `agent` (its
     /// account picked as for any turn). Caller holds the queue lock.
+    /// A turn that ran for another device goes on with its limits
+    /// (`space_hosted_turn`).
     async fn send_continue(&self, space: &Space, agent: AgentId) -> AppResult<String> {
-        self.space_send_as(
+        let hosted = self.space_hosted_turn(&space.id).await?;
+        self.space_send_inner(
             SpaceSendRequest {
                 space: space.id.clone(),
                 text: CONTINUE_TEXT.to_string(),
@@ -235,6 +238,8 @@ impl Core {
                 mentions: None,
             },
             None,
+            None,
+            hosted,
         )
         .await
     }

@@ -1,17 +1,46 @@
 import { describe, expect, it } from 'vitest';
-import type { ComputerSpaceView, SpaceView } from '../src/fleet/types';
+import type {
+  ComputerSpaceView,
+  ConnectionState,
+  SpaceView,
+} from '../src/fleet/types';
+import type { MirroredSubSpace } from '../src/gen/fleet';
 import {
-  COMPUTERS_SECTION,
-  computerSections,
   computerSpaceDot,
   computerSubSummary,
   dayGroup,
   drawerClosesOn,
+  drawerSections,
   initials,
+  isTracked,
+  refreshNote,
+  rowDetail,
+  rowKey,
   spaceDot,
-  spaceSections,
   swipeOpensOn,
+  type DrawerSection,
 } from '../src/ui/drawer';
+
+const spaceSections = (list: SpaceView[], now: number, q = '') =>
+  drawerSections(list, [], now, q);
+
+const c = (
+  id: string,
+  over: Partial<ComputerSpaceView> = {},
+): ComputerSpaceView => ({
+  hostDevice: 'dev_mac',
+  hostName: 'mac-A',
+  space: id,
+  name: id,
+  title: `Title ${id}`,
+  project: 'theodore',
+  status: 'idle',
+  mode: 'edit',
+  activeAt: 1,
+  online: true,
+  subSpaces: [],
+  ...over,
+});
 
 const space = (id: string, over: Partial<SpaceView> = {}): SpaceView => ({
   space: id,
@@ -47,7 +76,7 @@ describe('dayGroup', () => {
   });
 });
 
-describe('spaceSections', () => {
+describe("drawerSections, the phone's own spaces", () => {
   it('lists newest first, in day sections, empty ones left out', () => {
     const list = [
       space('old', { activeAt: at(1) }),
@@ -109,6 +138,10 @@ describe('swipeOpensOn', () => {
     expect(swipeOpensOn('/')).toBe(true);
     expect(swipeOpensOn('/space/x')).toBe(true);
     expect(swipeOpensOn('/space/a%20b?x=1')).toBe(true);
+    // A computer's own space is a root screen too (☰, no Back)…
+    expect(swipeOpensOn('/computer/dev_1/abc')).toBe(true);
+    // …its sub-spaces are pushed.
+    expect(swipeOpensOn('/sub-space/dev_1/abc')).toBe(false);
     expect(swipeOpensOn('/devices')).toBe(false);
     expect(swipeOpensOn('/settings')).toBe(false);
     expect(swipeOpensOn('/settings/about')).toBe(false);
@@ -150,42 +183,86 @@ describe('drawerClosesOn', () => {
   });
 });
 
-describe('computerSections', () => {
-  const c = (
-    id: string,
-    over: Partial<ComputerSpaceView> = {},
-  ): ComputerSpaceView => ({
-    hostDevice: 'dev_mac',
-    hostName: 'mac-A',
-    space: id,
-    name: id,
-    title: `Title ${id}`,
-    project: 'theodore',
-    status: 'idle',
-    mode: 'edit',
-    activeAt: 1,
-    online: true,
-    subSpaces: [],
-    ...over,
-  });
+describe("drawerSections, one list with the computers' spaces", () => {
+  const rows = (sections: DrawerSection[]) =>
+    sections.map((s) => [s.title, s.data.map(rowKey)]);
 
-  it('is one section after the days, or none', () => {
-    expect(computerSections([])).toEqual([]);
-    expect(computerSections([c('a'), c('b')])).toEqual([
-      { title: COMPUTERS_SECTION, data: [c('a'), c('b')] },
+  it('merges both kinds into the day sections, newest first', () => {
+    const own = [
+      space('rs_today', { activeAt: at(15, 8) }),
+      space('rs_old', { activeAt: at(1) }),
+    ];
+    const listed = [
+      c('late', { activeAt: at(15, 11) }),
+      c('yday', { activeAt: at(14), hostDevice: 'dev_b', hostName: 'mac-B' }),
+      c('gone', { activeAt: at(2), online: false }),
+    ];
+    expect(rows(drawerSections(own, listed, now))).toEqual([
+      ['Today', ['dev_mac/late', 'rs_today']],
+      ['Yesterday', ['dev_b/yday']],
+      ['Older', ['dev_mac/gone', 'rs_old']],
     ]);
   });
 
-  it('filters by title, name, project or computer', () => {
-    const list = [c('a', { hostName: 'studio' }), c('b', { project: 'site' })];
-    const ids = (q: string) =>
-      computerSections(list, q).flatMap((s) => s.data.map((x) => x.space));
-    expect(ids('STUDIO')).toEqual(['a']);
-    expect(ids('site')).toEqual(['b']);
-    expect(ids('title b')).toEqual(['b']);
-    expect(ids('nothing')).toEqual([]);
+  it('shows a space the phone tracks once, as its own row', () => {
+    const own = [space('rs_1', { activeAt: at(15, 8) })];
+    const listed = [
+      c('local', { fleetSpace: 'rs_1', activeAt: at(15, 11) }),
+      c('other', { activeAt: at(15, 10) }),
+      c('other', { activeAt: at(15, 10) }),
+    ];
+    const list = drawerSections(own, listed, now).flatMap((s) => s.data);
+    expect(list.map(rowKey)).toEqual(['dev_mac/other', 'rs_1']);
+    expect(isTracked(list[1]!)).toBe(true);
   });
 
+  it('keeps a tracked space nested on its computer out, and its listing too', () => {
+    const own = [space('rs_child', { activeAt: at(15), nested: true })];
+    const listed = [c('child', { fleetSpace: 'rs_child', activeAt: at(15) })];
+    expect(drawerSections(own, listed, now)).toEqual([]);
+  });
+
+  it("puts the phone's own row first on the same time", () => {
+    const t = at(15, 9);
+    expect(
+      drawerSections(
+        [space('rs_1', { activeAt: t })],
+        [c('a', { activeAt: t })],
+        now,
+      )
+        .flatMap((s) => s.data)
+        .map(rowKey),
+    ).toEqual(['rs_1', 'dev_mac/a']);
+  });
+
+  it('searches both kinds: title, name, project or computer', () => {
+    const own = [space('rs_1', { name: 'Fix login', activeAt: at(15) })];
+    const listed = [
+      c('a', { hostName: 'studio', activeAt: at(15) }),
+      c('b', { project: 'site', activeAt: at(15) }),
+    ];
+    const ids = (q: string) =>
+      drawerSections(own, listed, now, q).flatMap((s) => s.data.map(rowKey));
+    expect(ids('STUDIO')).toEqual(['dev_mac/a']);
+    expect(ids('site')).toEqual(['dev_mac/b']);
+    expect(ids('title b')).toEqual(['dev_mac/b']);
+    expect(ids('login')).toEqual(['rs_1']);
+    expect(ids('mac-a')).toEqual(['rs_1', 'dev_mac/b']);
+    expect(ids('nothing')).toEqual([]);
+  });
+});
+
+describe('rowDetail', () => {
+  it('names the computer, offline, and the live sub-spaces', () => {
+    expect(rowDetail('Zhan-mac', true, null)).toBe('Zhan-mac');
+    expect(rowDetail('Zhan-mac', false, null)).toBe('Zhan-mac, offline');
+    expect(rowDetail('Zhan-mac', true, '2 sub-spaces, 1 running')).toBe(
+      'Zhan-mac · 2 sub-spaces, 1 running',
+    );
+  });
+});
+
+describe('computerSpaceDot', () => {
   it('dots by the listed status', () => {
     expect(computerSpaceDot(c('a', { status: 'question' }))).toBe('waiting');
     expect(computerSpaceDot(c('a', { status: 'setting_up' }))).toBe('running');
@@ -195,8 +272,15 @@ describe('computerSections', () => {
 });
 
 describe('computerSubSummary', () => {
-  const sub = (status: string) => ({ space: status, title: status, status });
-  const of = (subSpaces: { space: string; title: string; status: string }[]) =>
+  const sub = (status: string): MirroredSubSpace => ({
+    space: status,
+    parent: 'a',
+    title: status,
+    status,
+    mode: 'edit',
+    done: false,
+  });
+  const of = (subSpaces: MirroredSubSpace[]) =>
     computerSubSummary({
       hostDevice: 'dev_mac',
       hostName: 'mac-A',
@@ -210,11 +294,45 @@ describe('computerSubSummary', () => {
       online: true,
       subSpaces,
     });
-  it('counts them, and the running ones', () => {
+  it('counts the live ones, with those running or waiting', () => {
     expect(of([])).toBeNull();
     expect(of([sub('idle')])).toBe('1 sub-space');
-    expect(of([sub('running'), sub('setting_up'), sub('idle')])).toBe(
-      '3 sub-spaces, 2 running',
+    expect(of([sub('running'), sub('setting_up'), sub('question')])).toBe(
+      '3 sub-spaces, 2 running, 1 waiting',
     );
+    expect(of([sub('idle'), { ...sub('x'), done: true }])).toBe('1 sub-space');
+  });
+});
+
+describe('drawerSections, top-level only', () => {
+  it('leaves out a space its host lists as a sub-space', () => {
+    const list = [
+      space('top', { activeAt: at(15) }),
+      space('child', { activeAt: at(15), nested: true }),
+    ];
+    expect(
+      spaceSections(list, now).flatMap((s) => s.data.map((x) => x.space)),
+    ).toEqual(['top']);
+  });
+});
+
+describe('refreshNote', () => {
+  const OFF = 'Not connected';
+  const note = (
+    refreshError: string | null,
+    connection: ConnectionState,
+    refreshing = false,
+  ) => refreshNote({ refreshError, refreshing, connection, offlineText: OFF });
+  it('says "not connected" only while the link is down', () => {
+    expect(note(OFF, 'connecting')).toBe(OFF);
+    expect(note(OFF, 'off')).toBe(OFF);
+    expect(note(OFF, 'connected')).toBeNull();
+  });
+  it('keeps other notes, and hides all while pulling', () => {
+    expect(note("Couldn't list the spaces on mac-A.", 'connected')).toBe(
+      "Couldn't list the spaces on mac-A.",
+    );
+    expect(note(OFF, 'connecting', true)).toBeNull();
+    expect(note(null, 'off')).toBeNull();
   });
 });

@@ -27,6 +27,7 @@ use crate::usecases::attachments::{agent_attachments, with_attachments};
 use crate::usecases::live::LiveRun;
 use crate::usecases::projects::stable_hash_u32;
 use crate::usecases::skills::{expand_skill, space_skill_content};
+use crate::usecases::space_hosted_turn::{HostedTurn, lower_mode};
 use crate::usecases::space_queue::TurnEnd;
 use crate::usecases::space_tasks::{CliKey, KillOnDrop, LiveCli, NOTE_ARCHIVE};
 use crate::usecases::tool_payloads::ToolPayloads;
@@ -372,21 +373,24 @@ impl Core {
         if let Some(r) = self.space_remote_of(&req.space).await {
             return self.remote_space_send(&r, req).await;
         }
-        self.space_send_with(req, None).await
+        self.space_send_with(req, None, None).await
     }
 
     /// [`space_send`](Self::space_send) of a local space; `from`, when
     /// set, is the space whose agent sent it (`space_send`, docs/spaces.md
-    /// "Sub-spaces"): the chat and the turn's prompt say so.
+    /// "Sub-spaces"): the chat and the turn's prompt say so. `hosted`, when
+    /// set, is what its turn runs with: it was sent for another device
+    /// (`space_hosted_turn`).
     pub(crate) async fn space_send_with(
         &self,
         req: SpaceSendRequest,
         from: Option<FromSpace>,
+        hosted: Option<HostedTurn>,
     ) -> AppResult<String> {
         let queue = self.space_queue_lock(&req.space).await;
         // Yours, so a blank space's first one: that's what starts it.
         let start = self.begin_blank(&req).await?;
-        let sent = self.space_send_inner(req, None, from).await;
+        let sent = self.space_send_inner(req, None, from, hosted).await;
         match (&sent, start) {
             (Err(_), Some(start)) => self.undo_begin_blank(start).await,
             (Ok(_), Some(start)) => {
@@ -415,14 +419,16 @@ impl Core {
         req: SpaceSendRequest,
         prompt: Option<String>,
     ) -> AppResult<String> {
-        self.space_send_inner(req, prompt, None).await
+        self.space_send_inner(req, prompt, None, None).await
     }
 
-    async fn space_send_inner(
+    /// The send behind the others. Caller holds the space's queue lock.
+    pub(crate) async fn space_send_inner(
         &self,
         req: SpaceSendRequest,
         prompt: Option<String>,
         from: Option<FromSpace>,
+        hosted: Option<HostedTurn>,
     ) -> AppResult<String> {
         let space = self.space_row(&req.space).await?;
         if space.status == SpaceStatus::Archived {
@@ -454,7 +460,15 @@ impl Core {
                 ));
             }
             return self
-                .queue_message(&space, &req, text, attachments, mentions, from)
+                .queue_message(
+                    &space,
+                    &req,
+                    text,
+                    attachments,
+                    mentions,
+                    from,
+                    hosted.as_ref(),
+                )
                 .await;
         }
         let message = ChatMessage {
@@ -483,6 +497,10 @@ impl Core {
             notice: None,
             mentions,
         };
+        // Before the message is: its turn never starts without it.
+        if let Some(h) = &hosted {
+            self.set_hosted_turn(&message.id, Some(h)).await?;
+        }
         self.start_turn(space, &req, message, false, prompt).await
     }
 
@@ -543,7 +561,26 @@ impl Core {
                 .then(|| space.model.clone())
                 .flatten()
         });
-        let mode = req.mode.unwrap_or(space.mode);
+        // Sent for another device (`space_hosted_turn`): that device's
+        // limits on this turn, in at most the mode it was sent in and the
+        // space's own; the space's stored mode stays as it is. Its gate
+        // once more, as it stands now.
+        let hosted = self.hosted_turn_of(&message.id).await?;
+        let mode = match &hosted {
+            Some(h) => {
+                let mode = lower_mode(
+                    lower_mode(req.mode.unwrap_or(space.mode), space.mode),
+                    h.mode,
+                );
+                if let Some(why) = self.hosted_turn_refusal(h, mode).await {
+                    return Err(AppError::Invalid(format!(
+                        "this message was sent for another device, and {why}"
+                    )));
+                }
+                mode
+            }
+            None => req.mode.unwrap_or(space.mode),
+        };
         // Like the model: another agent starts from its own setting.
         let effort = req.effort.clone().or_else(|| {
             (agent == space.agent)
@@ -560,7 +597,6 @@ impl Core {
             "agent": agent,
             "model": model,
             "effort": effort,
-            "mode": mode,
             "error": null,
             // Said once, in this turn's prompt.
             "continue_note": null,
@@ -571,9 +607,21 @@ impl Core {
             "restart_pause": null,
             "updated_at": now,
         });
-        if matches!(mode, SpaceMode::Edit | SpaceMode::Run) {
-            // What an approved plan is built in (docs/spaces.md §5).
-            patch["build_mode"] = serde_json::json!(mode);
+        // From here the space's tool checks treat it as acting for that
+        // device, and a continuation of this turn carries it (cleared by
+        // its next own turn, `prepare_turn`). Before the turn is claimed:
+        // never a turn for it without.
+        if let Some(h) = &hosted {
+            self.set_space_hosted_turn(&space.id, Some(&HostedTurn { mode, ..h.clone() }))
+                .await?;
+        }
+        // A turn for another device never changes the space's mode.
+        if hosted.is_none() {
+            patch["mode"] = serde_json::json!(mode);
+            if matches!(mode, SpaceMode::Edit | SpaceMode::Run) {
+                // What an approved plan is built in (docs/spaces.md §5).
+                patch["build_mode"] = serde_json::json!(mode);
+            }
         }
         self.apply(vec![
             NewAction {
@@ -596,6 +644,11 @@ impl Core {
         ])
         .await?;
 
+        // The message ran: what it was sent with is the turn's now.
+        if hosted.is_some() {
+            let _ = self.set_hosted_turn(&message_id, None).await;
+        }
+        let on_behalf = hosted.map(|h| h.origin);
         let cancel = CancellationToken::new();
         let handle = RunHandle::new(cancel.clone());
         let pause = handle.pause.clone();
@@ -611,6 +664,7 @@ impl Core {
             effort,
             mode,
             prompt,
+            on_behalf,
         };
         let core = self.clone();
         // `run_id` tags the turn's log lines (a chat report's logs).
@@ -658,6 +712,7 @@ impl Core {
             effort,
             mode,
             prompt,
+            on_behalf,
         } = picks;
         let (text, attachments) = (message.text.clone(), message.attachments.clone());
         let repo_path = self.ensure_project_cache(&project).await?;
@@ -687,10 +742,18 @@ impl Core {
             effort: crate::agent_defaults::run_effort(&self.0.deps.store, agent, effort.clone())
                 .await,
             mode,
+            on_behalf: on_behalf.clone(),
         };
+        // A kept process started for another (or no) device's limits ends
+        // here: it never serves a turn of the other kind.
         let attach = self
             .attach_parked(&space.id, &cli_key, !attachments.is_empty())
             .await;
+        if on_behalf.is_none() && matches!(self.space_hosted_turn(&space.id).await, Ok(Some(_))) {
+            // The space's own turn, on a process of its own: its tools are
+            // its own again. (Not cleared: they stay limited.)
+            self.set_space_hosted_turn(&space.id, None).await?;
+        }
 
         // Stored by the claim already: the turn's own message is the ask,
         // not history.
@@ -717,6 +780,10 @@ impl Core {
         let ask = self.with_mentions(ask, &message.mentions).await;
         let ask = match &message.from_space {
             Some(from) => from_space_prompt(from, &ask),
+            None => ask,
+        };
+        let ask = match &on_behalf {
+            Some(_) => format!("{HOSTED_TURN_NOTE}\n\n{ask}"),
             None => ask,
         };
         // The space's own, else the setting it follows.
@@ -804,6 +871,8 @@ impl Core {
             None => CodeTools::Off,
         };
         let hosted = self.fleet_hosts_local(&space.id).await;
+        // Run for another device: none of the user's own connectors either.
+        let limited = hosted || on_behalf.is_some();
         let device_name = if hosted {
             self.fleet_name(&self.fleet_settings().await).await
         } else {
@@ -813,6 +882,7 @@ impl Core {
             account,
             live: attach,
             follow_up: false,
+            on_behalf,
             from_tasks: vec![],
             run_id,
             message: message_id.clone(),
@@ -834,7 +904,7 @@ impl Core {
                                 space,
                                 self.0.deps.tools.is_some(),
                                 code,
-                                !hosted && self.user_mcp_allowed().await,
+                                !limited && self.user_mcp_allowed().await,
                                 hosted.then_some(device_name.as_str()),
                             ),
                             self.0.deps.tools.is_some() && self.fleet_tools_available(),
@@ -990,6 +1060,7 @@ impl Core {
             cancel,
             pause,
             code: CodeTools::Off,
+            on_behalf: live.key.on_behalf.clone(),
             live: Some(live),
             follow_up: true,
             from_tasks,
@@ -1457,6 +1528,8 @@ struct TurnPicks {
     mode: SpaceMode,
     /// The turn's ask instead of the message as typed (an approved plan).
     prompt: Option<String>,
+    /// The device it runs for (`space_hosted_turn`); `None`: the space's own.
+    on_behalf: Option<String>,
 }
 
 struct Turn {
@@ -1469,6 +1542,9 @@ struct Turn {
     follow_up: bool,
     /// With `follow_up`: what the reply says it's about.
     from_tasks: Vec<String>,
+    /// The device it runs for, with that device's limits
+    /// (`space_hosted_turn`); `None`: the space's own (or its hosted) limits.
+    on_behalf: Option<String>,
     run_id: String,
     /// Your message that started it.
     message: String,
@@ -1566,7 +1642,7 @@ async fn stream_run(
     let attached = match attach {
         Some(Attach { mut live, send }) => {
             let taken = match send {
-                Some(text) => live.steer.send(text).await,
+                Some(text) => hand_over(&mut live, text, cancel, pause).await,
                 None => true,
             };
             if taken {
@@ -1808,6 +1884,8 @@ async fn stream_run(
                     AgentMode::Run => SpaceMode::Run,
                     AgentMode::Plan => SpaceMode::Plan,
                 },
+                // Set by the turn (`drive_turn`), which knows whom it runs for.
+                on_behalf: None,
             },
             mcp: req.mcp.clone(),
             cwd,
@@ -1823,6 +1901,36 @@ async fn stream_run(
     out.steps.record_cut_off(&partial);
     push_block(&mut out.text, &partial);
     out
+}
+
+/// Writes a turn's message into a kept process, reading what it says in
+/// the meantime into `live.buffered`. Not reading would deadlock: a
+/// background subagent fills the event channel, the runner waits to send
+/// into it and never writes the message, and the turn waits for that write
+/// without ever looking at Stop (docs/spaces.md "Stop"). `true` once it
+/// took the message, or once the turn is stopped or paused meanwhile (the
+/// turn then ends it as any stop does); `false` when the process is gone.
+async fn hand_over(
+    live: &mut LiveCli,
+    text: String,
+    cancel: &CancellationToken,
+    pause: &CancellationToken,
+) -> bool {
+    let steer = live.steer.clone();
+    let send = steer.send(text);
+    tokio::pin!(send);
+    let mut open = true;
+    loop {
+        tokio::select! {
+            taken = &mut send => return taken,
+            event = live.run.events.recv(), if open => match event {
+                Some(event) => live.buffered.push(event),
+                None => open = false,
+            },
+            _ = cancel.cancelled() => return true,
+            _ = pause.cancelled() => return true,
+        }
+    }
 }
 
 /// The next of `buffered` (reversed: oldest last), or of the stream.
@@ -1919,6 +2027,7 @@ async fn drive_turn(core: &Core, turn: Turn) {
         account,
         live: attach,
         follow_up,
+        on_behalf,
         from_tasks,
         run_id,
         message,
@@ -1941,9 +2050,10 @@ async fn drive_turn(core: &Core, turn: Turn) {
     // The space's commands as tools, for this turn only.
     // A kept process keeps its endpoint: it now serves this turn (its mode
     // is the process's, `CliKey`).
-    // Hosted here for another device: no user MCP servers either (that
-    // device's trust doesn't reach the user's own connectors).
-    let hosted = core.fleet_hosts_local(&space.id).await;
+    // Hosted here for another device, or this turn runs for one
+    // (`space_hosted_turn`): no user MCP servers either (that device's
+    // trust doesn't reach the user's own connectors).
+    let hosted = core.fleet_hosts_local(&space.id).await || on_behalf.is_some();
     let fleet_tools = if hosted {
         crate::deps::FleetTools::Hosted
     } else {
@@ -2040,7 +2150,11 @@ async fn drive_turn(core: &Core, turn: Turn) {
         streamed = stream_run(core, req, &cancel, &pause, &run_id, &space.id, None).await;
     }
     let killed = streamed.killed;
-    let kept = streamed.live.take();
+    let mut kept = streamed.live.take();
+    // A process kept from this turn serves only turns with its limits.
+    if let Some(k) = kept.as_mut() {
+        k.key.on_behalf = on_behalf.clone();
+    }
     // No kept process means its tasks went with it. (A kept one stays.)
     if kept.is_none() {
         core.process_gone(&space.id, false).await;
@@ -2700,6 +2814,15 @@ pub(crate) const SPACE_TOOLS_PROMPT: &str = "Theodore's space-tools MCP server r
      Call theodore_update only when the user asks to update Theodore; never on your own.";
 
 /// Told to the agent when its turn has the user's own MCP servers.
+/// Said first in the ask of a turn run for another device
+/// (`space_hosted_turn`).
+const HOSTED_TURN_NOTE: &str = "This turn runs for a space hosted on this computer for \
+     another of the user's devices, with that space's limits: only Theodore's tools (none of \
+     the user's own MCP servers), no merge into the local folder (push or open a PR instead), \
+     run_check and start_app only in Run mode, ship only in Edit or Run, no sub-spaces of this \
+     space, and nothing on other devices. The next turn the user starts here is this space's \
+     own again.";
+
 const USER_MCP_PROMPT: &str = "The user's own MCP servers (Linear, GitHub, docs and \
      the like, as connected in their agent CLI) are available too: use them when the \
      task points at an issue, a thread or a document there.";

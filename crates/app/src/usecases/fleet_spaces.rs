@@ -67,6 +67,17 @@ pub(crate) fn tool_refusal(e: SpaceToolError) -> Refusal {
 
 /// What a space hosted here for another device asks to do (the prompt's
 /// words, when it needs a person's yes).
+/// What [`Core::fleet_hosted_gate`] let through, for a space acting for
+/// another device.
+#[derive(Debug, Clone)]
+pub(crate) struct HostedGate {
+    pub origin: String,
+    /// The origin's pinned key now.
+    pub key: String,
+    /// A person here said yes (not auto mode, not a mode that needs none).
+    pub person: bool,
+}
+
 pub(crate) struct HostedAsk {
     pub action: FleetConfirmAction,
     pub project_name: Option<String>,
@@ -468,19 +479,20 @@ impl Core {
         Ok(fit_reply(value))
     }
 
-    /// For a space hosted here for another device (or under one), what
-    /// that device's trust allows for an action in `mode`: accepting remote
+    /// For a space acting for another device (hosted here for it, or
+    /// under one, or running a turn for it: `acting_for`), what that
+    /// device's trust allows for an action in `mode`: accepting remote
     /// requests, the device still pinned, `mode` ≤ `max_mode`; an Edit or
     /// Run from Claude via cloud (`mcp`) also needs auto mode or a person's
-    /// yes. Nothing to check for this device's own spaces.
+    /// yes. `None`: this device's own space, nothing to check.
     pub(crate) async fn fleet_hosted_gate(
         &self,
         me: &Space,
         mode: FleetMode,
         ask: HostedAsk,
-    ) -> Result<(), SpaceToolError> {
-        let Some(origin) = self.fleet_hosted_origin(&me.id).await else {
-            return Ok(());
+    ) -> Result<Option<HostedGate>, SpaceToolError> {
+        let Some(origin) = self.acting_for(&me.id).await.map(|a| a.origin) else {
+            return Ok(None);
         };
         let s = self.fleet_settings().await;
         if !s.accept_remote {
@@ -506,8 +518,15 @@ impl Core {
                 ),
             ));
         }
+        let gate = |person| {
+            Some(HostedGate {
+                origin: origin.clone(),
+                key: pin.public_key.clone(),
+                person,
+            })
+        };
         if mode < FleetMode::Edit || !self.fleet_origin_mcp(pin) {
-            return Ok(());
+            return Ok(gate(false));
         }
         let view = FleetConfirm {
             id: String::new(),
@@ -526,9 +545,11 @@ impl Core {
             host_device: None,
             host_name: None,
         };
-        self.fleet_confirm_hosted(pin, mode, view)
+        let person = self
+            .fleet_confirm_hosted(pin, mode, view)
             .await
-            .map_err(|(_, why)| tool_refuse("denied", why))
+            .map_err(|(_, why)| tool_refuse("denied", why))?;
+        Ok(gate(person))
     }
 }
 

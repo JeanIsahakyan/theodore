@@ -13,7 +13,8 @@
  *   └ child B           depth 0   Waiting for you · Plan
  * orphan (parent gone)  depth 0, after the tree
  *
- * drawer: "3 sub-spaces, 1 running, 1 waiting"
+ * drawer: "2 sub-spaces, 1 running, 1 waiting"   live ones only: A and B
+ *         (merged / shipped / archived ones aren't counted)
  * ```
  */
 import type { MirroredSubSpace } from '../gen/fleet';
@@ -122,18 +123,54 @@ export function subSpaceRows(
   return out;
 }
 
+/**
+ * The rows of `subs` under `root` (children, theirs, …), nothing else: the
+ * tree a sub-space's own screen shows. A loop of parents is cut.
+ */
+export function subTreeUnder(
+  root: string,
+  subs:
+    Readonly<Record<string, MirroredSubSpace>> | readonly MirroredSubSpace[],
+): Record<string, MirroredSubSpace> {
+  const list = Object.values(subs);
+  const under = new Set<string>([root]);
+  const out: Record<string, MirroredSubSpace> = {};
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const s of list) {
+      if (under.has(s.space) || !under.has(s.parent)) continue;
+      under.add(s.space);
+      out[s.space] = s;
+      grew = true;
+    }
+  }
+  return out;
+}
+
 export interface SubSpaceCounts {
   total: number;
   running: number;
   waiting: number;
 }
 
+/** Still going on its host: not archived, not merged or shipped. */
+export const liveSubSpace = (s: MirroredSubSpace): boolean =>
+  shown(s) && !s.done;
+
+/**
+ * The live sub-spaces (`liveSubSpace`), with those running or waiting: what
+ * the drawer says under a space. Merged, shipped and archived ones are in
+ * the tree inside the space, never in the count.
+ */
 export function subSpaceCounts(
-  subs: Readonly<Record<string, MirroredSubSpace>> | undefined,
+  subs:
+    | Readonly<Record<string, MirroredSubSpace>>
+    | readonly MirroredSubSpace[]
+    | undefined,
 ): SubSpaceCounts {
   const c: SubSpaceCounts = { total: 0, running: 0, waiting: 0 };
   for (const s of Object.values(subs ?? {})) {
-    if (!shown(s)) continue;
+    if (!liveSubSpace(s)) continue;
     c.total += 1;
     const state = subSpaceState(s);
     if (state === 'running') c.running += 1;
@@ -142,9 +179,9 @@ export function subSpaceCounts(
   return c;
 }
 
-/** "3 sub-spaces, 1 running, 1 waiting"; `null` with none. */
+/** "3 sub-spaces, 1 running, 1 waiting" (live ones); `null` with none. */
 export function subSpaceSummary(
-  subs: Readonly<Record<string, MirroredSubSpace>> | undefined,
+  subs: Parameters<typeof subSpaceCounts>[0],
 ): string | null {
   const c = subSpaceCounts(subs);
   if (c.total === 0) return null;

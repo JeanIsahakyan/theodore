@@ -321,11 +321,11 @@ describe('refresh and the computers’ own spaces', () => {
     expect(sock.of('request')).toHaveLength(1);
   });
 
-  it('dedupes by the fleet id the computer names, and nests sub-spaces', async () => {
+  it('dedupes by the fleet id the computer names, and lists top-level spaces only', async () => {
     const { client, sock } = await connected();
     // Tracked here under its fleet id; the computer calls it otherwise.
-    sock.deliver({ type: 'my_spaces', list: [row('rs_1')] });
-    await waitFor(() => state().spaces.length === 1, 'tracked');
+    sock.deliver({ type: 'my_spaces', list: [row('rs_1'), row('rs_2')] });
+    await waitFor(() => state().spaces.length === 2, 'tracked');
     const done = client.refreshSpaces();
     await answerList(
       sock,
@@ -339,20 +339,29 @@ describe('refresh and the computers’ own spaces', () => {
           parent: { space: 'bbbbbbbbbbbb', depth: 1 },
         }),
         item('bbbbbbbbbbb2', { parent: { space: 'bbbbbbbbbbb1', depth: 2 } }),
-        // Its parent isn't listed: a row of its own.
+        // Its parent isn't listed (done, archived): no row either.
         item('cccccccccccc', { parent: { space: 'gone', depth: 1 } }),
+        // Followed here as rs_2, and a sub-space on its computer: browsed
+        // in its parent's screen, not a row of the list.
+        item('dddddddddddd', {
+          fleet_space: 'rs_2',
+          parent: { space: 'bbbbbbbbbbbb', depth: 1 },
+        }),
       ]),
     );
     await done;
     const rows = state().computerSpaces;
-    expect(rows.map((c) => c.space).sort()).toEqual([
-      'bbbbbbbbbbbb',
-      'cccccccccccc',
+    expect(rows.map((c) => c.space)).toEqual(['bbbbbbbbbbbb']);
+    expect(
+      rows[0]!.subSpaces.map((c) => [c.space, c.parent, c.status]),
+    ).toEqual([
+      ['bbbbbbbbbbb1', 'bbbbbbbbbbbb', 'running'],
+      ['bbbbbbbbbbb2', 'bbbbbbbbbbb1', 'idle'],
+      ['dddddddddddd', 'bbbbbbbbbbbb', 'idle'],
     ]);
-    const b = rows.find((c) => c.space === 'bbbbbbbbbbbb')!;
-    expect(b.subSpaces.map((c) => [c.space, c.status])).toEqual([
-      ['bbbbbbbbbbb1', 'running'],
-      ['bbbbbbbbbbb2', 'idle'],
+    expect(state().spaces.map((s) => [s.space, s.nested === true])).toEqual([
+      ['rs_1', false],
+      ['rs_2', true],
     ]);
   });
 
@@ -418,6 +427,39 @@ describe('refresh and the computers’ own spaces', () => {
     expect(hub.sockets.flatMap((s) => s.sent)).toEqual([]);
     expect(state().refreshing).toBe(false);
     expect(state().refreshError).toBe(REFRESH_OFFLINE_TEXT);
+  });
+
+  it('a pull while the link is down waits for it, then refreshes', async () => {
+    const t = setup();
+    await t.client.start();
+    const first = await handshake(t.hub, [device(HOST, hostKey)]);
+    await waitFor(() => state().devices.length === 1, 'devices');
+    await t.client.trust(HOST, hostKey.publicKey);
+    await sleep(TIMING.replyWaitMs + 20);
+    const before = t.hub.sockets.length;
+    // The cloud drops the link; the user pulls before it is back.
+    first.drop(1006);
+    const done = t.client.refreshSpaces();
+    expect(state().refreshing).toBe(true);
+    const sock = await handshake(t.hub, [device(HOST, hostKey)], before + 1);
+    await answerList(sock, listing([item('a1b2c3d4e5f6')]));
+    await done;
+    expect(state().refreshError).toBeNull();
+    expect(state().computerSpaces.map((c) => c.space)).toEqual([
+      'a1b2c3d4e5f6',
+    ]);
+  });
+
+  it('clears "not connected" once the link is welcomed again', async () => {
+    const t = setup();
+    await t.client.start();
+    const first = await handshake(t.hub, [device(HOST, hostKey)]);
+    await waitFor(() => state().connection === 'connected', 'connected');
+    useFleetState.setState({ refreshError: REFRESH_OFFLINE_TEXT });
+    // The cloud drops the socket; the redial is welcomed.
+    first.drop(1006);
+    await handshake(t.hub, [device(HOST, hostKey)], 2);
+    await waitFor(() => state().refreshError === null, 'cleared');
   });
 
   it('says which computer didn’t answer, and clears it on the next pull', async () => {

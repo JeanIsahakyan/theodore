@@ -1,28 +1,47 @@
 /**
- * The drawer's list of spaces ("chats"): newest activity first, grouped by
- * day, filtered by the search field. Pure, so the tests read it.
+ * The drawer's list of spaces ("chats"): one list for the phone's own
+ * spaces and the ones its trusted computers run, newest activity first,
+ * grouped by day, filtered by the search field. Pure, so the tests read it.
  *
  * ```text
  * Today            activeAt since local midnight
  * Yesterday        the local day before
  * Previous 7 days  the 7 days before that
  * Older            the rest, and spaces with no activity time
- * On your computers  the trusted computers' other spaces (`list_spaces`),
- *                    newest first; each opens like a sub-space
+ *
+ * tracked here (started / followed) ─┐
+ * listed by a computer (list_spaces) ─┼─▶ one row each ─▶ by activeAt ─▶ days
+ *   … naming a tracked rs_ id ─▶ dropped (the tracked row is it)
  * ```
+ *
+ * Top-level spaces only; a row with sub-spaces says how many are live
+ * ("2 sub-spaces, 1 running"), and they are browsed in its screen's tree.
+ * Every row says its computer under its title.
  */
-import type { ComputerSpaceView, SpaceView } from '../fleet/types';
-import { isSheetPath, spaceIdFromPath } from '../shell/paths';
+import type {
+  ComputerSpaceView,
+  ConnectionState,
+  SpaceView,
+} from '../fleet/types';
+import {
+  isComputerSpacePath,
+  isSheetPath,
+  spaceIdFromPath,
+} from '../shell/paths';
 import { spaceTitle } from './logic';
+import { subSpaceSummary } from './subSpaceTree';
 
 /**
  * Whether a swipe on the content at `path` opens the drawer: on the
- * top-level screens, Home and a space (the header has ☰, no Back, no system
- * back swipe). Pushed screens (Devices, Settings and its pages, a sub-space)
- * keep their left edge for the system's back swipe.
+ * top-level screens, Home and a space, its own or a computer's (the header
+ * has ☰, no Back, no system back swipe). Pushed screens (Devices, Settings
+ * and its pages, a sub-space) keep their left edge for the system's back
+ * swipe.
  */
 export function swipeOpensOn(path: string): boolean {
-  return path === '/' || spaceIdFromPath(path) !== null;
+  return (
+    path === '/' || spaceIdFromPath(path) !== null || isComputerSpacePath(path)
+  );
 }
 
 /**
@@ -52,11 +71,6 @@ export const DAY_GROUPS: readonly DayGroup[] = [
   'Older',
 ];
 
-export interface SpaceSection {
-  title: DayGroup;
-  data: SpaceView[];
-}
-
 const DAY = 24 * 60 * 60 * 1000;
 
 /** Local midnight of `now`'s day. */
@@ -84,30 +98,6 @@ export function matchesQuery(s: SpaceView, query: string): boolean {
   );
 }
 
-/** Non-empty day sections, each newest first (store order on ties). */
-export function spaceSections(
-  spaces: readonly SpaceView[],
-  now: number,
-  query = '',
-): SpaceSection[] {
-  const sorted = spaces
-    .map((s, i) => ({ s, i }))
-    .filter(({ s }) => matchesQuery(s, query))
-    .sort((a, b) => (b.s.activeAt ?? 0) - (a.s.activeAt ?? 0) || a.i - b.i)
-    .map(({ s }) => s);
-  const by = new Map<DayGroup, SpaceView[]>();
-  for (const s of sorted) {
-    const g = dayGroup(s.activeAt, now);
-    const list = by.get(g);
-    if (list) list.push(s);
-    else by.set(g, [s]);
-  }
-  return DAY_GROUPS.filter((g) => by.has(g)).map((g) => ({
-    title: g,
-    data: by.get(g)!,
-  }));
-}
-
 /** The small dot after a row's title; `null`: none. */
 export type SpaceDot = 'running' | 'waiting' | 'failed';
 
@@ -127,13 +117,6 @@ export function initials(name: string | null | undefined, email = ''): string {
   return (email.trim()[0] ?? '?').toUpperCase();
 }
 
-export const COMPUTERS_SECTION = 'On your computers';
-
-export interface ComputerSection {
-  title: typeof COMPUTERS_SECTION;
-  data: ComputerSpaceView[];
-}
-
 /** A computer's own space matches on its title, name, project or computer. */
 export function matchesComputerQuery(
   s: ComputerSpaceView,
@@ -146,13 +129,78 @@ export function matchesComputerQuery(
   );
 }
 
-/** The computers' own spaces as one section after the days; none: empty. */
-export function computerSections(
-  list: readonly ComputerSpaceView[],
+/** A row of the list: a space tracked here, or one a computer lists. */
+export type DrawerRow = SpaceView | ComputerSpaceView;
+
+/** The row is a space tracked here (started or followed from this phone). */
+export const isTracked = (x: DrawerRow): x is SpaceView => 'startedHere' in x;
+
+/** A row's key, unique across both kinds. */
+export const rowKey = (x: DrawerRow): string =>
+  isTracked(x) ? x.space : `${x.hostDevice}/${x.space}`;
+
+export interface DrawerSection {
+  title: DayGroup;
+  data: DrawerRow[];
+}
+
+/**
+ * One list: the spaces tracked here and the computers' own, each once,
+ * newest activity first (tracked first on ties, then the given order), in
+ * non-empty day sections. A computer's row naming a tracked space
+ * (`fleetSpace`) is that space: the tracked row stays. Sub-spaces
+ * (`nested`, or listed with a parent) are no rows.
+ */
+export function drawerSections(
+  spaces: readonly SpaceView[],
+  computers: readonly ComputerSpaceView[],
+  now: number,
   query = '',
-): ComputerSection[] {
-  const data = list.filter((s) => matchesComputerQuery(s, query));
-  return data.length ? [{ title: COMPUTERS_SECTION, data }] : [];
+): DrawerSection[] {
+  const tracked = new Set(spaces.map((s) => s.space));
+  const seen = new Set<string>();
+  const rows: DrawerRow[] = [];
+  for (const s of spaces) {
+    if (s.nested || seen.has(s.space)) continue;
+    seen.add(s.space);
+    if (matchesQuery(s, query)) rows.push(s);
+  }
+  for (const c of computers) {
+    if (c.fleetSpace && tracked.has(c.fleetSpace)) continue;
+    const key = rowKey(c);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    if (matchesComputerQuery(c, query)) rows.push(c);
+  }
+  const sorted = rows
+    .map((r, i) => ({ r, i, at: r.activeAt ?? 0 }))
+    .sort((a, b) => b.at - a.at || a.i - b.i)
+    .map(({ r }) => r);
+  const by = new Map<DayGroup, DrawerRow[]>();
+  for (const r of sorted) {
+    const g = dayGroup(r.activeAt, now);
+    const list = by.get(g);
+    if (list) list.push(r);
+    else by.set(g, [r]);
+  }
+  return DAY_GROUPS.filter((g) => by.has(g)).map((g) => ({
+    title: g,
+    data: by.get(g)!,
+  }));
+}
+
+/**
+ * The small line under a row's title: its computer ("mac-A", "mac-A,
+ * offline") and its live sub-spaces ("2 sub-spaces, 1 running").
+ */
+export function rowDetail(
+  hostName: string,
+  online: boolean,
+  subs: string | null,
+): string {
+  return [online ? hostName : `${hostName}, offline`, subs]
+    .filter(Boolean)
+    .join(' · ');
 }
 
 /** The dot of a computer's own space, from its listed status. */
@@ -163,15 +211,26 @@ export function computerSpaceDot(s: ComputerSpaceView): SpaceDot | null {
   return null;
 }
 
-/** "2 sub-spaces, 1 running" under a computer's own space; `null`: none. */
+/** "2 sub-spaces, 1 running" under a computer's own space (its live
+ *  sub-spaces, as the phone's own rows count them); `null`: none. */
 export function computerSubSummary(s: ComputerSpaceView): string | null {
-  const n = s.subSpaces.length;
-  if (!n) return null;
-  const running = s.subSpaces.filter(
-    (c) => c.status === 'running' || c.status === 'setting_up',
-  ).length;
-  const head = n === 1 ? '1 sub-space' : `${n} sub-spaces`;
-  return running ? `${head}, ${running} running` : head;
+  return subSpaceSummary(s.subSpaces);
+}
+
+/**
+ * The line under the search field after a pull; `null`: none. "Not
+ * connected" only while the link is down: connected again, it is stale.
+ */
+export function refreshNote(input: {
+  refreshError: string | null;
+  refreshing: boolean;
+  connection: ConnectionState;
+  offlineText: string;
+}): string | null {
+  const { refreshError, refreshing, connection, offlineText } = input;
+  if (!refreshError || refreshing) return null;
+  if (refreshError === offlineText && connection === 'connected') return null;
+  return refreshError;
 }
 
 /** While the list shows, the computers are asked again this often. */
