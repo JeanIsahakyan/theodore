@@ -295,7 +295,7 @@ pub struct Space {
     #[serde(default)]
     pub restart_pause: Option<SpaceRestartPause>,
     /// What started the space when automation did (docs/automation.md,
-    /// fleet protocol 14): the issue, PR, thread or schedule it came
+    /// fleet protocol 15): the issue, PR, thread or schedule it came
     /// from, shown as a badge, and how its turns ship by themselves.
     /// `None` for a space a person or an agent started.
     #[serde(default)]
@@ -331,7 +331,7 @@ pub enum SpaceSourceShip {
     None,
 }
 
-/// `Space::source`: the fleet's `SpaceSource` (protocol 14) as the host
+/// `Space::source`: the fleet's `SpaceSource` (protocol 15) as the host
 /// keeps it, same fields in the same order.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct SpaceSource {

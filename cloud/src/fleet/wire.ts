@@ -142,7 +142,7 @@ function oneOf<T extends string>(o: Obj, k: string, allowed: readonly T[]): T {
 }
 
 const MODES = ['ask', 'plan', 'edit', 'run'] as const;
-/** `MachineSize` (protocol 14). */
+/** `MachineSize` (protocol 15). */
 export const MACHINE_SIZES = ['small', 'standard', 'large'] as const;
 /** Agents a cloud device may say are connected (`CloudAgent`). */
 const CLOUD_AGENTS = ['claude', 'codex', 'gemini'] as const;
@@ -312,7 +312,7 @@ function cloudMachine(v: unknown): CloudMachine {
   };
 }
 
-/** `DeviceInfo.cloud` (protocol 14): every field bounded. */
+/** `DeviceInfo.cloud` (protocol 15): every field bounded. */
 export function cloudOffer(v: unknown): CloudOffer {
   const o = obj(v, 'cloud');
   return {
@@ -518,7 +518,7 @@ export function parseClient(
           `protocol ${MIN_PROTOCOL_VERSION} to ${PROTOCOL_VERSION} only`,
         );
       }
-      // Protocol 14: a shard names the one space it hosts; only a shard.
+      // Protocol 15: a shard names the one space it hosts; only a shard.
       const space = v >= V15 ? optStr(o, 'shard', 128) : null;
       if (shard && (space === null || !SPACE_ID.test(space))) {
         throw bad('a shard hello names its space');
@@ -709,7 +709,7 @@ export function peekRequest(body: string): Routing {
     optStr(op, 'model', MAX_MODEL_ID_CHARS);
     optStr(op, 'effort', MAX_EFFORT_CHARS);
   }
-  // Protocol 14: the container size of a start on a cloud device.
+  // Protocol 15: the container size of a start on a cloud device.
   if (
     kind === 'start_space' &&
     op.machine !== undefined &&

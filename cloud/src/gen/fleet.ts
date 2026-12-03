@@ -54,7 +54,7 @@ signature: string; info: DeviceInfo;
 /**  Spaces this device hosts, with their last journaled seq. */
 spaces: SpaceCursor[];
 /**
- *  A cloud container (protocol 14): this connection is the shard
+ *  A cloud container (protocol 15): this connection is the shard
  *  of the `DeviceKind::Cloud` device hosting exactly this one
  *  space; requests and replies for it route here. `None` for
  *  every other device.
@@ -222,7 +222,7 @@ export type DeviceInfo = {
 	 */
 	mcp_auto?: McpAutoState[],
 	/**
-	 *  Only on a `DeviceKind::Cloud` device (protocol 14): its sizes and
+	 *  Only on a `DeviceKind::Cloud` device (protocol 15): its sizes and
 	 *  the user's plan hours. `None` everywhere else.
 	 */
 	cloud?: CloudOffer | null,
@@ -249,7 +249,7 @@ export type DeviceKind =
  *  made and kept wrapped in the cloud. A target like a computer, but
  *  nobody sits there (a daemon's rules for prompts), and each space it
  *  hosts runs in its own container, which connects as a shard of this
- *  device (`ClientMessage::Hello::shard`). Protocol 14.
+ *  device (`ClientMessage::Hello::shard`). Protocol 15.
  */
 "cloud";
 
@@ -353,7 +353,7 @@ export type FleetModelInfo = {
 
 /**
  *  The container size a cloud space runs on (docs/cloud-spaces.md
- *  "Machines"). Protocol 14.
+ *  "Machines"). Protocol 15.
  */
 export type MachineSize = "small" | "standard" | "large";
 
@@ -512,7 +512,7 @@ depth: number;
 attachments?: BlobRef[];
 /**
  *  The container size, for a start on a `DeviceKind::Cloud` target
- *  (protocol 14); `None`: the plan's default. A computer ignores it.
+ *  (protocol 15); `None`: the plan's default. A computer ignores it.
  */
 machine?: MachineSize | null;
 /**

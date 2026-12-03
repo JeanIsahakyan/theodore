@@ -32,8 +32,8 @@
  *      for its space? upsert ─▶ drafts{[it]} to the user's other devices on
  *      14 │ else drafts{[the row]} back; drafts_sync{since_ms} ─▶ drafts{…}
  * POST /v1/fleet/request ─▶ routed like a socket request
- * the cloud device (protocol 14, CLOUD_SPACES=1; docs/cloud-spaces.md):
- *   listed to ≥ 14 only, online while cloud spaces are on; in process
+ * the cloud device (protocol 15, CLOUD_SPACES=1; docs/cloud-spaces.md):
+ *   listed to ≥ 15 only, online while cloud spaces are on; in process
  *   (`cloud-device.ts`), each space it hosts a shard socket of its own:
  *   request to it ─▶ start_space: checks, CloudPlans.canStart, launch
  *                 ─▶ list_spaces: answered here, signed with its key
@@ -323,7 +323,7 @@ type Of<T extends ClientMessage['type']> = Extract<ClientMessage, { type: T }>;
 
 export class Hub {
   readonly store: Store;
-  /** The users' cloud devices (protocol 14; off unless configured). */
+  /** The users' cloud devices (protocol 15; off unless configured). */
   readonly cloud: CloudDevice;
   private readonly log: Logger;
   readonly plans: PlanGate;
@@ -1104,7 +1104,7 @@ export class Hub {
         this.setTitle(sp, c.title ?? null, c.project ?? null);
       }
     }
-    // Protocol 14 lists the cloud device: made (or brought up to date, with
+    // Protocol 15 lists the cloud device: made (or brought up to date, with
     // what this device lists now) before the list goes out below.
     if (msg.protocol >= V15 && this.cloud.on) {
       await this.refreshCloud(s.user, s.org, false);

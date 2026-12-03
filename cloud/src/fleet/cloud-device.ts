@@ -5,7 +5,7 @@
  * its own container, which connects as a shard of this device.
  *
  * ```text
- * a ≥ 14 connection's hello (CLOUD_SPACES=1) ─▶ refresh(user, org)
+ * a ≥ 15 connection's hello (CLOUD_SPACES=1) ─▶ refresh(user, org)
  *   ─▶ key made once: ed25519, private half wrapped under CLOUD_KEY_WRAP
  *      (AES-256-GCM, HKDF, bound to org, user, public key) ─▶ cloud_devices
  *   ─▶ devices row: kind cloud, "Theodore Cloud", online while cloud spaces

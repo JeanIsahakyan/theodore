@@ -65,7 +65,7 @@ fn vectors_json() -> String {
         },
     };
     let env = SignedEnvelope::seal(&req, &key);
-    // A start without a source (protocol 14: `machine` is always written); the
+    // A start without a source (protocol 15: `machine` is always written); the
     // one with a source is protocol 15's (docs/automation.md).
     let start = |source: Option<SpaceSource>| {
         let r = RemoteRequest {

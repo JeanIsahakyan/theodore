@@ -117,7 +117,7 @@ function opInOrder(op: RemoteOp): RemoteOp {
         parent: op.parent ?? null,
         depth: op.depth,
         attachments: op.attachments ?? [],
-        // Protocol 14: Theodore Cloud's size; `null` for a computer.
+        // Protocol 15: Theodore Cloud's size; `null` for a computer.
         machine: op.machine ?? null,
       };
     case 'send':

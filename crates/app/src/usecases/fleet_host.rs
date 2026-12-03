@@ -593,7 +593,7 @@ impl Core {
                         "this cloud container hosts only its own space",
                     ));
                 }
-                // Started by automation (protocol 14): its source within
+                // Started by automation (protocol 15): its source within
                 // bounds and about this very project.
                 if let Some(src) = source.source.as_deref() {
                     self.fleet_check_source(project_id, src).await?;

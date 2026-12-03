@@ -73,7 +73,7 @@ provisioned trusting it (`CloudSpacesPort.ensureHost{trust}`).
 ## On the wire: `source` (protocol 15)
 
 `RemoteOp::StartSpace` gains `source` after cloud spaces' `machine`
-(protocol 14, PR #313: merge it first): a flattened `StartSource` wrapper,
+(protocol 15, the same bump as cloud spaces): a flattened `StartSource` wrapper,
 so the key is left out when `None` (the TS export reads `source?:
 SpaceSource`). The hub routes a start with `source` only to a target on
 15+ (else `refused{fleet.upgrade_required}`).

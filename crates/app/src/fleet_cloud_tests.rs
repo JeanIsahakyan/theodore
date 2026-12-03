@@ -286,6 +286,7 @@ fn the_clouds_refusals_say_what_to_do() {
     use crate::usecases::fleet_origin::answer_error;
     let quota = answer_error(&Answer::Refused {
         code: "fleet.quota_exceeded".into(),
+        words: None,
     });
     assert_eq!(
         quota.as_deref(),
@@ -302,6 +303,7 @@ fn the_clouds_refusals_say_what_to_do() {
     // Every other code as before.
     let other = answer_error(&Answer::Refused {
         code: "fleet.offline".into(),
+        words: None,
     });
     assert_eq!(
         other.as_deref(),

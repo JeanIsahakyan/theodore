@@ -1754,7 +1754,7 @@ cron */5 ─▶ scheduled ─▶ directory tick: due schedules, live runs poked
   connections (sealed), identities, repos, deliveries, runs, schedules.
 - The automation device lives in the org's `OrgHub` next to the MCP device
   (`auto_*` tables), kind `mcp` on the wire, named "Theodore Automation".
-- Protocol 14: a `start_space` with `source` only to a target on 14+
+- Protocol 15: a `start_space` with `source` only to a target on 15+
   (else `refused{fleet.upgrade_required}`), when sent and when an offline
   target comes back.
 

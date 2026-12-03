@@ -73,7 +73,9 @@ const NAME_MAX: usize = 200;
 pub(crate) fn answer_error(answer: &Answer) -> Option<String> {
     match answer {
         Answer::Ok(_) => None,
-        Answer::Err { code, .. } | Answer::Refused { code } if cloud_refusal(code).is_some() => {
+        Answer::Err { code, .. } | Answer::Refused { code, .. }
+            if cloud_refusal(code).is_some() =>
+        {
             cloud_refusal(code).map(str::to_string)
         }
         Answer::Err { code, message } if message.is_empty() => {

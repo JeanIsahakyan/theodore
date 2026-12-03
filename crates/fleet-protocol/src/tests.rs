@@ -54,14 +54,14 @@ fn source() -> SpaceSource {
 /// The JSON body of `req("dev_a")` as protocol 13 sent it.
 const START_V13: &str = r#"{"req_id":"r1","origin_device":"dev_a","target_device":"dev_b","target_key":"key_b","issued_at_ms":1000,"op":{"op":"start_space","space":"rs_1","project_id":"p1","goal":"fix the tests","mode":"edit","agent":null,"model":null,"effort":null,"parent":null,"depth":0,"attachments":[]}}"#;
 
-/// The same start as protocol 14 writes it (`machine` always written): a
-/// start without a source must stay exactly this (signatures cover it).
-const START_V14: &str = r#"{"req_id":"r1","origin_device":"dev_a","target_device":"dev_b","target_key":"key_b","issued_at_ms":1000,"op":{"op":"start_space","space":"rs_1","project_id":"p1","goal":"fix the tests","mode":"edit","agent":null,"model":null,"effort":null,"parent":null,"depth":0,"attachments":[],"machine":null}}"#;
+/// The same start as protocol 15 writes it without a source (`machine`
+/// always written): it must stay exactly this (signatures cover it).
+const START_V15: &str = r#"{"req_id":"r1","origin_device":"dev_a","target_device":"dev_b","target_key":"key_b","issued_at_ms":1000,"op":{"op":"start_space","space":"rs_1","project_id":"p1","goal":"fix the tests","mode":"edit","agent":null,"model":null,"effort":null,"parent":null,"depth":0,"attachments":[],"machine":null}}"#;
 
 #[test]
 fn a_start_without_source_leaves_the_key_out() {
-    assert_eq!(serde_json::to_string(&req("dev_a")).unwrap(), START_V14);
-    for old in [START_V13, START_V14] {
+    assert_eq!(serde_json::to_string(&req("dev_a")).unwrap(), START_V15);
+    for old in [START_V13, START_V15] {
         let back: RemoteRequest = serde_json::from_str(old).unwrap();
         assert_eq!(back, req("dev_a"));
         assert_eq!(back.op.protocol(), MIN_PROTOCOL_VERSION);

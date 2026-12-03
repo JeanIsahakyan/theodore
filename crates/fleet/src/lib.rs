@@ -116,7 +116,7 @@ impl WsFleet {
 
     /// Links started from here are the shard of the cloud device that
     /// hosts space `space` (`rs_…`): their hello carries `shard`
-    /// (protocol 14). Only `theodore-host` sets it.
+    /// (protocol 15). Only `theodore-host` sets it.
     pub fn with_shard(mut self, space: impl Into<String>) -> Self {
         self.shard = Some(space.into());
         self

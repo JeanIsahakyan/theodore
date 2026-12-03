@@ -85,7 +85,7 @@ const cloudOf = (list: DeviceSummary[]) =>
   list.find((d) => d.info.kind === 'cloud');
 
 describe('the cloud device', () => {
-  it('is listed to protocol 14 only, online, with its offer', async () => {
+  it('is listed to protocol 15 only, online, with its offer', async () => {
     const { h, mac, cloudId } = await setup();
     const listed = cloudOf(mac.take('devices').at(-1)!.devices)!;
     expect(listed.device_id).toBe(cloudId);
@@ -162,7 +162,7 @@ describe('the cloud device', () => {
     const hello = (cloud: unknown) =>
       JSON.stringify({
         type: 'hello',
-        protocol: 14,
+        protocol: 15,
         device_id: null,
         public_key: 'k',
         signature: 's',

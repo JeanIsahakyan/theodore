@@ -131,12 +131,12 @@ pub enum DeviceKind {
     /// made and kept wrapped in the cloud. A target like a computer, but
     /// nobody sits there (a daemon's rules for prompts), and each space it
     /// hosts runs in its own container, which connects as a shard of this
-    /// device (`ClientMessage::Hello::shard`). Protocol 14.
+    /// device (`ClientMessage::Hello::shard`). Protocol 15.
     Cloud,
 }
 
 /// The container size a cloud space runs on (docs/cloud-spaces.md
-/// "Machines"). Protocol 14.
+/// "Machines"). Protocol 15.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
 #[serde(rename_all = "snake_case")]
 pub enum MachineSize {
@@ -235,7 +235,7 @@ pub struct DeviceInfo {
     /// kinds and on hosts older than this field.
     #[serde(default)]
     pub mcp_auto: Vec<McpAutoState>,
-    /// Only on a `DeviceKind::Cloud` device (protocol 14): its sizes and
+    /// Only on a `DeviceKind::Cloud` device (protocol 15): its sizes and
     /// the user's plan hours. `None` everywhere else.
     #[serde(default)]
     pub cloud: Option<CloudOffer>,
@@ -505,7 +505,7 @@ pub enum RemoteOp {
         #[serde(default)]
         attachments: Vec<BlobRef>,
         /// The container size, for a start on a `DeviceKind::Cloud` target
-        /// (protocol 14); `None`: the plan's default. A computer ignores it.
+        /// (protocol 15); `None`: the plan's default. A computer ignores it.
         #[serde(default)]
         machine: Option<MachineSize>,
         /// What started it when automation did (protocol 15,
@@ -1576,7 +1576,7 @@ pub enum ClientMessage {
         info: DeviceInfo,
         /// Spaces this device hosts, with their last journaled seq.
         spaces: Vec<SpaceCursor>,
-        /// A cloud container (protocol 14): this connection is the shard
+        /// A cloud container (protocol 15): this connection is the shard
         /// of the `DeviceKind::Cloud` device hosting exactly this one
         /// space; requests and replies for it route here. `None` for
         /// every other device.

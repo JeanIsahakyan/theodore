@@ -72,6 +72,10 @@ export interface OrgHubEnv extends TelemetryEnv, PlansBindings, CloudEnv {
    * "Plan limits"); anything else: today's limits, `plan would refuse` logged.
    */
   PLANS_ENFORCE?: string;
+  /** Wraps the automation devices' keys; with AUTOMATION, automation is on. */
+  AUTOMATION_KEY_WRAP?: string;
+  /** The automation directory (milestones go back there). */
+  AUTOMATION?: DurableObjectNamespace;
 }
 
 /**
@@ -84,10 +88,6 @@ export function planLimitsFor(env: OrgHubEnv): PlanLimitsFn | undefined {
     const e = await plansClient(env, orgId).entitlements(orgId, Date.now());
     return { plan: e.plan, limits: e.limits };
   };
-  /** Wraps the automation devices' keys; with AUTOMATION, automation is on. */
-  AUTOMATION_KEY_WRAP?: string;
-  /** The automation directory (milestones go back there). */
-  AUTOMATION?: DurableObjectNamespace;
 }
 
 const userTag = (userId: string) => `u:${userId}`;

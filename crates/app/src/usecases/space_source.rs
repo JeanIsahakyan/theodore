@@ -1,5 +1,5 @@
 //! Spaces started by automation (docs/spaces.md "Started by automation",
-//! docs/automation.md): the fleet's `source` (protocol 14) kept on the
+//! docs/automation.md): the fleet's `source` (protocol 15) kept on the
 //! space, and its turns shipped by themselves.
 //!
 //! ```text

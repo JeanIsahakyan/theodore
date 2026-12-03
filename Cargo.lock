@@ -6418,7 +6418,7 @@ dependencies = [
 
 [[package]]
 name = "theodore-team-http"
-version = "0.1.46"
+version = "0.1.47"
 dependencies = [
  "async-trait",
  "reqwest",

@@ -3216,7 +3216,7 @@ export type Space = {
 	restart_pause?: SpaceRestartPause | null,
 	/**
 	 *  What started the space when automation did (docs/automation.md,
-	 *  fleet protocol 14): the issue, PR, thread or schedule it came
+	 *  fleet protocol 15): the issue, PR, thread or schedule it came
 	 *  from, shown as a badge, and how its turns ship by themselves.
 	 *  `None` for a space a person or an agent started.
 	 */
@@ -3624,7 +3624,7 @@ export type SpaceShipped = {
 };
 
 /**
- *  `Space::source`: the fleet's `SpaceSource` (protocol 14) as the host
+ *  `Space::source`: the fleet's `SpaceSource` (protocol 15) as the host
  *  keeps it, same fields in the same order.
  */
 export type SpaceSource = {

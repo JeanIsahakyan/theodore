@@ -233,9 +233,9 @@ export const codes = {
   STALE_REQUEST: 'fleet.stale_request',
   UNKNOWN_PROJECT: 'fleet.unknown_project',
   AGENT_UNAVAILABLE: 'fleet.agent_unavailable',
-  /** A cloud start (or wake) the user's plan doesn't allow now (protocol 14). */
+  /** A cloud start (or wake) the user's plan doesn't allow now (protocol 15). */
   QUOTA_EXCEEDED: 'fleet.quota_exceeded',
-  /** The cloud couldn't start a cloud space's container (protocol 14). */
+  /** The cloud couldn't start a cloud space's container (protocol 15). */
   CLOUD_UNAVAILABLE: 'fleet.cloud_unavailable',
   // the cloud's own, not in the Rust list
   BAD_MESSAGE: 'fleet.bad_message',

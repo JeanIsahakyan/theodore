@@ -140,7 +140,6 @@ export function accountHooks(deps: AccountHookDeps): MultiHooks & {
         void draftsStorage()
           .clear(scope)
           .catch(() => {});
-      }
         void teamData()
           .remove(teamKey(scope))
           .catch(() => {});

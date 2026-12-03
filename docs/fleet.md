@@ -675,7 +675,7 @@ Per question, the options picked, or one text that isn't an option for
 
 `start_space` may carry `source` (`SpaceSource {kind, url, title, repo,
 branch, base, ship, run_id}`, docs/automation.md). Absent when `None`, so a
-start without it is byte-for-byte protocol 14's (`fleet-vectors.json`
+start without it is byte-for-byte protocol 15's (`fleet-vectors.json`
 `start_space` / `start_space_source`); `RemoteOp::protocol()` is 15 with it.
 
 | Check (before the claim) | Refusal |
@@ -803,7 +803,7 @@ trusts the phone.
 
 ### Theodore Cloud (kind `cloud`)
 
-The cloud device (docs/cloud-spaces.md, protocol 14) is listed like a
+The cloud device (docs/cloud-spaces.md, protocol 15) is listed like a
 computer: a cloud icon, "Theodore Cloud", "Runs spaces in Theodore's
 cloud", never shown offline (it wakes a container per space), never
 removable while listed, never a delegate. Its row and trust dialog say

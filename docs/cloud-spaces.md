@@ -3,7 +3,7 @@
 A space whose agent runs in a Cloudflare Container instead of on one of
 your computers, so it keeps going while your Mac is off or away. To every
 other device it is a space on one more computer: **Theodore Cloud**, a
-fleet device of kind `cloud` (protocol 14). Mirrors, questions, the queue,
+fleet device of kind `cloud` (protocol 15). Mirrors, questions, the queue,
 checkpoints and shipping are the ones `docs/fleet.md` and `docs/spaces.md`
 already describe.
 
@@ -47,7 +47,7 @@ key made in the cloud, its private half kept only wrapped under
 | Hosts spaces | its own processes | — | one container per space, each a **shard** |
 | `DeviceInfo.projects` | its projects | — | `github:<owner>/<repo>` the App can reach and the user can push to |
 | `DeviceInfo.cloud` | `null` | `null` | `CloudOffer`: sizes, plan hours, running, agents connected |
-| Listed to | protocol ≥ 3 | protocol ≥ 5 | protocol ≥ 14 only, and only with `CLOUD_SPACES=1` |
+| Listed to | protocol ≥ 3 | protocol ≥ 5 | protocol ≥ 15 only, and only with `CLOUD_SPACES=1` |
 
 ### Trust
 
@@ -84,7 +84,7 @@ rest is the CloudDevice's (in process).
 container ─GET /v1/fleet/ws, Authorization: Bearer tcs1.<claims>.<hmac>─▶ Worker
   verifyShardToken(CLOUD_SHARD_SECRET) ─▶ claims {user, org, space, device, exp_ms}
   ─▶ OrgHub(org) + caller {userId: user, shard: space}
-  ─▶ challenge ─▶ hello{protocol 14, device_id = claims.device, kind cloud,
+  ─▶ challenge ─▶ hello{protocol 15, device_id = claims.device, kind cloud,
                         shard = claims.space, public key = the cloud device's}
   ─▶ welcome{device_id, generation (per shard), resume{space: last seq}}
   ─▶ pending requests for that space (start included) delivered, claimed by
@@ -335,11 +335,11 @@ Nothing below is done, and none of it is run by an agent:
 
 | Part | Code | Owns |
 | --- | --- | --- |
-| Protocol 14 | `crates/fleet-protocol`, `cloud/src/gen`, `mobile/src/gen` | `DeviceKind::Cloud`, `MachineSize`, `CloudOffer`, `Hello.shard`, `StartSpace.machine`, `fleet.quota_exceeded`, `fleet.cloud_unavailable` |
+| Protocol 15 | `crates/fleet-protocol`, `cloud/src/gen`, `mobile/src/gen` | `DeviceKind::Cloud`, `MachineSize`, `CloudOffer`, `Hello.shard`, `StartSpace.machine`, `fleet.quota_exceeded`, `fleet.cloud_unavailable` |
 | Contracts | `cloud/src/cloud/contract.ts`, `ports.ts` | the interfaces between the cloud parts, the shard token |
 | Headless host | `apps/host` (`theodore-host`), `crates/app` (kind cloud, shard hello), `crates/secrets` (env store) | config from env, restore / checkpoint push / state bundle, single-space hosting |
 | Containers | `cloud/containers/space/`, `cloud/src/cloud/` (launcher, SpaceContainer, state and shard routes, GitHub App), `wrangler.toml` | image, lifecycle, sleep, usage segments, egress, persistence routes, local dev |
-| Hub | `cloud/src/fleet/` (`cloud-device.ts`, hub routing for shards) | the cloud device, shard sockets, start / wake routing, protocol 14 |
+| Hub | `cloud/src/fleet/` (`cloud-device.ts`, hub routing for shards) | the cloud device, shard sockets, start / wake routing, protocol 15 |
 | Vault | `cloud/src/vault/` | secrets routes, envelope encryption, GitHub identity |
 | Clients | `ui/`, `crates/contract`, `crates/app` (origin side), `mobile/` | "Run in the cloud", sizes, cost hint, Settings → Cloud |
 

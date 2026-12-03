@@ -36,7 +36,7 @@ export function sourceInOrder(s: SpaceSource | WireSource): SpaceSource {
 
 /**
  * The op as serde writes `RemoteOp::StartSpace`: every field in order,
- * absent options `null`, `attachments` `[]`, `machine` (protocol 14),
+ * absent options `null`, `attachments` `[]`, `machine` (protocol 15),
  * then `source` only if set (protocol 15).
  */
 export function startSpaceInOrder(
