@@ -431,11 +431,28 @@ export function sendResult(value: unknown): SendResult {
   return { message: pickId(v.message, NAME_MAX), queued, position };
 }
 
-/** Spaces one computer's `list_spaces` answer is read for, at most. */
-export const COMPUTER_SPACES_MAX = 50;
+/**
+ * Top-level spaces one computer is read for, at most, over the pages of
+ * its `list_spaces` answer (docs/mobile.md "Every space of a computer").
+ */
+export const COMPUTER_SPACES_MAX = 500;
+/** Pages one listing of a computer asks for, at most. */
+export const COMPUTER_PAGES_MAX = 20;
+/** Rows one computer keeps: its spaces and the sub-space trees read. */
+const LISTED_ROWS_MAX = 2000;
+/** Sub-spaces a `read_space` tree is read for (the host's own cap). */
+const SUB_TREE_MAX = 200;
+const CURSOR_MAX = 200;
 
 /** A space id a host issues (12 hex, or an `rs_` id): what may name a route. */
 const LOCAL_ID = /^[A-Za-z0-9_-]{1,100}$/;
+
+/** A space's live sub-spaces as its computer counts them. */
+export interface SubCounts {
+  total: number;
+  running: number;
+  waiting: number;
+}
 
 /** One row of a computer's `list_spaces` answer, before it gets its host. */
 export interface ListedSpace {
@@ -450,42 +467,95 @@ export interface ListedSpace {
   parent: string | null;
   /** The fleet's `rs_` id when the computer hosts it for a device. */
   fleetSpace: string | null;
+  /**
+   * Its live sub-spaces, counted by a host that lists top-level spaces
+   * only (paged); `null` from an older one, which lists them as rows.
+   */
+  subCounts: SubCounts | null;
+}
+
+const countOf = (v: unknown): number =>
+  typeof v === 'number' && Number.isSafeInteger(v) && v > 0
+    ? Math.min(v, 100_000)
+    : 0;
+
+/** One listed row, field by field; `null` when it can't be one. */
+function listedRowOf(s: unknown): ListedSpace | null {
+  if (!isObj(s)) return null;
+  const id = (v: unknown): string | null =>
+    typeof v === 'string' && LOCAL_ID.test(v) ? v : null;
+  if (
+    id(s.space) === null ||
+    s.remote === true ||
+    s.done === true ||
+    s.status === 'archived'
+  )
+    return null;
+  const c = isObj(s.sub_spaces) ? s.sub_spaces : null;
+  return {
+    space: s.space as string,
+    name: str(s.name, NAME_MAX),
+    title: str(s.title, NAME_MAX) || str(s.name, NAME_MAX),
+    project: str(s.project, NAME_MAX),
+    status: (READ_STATUSES as readonly unknown[]).includes(s.status)
+      ? (s.status as string)
+      : 'unknown',
+    mode: isMode(s.mode) ? s.mode : null,
+    activeAt: num(s.updated_at),
+    parent: isObj(s.parent) ? id(s.parent.space) : null,
+    fleetSpace: id(s.fleet_space),
+    subCounts: c
+      ? {
+          total: countOf(c.total),
+          running: countOf(c.running),
+          waiting: countOf(c.waiting),
+        }
+      : null,
+  };
 }
 
 /**
  * The host's `ok` value for `list_spaces` as the list takes it, field by
- * field (`crates/ports/src/local_spaces.rs` `LocalSpaceList`): at most
- * COMPUTER_SPACES_MAX rows, ids that may name a route, known statuses.
- * Left out: archived and done ones, and mirrors of spaces running on
- * another device (`remote`). Sub-spaces stay, with their parent's id.
+ * field (`crates/fleet-protocol` `ListSpacesPage`; an older host's
+ * `LocalSpaceList`), also how the rows are saved: ids that may name a
+ * route, known statuses, capped. Left out: archived and done ones, and
+ * mirrors of spaces running on another device (`remote`). An older host's
+ * sub-spaces stay, with their parent's id.
  */
 export function listedSpacesOf(value: unknown): ListedSpace[] {
   if (!isObj(value) || !Array.isArray(value.spaces)) return [];
-  const id = (v: unknown): string | null =>
-    typeof v === 'string' && LOCAL_ID.test(v) ? v : null;
   return value.spaces
-    .slice(0, COMPUTER_SPACES_MAX)
-    .filter(isObj)
-    .filter(
-      (s) =>
-        id(s.space) !== null &&
-        s.remote !== true &&
-        s.done !== true &&
-        s.status !== 'archived',
-    )
-    .map((s) => ({
-      space: s.space as string,
-      name: str(s.name, NAME_MAX),
-      title: str(s.title, NAME_MAX) || str(s.name, NAME_MAX),
-      project: str(s.project, NAME_MAX),
-      status: (READ_STATUSES as readonly unknown[]).includes(s.status)
-        ? (s.status as string)
-        : 'unknown',
-      mode: isMode(s.mode) ? s.mode : null,
-      activeAt: num(s.updated_at),
-      parent: isObj(s.parent) ? id(s.parent.space) : null,
-      fleetSpace: id(s.fleet_space),
-    }));
+    .slice(0, LISTED_ROWS_MAX)
+    .map(listedRowOf)
+    .filter((s): s is ListedSpace => s !== null);
+}
+
+/** One `list_spaces` page: its rows and where the next one starts. */
+export function listedPageOf(value: unknown): {
+  spaces: ListedSpace[];
+  nextCursor: string | null;
+} {
+  const next = isObj(value) ? value.next_cursor : null;
+  return {
+    spaces: listedSpacesOf(value),
+    nextCursor:
+      typeof next === 'string' && next && next.length <= CURSOR_MAX
+        ? next
+        : null,
+  };
+}
+
+/**
+ * A `read_space` value's sub-space tree (`sub_spaces`), parents first,
+ * each with its parent's id; `null` when the host sends none (an older
+ * one, whose list names them).
+ */
+export function subTreeOf(value: unknown): ListedSpace[] | null {
+  if (!isObj(value) || !Array.isArray(value.sub_spaces)) return null;
+  return value.sub_spaces
+    .slice(0, SUB_TREE_MAX)
+    .map(listedRowOf)
+    .filter((s): s is ListedSpace => s !== null && s.parent !== null);
 }
 
 /** A listed space back in the wire shape: how it is saved, read with `listedSpacesOf`. */
@@ -499,6 +569,7 @@ export const listedWire = (s: ListedSpace) => ({
   updated_at: s.activeAt,
   parent: s.parent ? { space: s.parent } : null,
   fleet_space: s.fleetSpace,
+  ...(s.subCounts ? { sub_spaces: s.subCounts } : {}),
 });
 
 /** One `my_spaces` row as the list takes it; `null` when it can't be one. */

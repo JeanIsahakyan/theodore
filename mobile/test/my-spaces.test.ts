@@ -6,7 +6,9 @@ import {
   REFRESH_TIMEOUT_TEXT,
   createFleetClient,
 } from '../src/fleet/client';
+import { computerSubTree } from '../src/fleet/computers';
 import { open } from '../src/fleet/crypto';
+import { computerSubSummary } from '../src/ui/drawer';
 import type { FleetClient } from '../src/fleet/types';
 import type { MySpace, RemoteRequest } from '../src/gen/fleet';
 import { seedKey } from '../src/keys/ed25519';
@@ -305,6 +307,84 @@ describe('refresh and the computers’ own spaces', () => {
     ]);
     expect(state().computerSpaces[0]!.online).toBe(true);
     expect(state().computerSpaces[1]!.title).toBe('Title a1b2c3d4e5f6');
+  });
+
+  it('follows next_cursor: every top-level space of a busy computer, the list stable meanwhile', async () => {
+    const { client, sock } = await connected();
+    // 120 top-level spaces (a busy Mac), 100 then 20; the first counts
+    // its two sub-spaces (a paging host lists those only as counts).
+    const id = (i: number) => `00000000${String(i).padStart(4, '0')}`;
+    const rows = Array.from({ length: 120 }, (_, i) =>
+      item(id(i), { updated_at: 10_000 - i }),
+    );
+    (rows[0] as Record<string, unknown>).sub_spaces = {
+      total: 2,
+      running: 1,
+      waiting: 0,
+    };
+    const reply = async (req: RemoteRequest, value: object) =>
+      sock.deliver({
+        type: 'reply',
+        envelope: await sealAs(
+          {
+            req_id: req.req_id,
+            origin_device: req.origin_device,
+            target_device: HOST,
+            outcome: { outcome: 'ok', value },
+          },
+          HOST,
+          hostKey,
+          'reply',
+        ),
+      });
+    sock.sent = [];
+    const done = client.refreshSpaces();
+    await waitFor(() => sock.of('request').length === 1, 'page 1');
+    const first = lastRequest(sock);
+    // The first page is what an older host always read.
+    expect(first.op).toEqual({ op: 'list_spaces', project: null });
+    await reply(first, {
+      ...listing(rows.slice(0, 100)),
+      truncated: true,
+      next_cursor: `9901:${id(99)}`,
+    });
+    await waitFor(() => sock.of('request').length === 2, 'page 2');
+    // Nothing shows until every page is in.
+    expect(state().computerSpaces).toEqual([]);
+    const second = lastRequest(sock);
+    expect(second.op).toEqual({
+      op: 'list_spaces',
+      project: null,
+      cursor: `9901:${id(99)}`,
+    });
+    await reply(second, listing(rows.slice(100)));
+    await done;
+    const listed = state().computerSpaces;
+    expect(listed.map((c) => c.space)).toEqual(rows.map((r) => r.space));
+    expect(computerSubSummary(listed[0]!)).toBe('2 sub-spaces, 1 running');
+
+    // Opened, its read names the sub-spaces: its screen's tree.
+    const read = client.readSpace(HOST, id(0));
+    await waitFor(() => sock.of('request').length === 3, 'read');
+    await reply(lastRequest(sock), {
+      note: 'n',
+      space: item(id(0)),
+      goal: 'g',
+      branch: 'b',
+      base: 'main',
+      messages: [],
+      sub_spaces: [
+        item('0000000000k1', { parent: { space: id(0), depth: 1 } }),
+        item('0000000000k2', {
+          parent: { space: '0000000000k1', depth: 2 },
+          status: 'running',
+        }),
+      ],
+    });
+    await read;
+    const tree = computerSubTree(state().computerSpaces, HOST, id(0));
+    expect(Object.keys(tree).sort()).toEqual(['0000000000k1', '0000000000k2']);
+    expect(state().computerSpaces).toHaveLength(120);
   });
 
   it('asks the computers once the devices are listed, and only trusted ones', async () => {

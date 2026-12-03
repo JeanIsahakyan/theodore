@@ -29,7 +29,7 @@ import {
   spaceIdFromPath,
 } from '../shell/paths';
 import { spaceTitle } from './logic';
-import { subSpaceSummary } from './subSpaceTree';
+import { countsSummary, subSpaceSummary } from './subSpaceTree';
 
 /**
  * Whether a swipe on the content at `path` opens the drawer: on the
@@ -212,9 +212,11 @@ export function computerSpaceDot(s: ComputerSpaceView): SpaceDot | null {
 }
 
 /** "2 sub-spaces, 1 running" under a computer's own space (its live
- *  sub-spaces, as the phone's own rows count them); `null`: none. */
+ *  sub-spaces: as its computer counts them, else as listed); `null`: none. */
 export function computerSubSummary(s: ComputerSpaceView): string | null {
-  return subSpaceSummary(s.subSpaces);
+  return s.subCounts
+    ? countsSummary(s.subCounts)
+    : subSpaceSummary(s.subSpaces);
 }
 
 /**

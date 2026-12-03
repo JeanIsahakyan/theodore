@@ -569,15 +569,42 @@ request ─▶ the gate above (pin, target_key, fresh, accept_remote, claim)
 
 | Op | Counts as | Does | Value |
 | --- | --- | --- | --- |
-| `list_spaces {project?}` | Ask | every space here not archived nor done, newest first, ≤ 50 | `spaces_list`'s: `{note, spaces, truncated}`; a space hosted here for the fleet also carries its `fleet_space` (`rs_` id) |
-| `read_space {space, messages?}` | Ask | goal, status, last messages (10, ≤ 50), running text, question, progress, diff stat | `space_read`'s |
+| `list_spaces {project?, cursor?, limit?}` | Ask | one page of the top-level spaces here not archived nor done, newest first ("Listing a computer, paged") | `{note, spaces, truncated, next_cursor?}`: compact rows; a space hosted here for the fleet also carries its `fleet_space` (`rs_` id) |
+| `read_space {space, messages?}` | Ask | goal, status, last messages (10, ≤ 50), running text, question, progress, diff stat, its live sub-spaces | `space_read`'s, plus `sub_spaces`: compact rows with their `parent`, parents first, ≤ 200 |
 | `ask_space {space, question}` | Ask | its agent answers from a read-only fork of its session (or a fresh read-only agent); the space is left as it was; ≤ 2 at once per asking device; `fleet.timeout` after `spaces.ask_timeout_secs` | `space_ask`'s: `{note, space, answer, agent, model, how}` |
 | `send_to {space, message}` | the space's own mode | its next turn, as from you; its mode never changes; queued while it runs ("Sends queue") | `{message}`, queued: `{message, queued: true, position}` |
 | `queued_message {space, message, action}` (protocol 10) | `send`: the message's mode (its pick, else the space's); `cancel`: Ask | Send now / Remove on a message waiting in the space's queue, as the host's own ("Sends queue") | `{}`; `fleet.unknown_space` once it isn't queued |
 | `answer_space {space, ask, answers}` | — | as `answer`: the question set waits, the answers fit it | `{}` |
 | `merge_child {parent, child}` | Edit | `space_merge` of `child` (a child of `parent`) into `parent`'s worktree; `fleet.busy` while `parent` runs | `space_merge`'s |
 
-- Read-only ops still need the pin and `accept_remote`, like any request;
+#### Listing a computer, paged
+
+A busy computer has more spaces than one reply holds. `list_spaces` lists
+top-level spaces only, in compact rows, a page at a time; `cursor` and
+`limit` are additive (an older host ignores them and answers its one list;
+an older phone reads the first page).
+
+```text
+live = not archived, not done, not a mirror of another device's space
+  no parent, or its parent isn't live ─▶ a row
+  under a live parent ─▶ counted on its top-level row: sub_spaces
+                         {total, running, waiting}; named in the parent's
+                         read_space (`sub_spaces`)
+row: space, name, title (≤ 120 chars, never the goal), project, status,
+     mode, updated_at, waiting, sub_spaces (left out: none), fleet_space?
+rows by updated_at desc, then id
+  page: rows after `cursor` ("<updated_at>:<id>" of the last row sent)
+        ≤ limit (default 100, at most 200)
+        then ≤ REPLY_VALUE_MAX_BYTES: the last rows wait for the next page
+  rows left ─▶ next_cursor + truncated: true;  none ─▶ the last page
+  a cursor that isn't one ─▶ fleet.invalid
+```
+
+A page is never cut silently: what doesn't fit is on the next one. The
+phone follows `next_cursor` ("Every space of a computer", docs/mobile.md);
+Claude via cloud's `computer_spaces` reads the first page.
+
+
   they need no person, even from `mcp`.
 - `send_to`'s mode is checked again right before it runs: one raised
   meanwhile is `fleet.mode_not_allowed`; queued, it's dropped instead
@@ -1027,7 +1054,8 @@ list_my_spaces ─▶ the same, again (pull-to-refresh, right after an `adopt`)
 
 The phone also lists each trusted computer's other spaces: after its first
 `devices` of a link, and on pull-to-refresh, it signs `list_spaces` (Ask,
-"Any space on a computer") to every trusted computer online, and shows
+"Any space on a computer"; every page, "Listing a computer, paged") to
+every trusted computer online, and shows
 what they answer, without the spaces it already follows, under "On your
 computers" (docs/mobile.md "The list comes from the cloud"). A computer
 keeps its own list (its `fleet.follow:<rs_>` rows); from `my_spaces` it

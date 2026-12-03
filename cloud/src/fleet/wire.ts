@@ -57,6 +57,8 @@ import {
   MIRROR_RELAYED,
   NONCE_BYTES,
   PROTOCOL_VERSION,
+  MAX_LIST_CURSOR_CHARS,
+  MAX_LIST_LIMIT,
 } from './limits';
 
 export class BadMessage extends Error {
@@ -797,9 +799,16 @@ function anySpaceFields(op: Obj, kind: AnySpaceOp) {
   const id = (k: string) => str(op, k, MAX_ANY_SPACE_ID_CHARS);
   const text = (k: string) => chars(op, k, MAX_ANY_SPACE_TEXT_CHARS);
   switch (kind) {
-    case 'list_spaces':
+    case 'list_spaces': {
       optStr(op, 'project', 100);
+      // Paging (additive): the host's cursor, rows per page.
+      optStr(op, 'cursor', MAX_LIST_CURSOR_CHARS);
+      const n = optUint(op, 'limit');
+      if (n !== null && n > MAX_LIST_LIMIT) {
+        throw bad(`limit must be at most ${MAX_LIST_LIMIT}`);
+      }
       return;
+    }
     case 'read_space': {
       id('space');
       const n = optUint(op, 'messages');

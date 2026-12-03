@@ -15,6 +15,7 @@ import type {
 } from '../gen/fleet';
 import type { CloudOfferView } from '../ui/cloud';
 import type { SpaceMirror } from './mirror';
+import type { SubCounts } from './rules';
 
 export type { BlobRef } from '../gen/fleet';
 
@@ -266,9 +267,12 @@ export interface ComputerSpaceView {
   online: boolean;
   /**
    * Its live sub-spaces on that computer (any depth, parents first), as
-   * listed: shown in its screen's tree, counted on its row.
+   * listed by an older host or read with it (`read_space`): its screen's
+   * tree, counted on its row when `subCounts` isn't there.
    */
   subSpaces: MirroredSubSpace[];
+  /** Its live sub-spaces as its computer counts them (a paging host). */
+  subCounts?: SubCounts | null;
 }
 
 export interface FleetSnapshot {

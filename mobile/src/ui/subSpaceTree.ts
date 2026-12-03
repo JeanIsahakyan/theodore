@@ -183,7 +183,11 @@ export function subSpaceCounts(
 export function subSpaceSummary(
   subs: Parameters<typeof subSpaceCounts>[0],
 ): string | null {
-  const c = subSpaceCounts(subs);
+  return countsSummary(subSpaceCounts(subs));
+}
+
+/** Counts as `subSpaceSummary` says them; `null` with none. */
+export function countsSummary(c: SubSpaceCounts): string | null {
   if (c.total === 0) return null;
   const parts = [`${c.total} sub-space${c.total === 1 ? '' : 's'}`];
   if (c.running > 0) parts.push(`${c.running} running`);

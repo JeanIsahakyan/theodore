@@ -194,6 +194,10 @@ export const MAX_ANY_SPACE_ID_CHARS = 64;
 export const MAX_ANY_SPACE_TEXT_CHARS = 20_000;
 /** `read_space.messages` (the target's default: 10). */
 export const MAX_READ_MESSAGES = 50;
+/** `list_spaces.cursor`: the host's `<updated_at>:<id>`. */
+export const MAX_LIST_CURSOR_CHARS = 200;
+/** `list_spaces.limit` (the host's `LIST_SPACES_PAGE_MAX`). */
+export const MAX_LIST_LIMIT = 200;
 
 /**
  * Blobs (`src/fleet/blobs.ts`): an end-to-end encrypted file goes through

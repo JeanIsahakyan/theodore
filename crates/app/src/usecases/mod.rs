@@ -19,6 +19,7 @@ pub(crate) mod fleet_drafts;
 pub(crate) mod fleet_files;
 mod fleet_follow;
 pub(crate) mod fleet_host;
+mod fleet_list;
 mod fleet_mirror;
 pub(crate) mod fleet_origin;
 pub(crate) mod fleet_queue;

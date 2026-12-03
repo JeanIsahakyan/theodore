@@ -86,8 +86,9 @@ pub(crate) struct HostedAsk {
 }
 
 /// `v` within [`REPLY_VALUE_MAX_BYTES`] as it sits in the signed reply:
-/// the oldest messages go first, then the last spaces or files, then the
-/// longest text is halved, with a note.
+/// the oldest messages go first, then the last spaces, files or sub-spaces,
+/// then the longest text is halved, with a note. A `list_spaces` page fits
+/// already (`fleet_list`): its rows are never dropped here.
 pub(crate) fn fit_reply(mut v: Value) -> Value {
     let size = |v: &Value| {
         serde_json::to_string(v)
@@ -104,7 +105,7 @@ pub(crate) fn fit_reply(mut v: Value) -> Value {
             continue;
         }
         let mut dropped = false;
-        for key in ["spaces", "files"] {
+        for key in ["spaces", "files", "sub_spaces"] {
             if let Some(Value::Array(a)) = v.get_mut(key)
                 && a.len() > 1
             {
@@ -322,23 +323,13 @@ impl Core {
             v.map_err(|e| refuse(codes::INTERNAL, e.to_string()))
         };
         let value = match req.op.clone() {
-            RemoteOp::ListSpaces { project } => {
-                let mut list = self
-                    .spaces_list_for(None, project.as_deref(), false)
-                    .await
-                    .map_err(tool_refusal)?;
-                // The `rs_` id of a space hosted here for the fleet: the
-                // device that follows it under that id lists it once.
-                let by_local: std::collections::HashMap<String, String> = self
-                    .fleet()
-                    .hosted
-                    .iter()
-                    .map(|(rs, h)| (h.row.local_space.clone(), rs.clone()))
-                    .collect();
-                for item in &mut list.spaces {
-                    item.fleet_space = by_local.get(&item.space).cloned();
-                }
-                json(serde_json::to_value(list))?
+            RemoteOp::ListSpaces {
+                project,
+                cursor,
+                limit,
+            } => {
+                self.fleet_list_spaces(project.as_deref(), cursor.as_deref(), limit)
+                    .await?
             }
             RemoteOp::ReadSpace { space, messages } => {
                 let local = self.fleet_any_local(origin, &space);
@@ -347,7 +338,9 @@ impl Core {
                     .space_read_for(None, &local, n)
                     .await
                     .map_err(tool_refusal)?;
-                json(serde_json::to_value(read))?
+                // Its sub-spaces: a list names top-level spaces only.
+                let v = json(serde_json::to_value(read))?;
+                self.fleet_with_sub_tree(&local, v).await
             }
             RemoteOp::AskSpace { space, question } => {
                 let row = self.fleet_reach(origin, &space).await?;
