@@ -45,7 +45,7 @@ impl Core {
                     ))
                 })?;
             if !follows(listed.info.kind) {
-                let what = if listed.info.kind == DeviceKind::Daemon {
+                let what = if matches!(listed.info.kind, DeviceKind::Daemon | DeviceKind::Cloud) {
                     "is a server nobody sits at"
                 } else {
                     "isn't a phone, the web app or a computer"

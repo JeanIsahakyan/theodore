@@ -33,9 +33,13 @@ export const SendToAgent = observer(function SendToAgent({
     setBusy(true);
     try {
       await api.spaceSendFeedback({ space: space.id, items: [item] });
-      store.ephemeral.toast(`Sent to ${spaceTitle(space)}`, 'info', {
-        label: 'Open',
-        onAction: () => store.ui.go({ name: 'space', id: space.id }),
+      store.notify({
+        kind: 'info',
+        title: `Sent to ${spaceTitle(space)}`,
+        action: {
+          label: 'Open',
+          onAction: () => store.ui.go({ name: 'space', id: space.id }),
+        },
       });
     } catch {
       // toasted by api.ts

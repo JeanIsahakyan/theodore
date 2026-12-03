@@ -22,7 +22,7 @@
  * (`ui.render_crash`, docs/telemetry.md "Mobile") and offers Try again.
  */
 import '../src/global.css';
-import { Stack, type Href } from 'expo-router';
+import { Stack, router, type Href } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import * as SystemUI from 'expo-system-ui';
 import * as WebBrowser from 'expo-web-browser';
@@ -33,6 +33,7 @@ import { KeyboardProvider } from 'react-native-keyboard-controller';
 import { SafeAreaListener } from 'react-native-safe-area-context';
 import { Uniwind } from 'uniwind';
 import { applyThemeVars } from '../src/components/theme-vars';
+import { rememberUpgrade, takeUpgradeIntent } from '../src/plans/intent';
 import { AppProviders, useAuthState } from '../src/shell/AppProviders';
 import { ErrorBoundary } from '../src/telemetry/ErrorBoundary';
 import { usePalette, useScheme } from '../src/ui/theme';
@@ -45,6 +46,21 @@ initTheme();
 // the URL to the window that opened it (a no-op anywhere else).
 WebBrowser.maybeCompleteAuthSession();
 
+// Web: `/upgrade` opened signed out is remembered before the gate moves
+// the URL to /sign-in, and resumed after sign-in (src/plans/intent.ts).
+const web = process.env.EXPO_OS === 'web';
+if (web && typeof window !== 'undefined') {
+  try {
+    rememberUpgrade(
+      window.sessionStorage,
+      window.location.pathname,
+      window.location.search,
+    );
+  } catch {
+    // storage blocked: the user opens the link again after signing in
+  }
+}
+
 function Gate() {
   const { status } = useAuthState();
   const p = usePalette();
@@ -52,6 +68,17 @@ function Gate() {
   useEffect(() => {
     void SystemUI.setBackgroundColorAsync(p.background).catch(() => {});
   }, [p.background]);
+  useEffect(() => {
+    if (!web || status !== 'signed_in') return;
+    try {
+      const to = takeUpgradeIntent(window.sessionStorage);
+      if (to && !window.location.pathname.startsWith('/upgrade')) {
+        router.replace(to as Href);
+      }
+    } catch {
+      // storage blocked
+    }
+  }, [status]);
   if (status === 'loading') {
     return (
       <View

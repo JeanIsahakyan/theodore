@@ -81,7 +81,10 @@ export function levelsOf(
   model: FleetModelView | null,
 ): string[] {
   const own = model?.efforts ?? [];
-  return agent.id === 'claude' && own.length > 0 && !own.includes(ULTRACODE)
+  return agent.id === 'claude' &&
+    !agent.effortCapped &&
+    own.length > 0 &&
+    !own.includes(ULTRACODE)
     ? [...own, ULTRACODE]
     : own;
 }

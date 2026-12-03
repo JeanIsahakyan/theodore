@@ -28,6 +28,13 @@ import {
   takesEffort,
 } from './agentModel';
 import { useAgentModels } from './useAgentModels';
+import {
+  agentBlock,
+  effortBlock,
+  modelBlock,
+  setBy,
+  type PolicyBlock,
+} from './team/policy';
 
 /** Claude Code's multi-agent mode, past Max: spaces only (`spaces.rs`). */
 export const ULTRACODE = 'ultracode';
@@ -135,27 +142,36 @@ function ModelItems({
   agent,
   models,
   current,
+  refused,
 }: {
   agent: AgentId;
   models: AgentModel[];
   current: string | null;
+  /** The org's hint on a model its policy refuses ("Set by Acme"). */
+  refused?: (agent: AgentId, model: string) => string | null;
 }) {
-  return models.map((m) => (
-    <Dropdown.Item
-      key={pickKey(agent, m.id)}
-      id={pickKey(agent, m.id)}
-      textValue={m.label}
-      className="gap-2"
-    >
-      <span className="flex min-w-0 flex-1 flex-col">
-        <span className="truncate">{m.label}</span>
-        {m.description && (
-          <span className="truncate text-xs text-muted">{m.description}</span>
-        )}
-      </span>
-      {m.id === current && <Check className="size-3.5 shrink-0" />}
-    </Dropdown.Item>
-  ));
+  return models.map((m) => {
+    const why = refused?.(agent, m.id) ?? null;
+    return (
+      <Dropdown.Item
+        key={pickKey(agent, m.id)}
+        id={pickKey(agent, m.id)}
+        textValue={m.label}
+        isDisabled={why != null}
+        className="gap-2"
+      >
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className="truncate">{m.label}</span>
+          {(why ?? m.description) && (
+            <span className="truncate text-xs text-muted">
+              {why ?? m.description}
+            </span>
+          )}
+        </span>
+        {m.id === current && <Check className="size-3.5 shrink-0" />}
+      </Dropdown.Item>
+    );
+  });
 }
 
 export const AgentMenu = observer(function AgentMenu({
@@ -170,6 +186,7 @@ export const AgentMenu = observer(function AgentMenu({
   effortOf,
   onPickEffort,
   host,
+  policed,
 }: {
   /** Offered: installed, enabled and not signed out. */
   agents: AgentId[];
@@ -194,8 +211,21 @@ export const AgentMenu = observer(function AgentMenu({
   effortOf?: (agent: AgentId) => string | null;
   /** An effort picked or cycled here: instead of the agent's setting. */
   onPickEffort?: (agent: AgentId, effort: string) => void;
+  /** A space's box: agents, models and efforts the org's cached policy
+   *  refuses are shown disabled, "Set by <org>" (docs/team.md). */
+  policed?: boolean;
 }) {
   const store = useRootStore();
+  const policy = policed ? store.team.policy : null;
+  const org = store.team.orgName;
+  const agentRefused = (a: AgentId): string | null =>
+    policy && agentBlock(org, policy, a) ? setBy(org) : null;
+  const modelRefused = (a: AgentId, model: string): string | null =>
+    policy && (agentBlock(org, policy, a) ?? modelBlock(org, policy, model))
+      ? setBy(org)
+      : null;
+  const effortRefused = (effort: string): boolean =>
+    !!policy && effortBlock(org, policy, effort) != null;
   const ui = useUi();
   const chip = useRef<HTMLSpanElement>(null);
   const local = useAgentModels(host ? [] : agents);
@@ -221,12 +251,25 @@ export const AgentMenu = observer(function AgentMenu({
     );
   }
   const cur = primary ? now[primary] : undefined;
+  // What runs now, refused by the org: the chip says why.
+  const curBlock: PolicyBlock | null =
+    policy && primary
+      ? (agentBlock(org, policy, primary) ??
+        modelBlock(org, policy, cur?.model?.id ?? null) ??
+        effortBlock(org, policy, cur?.effort ?? null))
+      : null;
   const levels = useMemo(
     () =>
       ultracode && primary === 'claude' && cur?.efforts.length
         ? [...cur.efforts, ULTRACODE]
         : (cur?.efforts ?? []),
     [cur?.efforts, primary, ultracode],
+  );
+  // ⌘⇧/ skips the levels the org refuses.
+  const cycle = useMemo(
+    () =>
+      policy ? levels.filter((l) => !effortBlock(org, policy, l)) : levels,
+    [levels, policy, org],
   );
 
   // What's shown is what runs: once its catalog is in, an agent with no
@@ -265,7 +308,7 @@ export const AgentMenu = observer(function AgentMenu({
 
   // ⌘⇧/ in the box this chip sits in: the next effort.
   useEffect(() => {
-    if (!primary || !levels.length || isDisabled) return;
+    if (!primary || !cycle.length || isDisabled) return;
     const onKey = (e: KeyboardEvent) => {
       if (!(e.metaKey && e.shiftKey && e.code === 'Slash')) return;
       const active = document.activeElement;
@@ -278,7 +321,7 @@ export const AgentMenu = observer(function AgentMenu({
           const at =
             own.effortOf?.(primary) ??
             (own.shown !== undefined ? own.shown : rawEffort(store, primary));
-          const next = nextEffort(at, levels);
+          const next = nextEffort(at, cycle);
           if (own.onPickEffort && next) own.onPickEffort(primary, next);
           else if (own.shown === undefined) {
             setAgentEffort(store, primary, next);
@@ -289,7 +332,7 @@ export const AgentMenu = observer(function AgentMenu({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [store, primary, levels, isDisabled]);
+  }, [store, primary, cycle, isDisabled]);
 
   const switchTo = (agent: AgentId) => {
     if (agent !== primary) onSelect(agent);
@@ -336,9 +379,9 @@ export const AgentMenu = observer(function AgentMenu({
           isDisabled={isDisabled}
           // Squeezed by a running turn's Stop / Queue / Send now, it keeps
           // enough room for a short model name, never a bare chevron.
-          className="min-w-[6.5rem] shrink gap-1.5 rounded-full px-3 text-xs"
+          className={`min-w-[6.5rem] shrink gap-1.5 rounded-full px-3 text-xs ${curBlock ? 'policy-blocked text-warning' : ''}`}
         >
-          <span className="min-w-0 truncate">
+          <span className="min-w-0 truncate" title={curBlock?.message}>
             {primary ? (cur?.model?.label ?? AGENT_NAME[primary]) : 'agent'}
             {cur?.effort && (
               <span className="agent-effort text-muted">
@@ -363,16 +406,18 @@ export const AgentMenu = observer(function AgentMenu({
               .filter((a) => now[a]?.model)
               .map((a) => {
                 const r = now[a]!;
+                const why = agentRefused(a);
                 return (
                   <Dropdown.Item
                     key={a}
                     id={`use:${a}`}
                     textValue={r.model!.label}
+                    isDisabled={why != null}
                     className="items-baseline gap-2"
                   >
                     <span className="min-w-0 truncate">{r.model!.label}</span>
                     <span className="min-w-0 flex-1 truncate text-xs text-muted">
-                      {r.effort ? effortLabel(r.effort) : ''}
+                      {why ?? (r.effort ? effortLabel(r.effort) : '')}
                     </span>
                     {a === primary && (
                       <Check className="size-3.5 shrink-0 self-center" />
@@ -428,6 +473,7 @@ export const AgentMenu = observer(function AgentMenu({
                             agent={a}
                             models={list.filter((m) => !m.older)}
                             current={current}
+                            refused={policy ? modelRefused : undefined}
                           />
                           {older.length ? (
                             <Dropdown.SubmenuTrigger>
@@ -450,6 +496,7 @@ export const AgentMenu = observer(function AgentMenu({
                                     agent={a}
                                     models={older}
                                     current={current}
+                                    refused={policy ? modelRefused : undefined}
                                   />
                                 </Dropdown.Menu>
                               </Dropdown.Popover>
@@ -484,10 +531,16 @@ export const AgentMenu = observer(function AgentMenu({
                         key={l}
                         id={l}
                         textValue={effortLabel(l)}
+                        isDisabled={effortRefused(l)}
                         className="gap-2"
                       >
                         <span className="flex min-w-0 flex-1 flex-col">
                           <span>{effortLabel(l)}</span>
+                          {effortRefused(l) && (
+                            <span className="text-xs text-muted">
+                              {setBy(org)}
+                            </span>
+                          )}
                           {l === ULTRACODE && (
                             <span className="text-xs text-muted">
                               Several agents · uses far more

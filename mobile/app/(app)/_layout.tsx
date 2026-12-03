@@ -1,7 +1,7 @@
 /**
  * The signed-in shell: the drawer (web: the sidebar) around a stack with
  * Home (`/`, a new space) at its root. Groups don't change URLs: `/`,
- * `/space/<id>`, `/devices`, `/settings` (its pages `/settings/organization`,
+ * `/space/<id>`, `/computer/<device>/<id>`, `/devices`, `/upgrade` (web: Checkout; native: back to settings), `/settings` (its pages `/settings/organization`,
  * `/settings/device`, `/settings/about`, `/settings/collected`); `/start`
  * redirects to `/`.
  *
@@ -13,6 +13,8 @@
  *                          └─ push ─▶ settings/organization | device | about
  *      ── Send / drawer ─▶ space/[id]: a fade, no edge swipe back, the main
  *                          header (☰, not Back); Android Back ─▶ Home
+ *      ── drawer ─▶ computer/[device]/[space]: a computer's space this phone
+ *                  doesn't follow, a root screen like space/[id] (☰)
  * notification / deep link ─▶ space/[id] over Home (the anchor)
  * space link https://theodore.cloud/s/<id> (or theodore-mobile://s/<id>)
  *     ─▶ s/[id]: the space by its id on its host ─▶ replaced with space/[id],
@@ -25,7 +27,7 @@
  * a file path in a reply, a file on your bubble ─▶ push file/[space]?path=… (Back)
  * ```
  *
- * Headers: Home's and a space's are `MainHeader` (menu, questions, new
+ * Headers: Home's and a space's (its own or a computer's) are `MainHeader` (menu, questions, new
  * space; iOS bar items, Android a Material 3 top app bar, web the JS
  * header). Pushed
  * screens use `PushedHeader` (a Material top app bar on Android), except
@@ -133,11 +135,24 @@ export default function AppLayout() {
             options={{ ...home, title: 'Space', animation: 'fade' }}
           />
           <Stack.Screen
+            name="automation/index"
+            options={{ ...home, title: 'Automation', animation: 'fade' }}
+          />
+          <Stack.Screen
+            name="automation/link"
+            options={{ ...home, title: 'Automation', animation: 'fade' }}
+          />
+          <Stack.Screen
+            name="computer/[device]/[space]"
+            options={{ ...home, title: 'Space', animation: 'fade' }}
+          />
+          <Stack.Screen
             name="sub-space/[space]/[child]"
             options={pushed('Sub-space')}
           />
           <Stack.Screen name="file/[space]" options={pushed('File')} />
           <Stack.Screen name="devices" options={pushed('Devices')} />
+          <Stack.Screen name="upgrade" options={pushed('Upgrade')} />
           <Stack.Screen name="settings/index" options={pushed('Settings')} />
           <Stack.Screen
             name="settings/organization"
@@ -148,6 +163,7 @@ export default function AppLayout() {
             options={pushed('This device')}
           />
           <Stack.Screen name="settings/about" options={pushed('About')} />
+          <Stack.Screen name="settings/cloud" options={pushed('Cloud')} />
           <Stack.Screen
             name="settings/collected"
             options={pushed("What's collected")}

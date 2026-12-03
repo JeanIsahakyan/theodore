@@ -320,7 +320,12 @@ impl Core {
         // Already written by the CLI: it goes before anything queued.
         self.start_follow_up_boxed(space).await;
         match end {
-            TurnEnd::Done => self.drain_queue(space).await,
+            TurnEnd::Done => {
+                self.drain_queue(space).await;
+                // Started by automation: ships by itself once idle with
+                // changes (docs/spaces.md "Started by automation").
+                self.spawn_auto_ship(space);
+            }
             TurnEnd::Interrupted(reason) => {
                 if let Ok(queue) = self.queued_messages(space).await
                     && !queue.is_empty()
@@ -515,8 +520,9 @@ impl Core {
         };
         let worktree = std::path::PathBuf::from(&space.worktree);
         let claude_home = &self.0.deps.claude_home;
+        let org = self.team_org_skills_dir();
         let ask = crate::usecases::skills::expand_skill(&text, |id| {
-            crate::usecases::skills::space_skill_content(id, &worktree, claude_home)
+            crate::usecases::skills::space_skill_content(id, &worktree, claude_home, org.as_deref())
         })
         .unwrap_or_else(|| text.clone());
         let id = uuid::Uuid::new_v4().to_string();

@@ -6,6 +6,7 @@
 
 pub mod account;
 pub mod agent;
+pub mod automation;
 pub mod clock;
 pub mod code_intel;
 pub mod command;
@@ -21,12 +22,14 @@ pub mod secrets;
 pub mod space_agent_tools;
 pub mod space_tools;
 pub mod store;
+pub mod team;
 pub mod terminal;
 pub mod updater;
 pub mod worktree_lease;
 
 pub use account::*;
 pub use agent::*;
+pub use automation::*;
 pub use clock::*;
 pub use code_intel::*;
 pub use command::*;
@@ -41,6 +44,7 @@ pub use secrets::*;
 pub use space_agent_tools::*;
 pub use space_tools::*;
 pub use store::*;
+pub use team::*;
 pub use terminal::*;
 pub use updater::*;
 pub use worktree_lease::*;

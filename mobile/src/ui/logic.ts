@@ -4,6 +4,7 @@
  * the desktop so both read the same.
  */
 import type { FleetMode } from '../gen/fleet';
+import { LIMIT_REACHED, limitPrompt } from '../plans/plan';
 import type {
   FleetDeviceView,
   QuestionView,
@@ -74,11 +75,12 @@ export function modeRows(
 
 /** Devices a space can start on from here: not this one, a computer
  *  (desktop / daemon) you trust, online, taking remote spaces, with a
- *  project to offer. */
+ *  project to offer; then Theodore Cloud once trusted, with a repository
+ *  (docs/cloud-spaces.md "Desktop and phone"), never first. */
 export function startableDevices(
   devices: readonly FleetDeviceView[],
 ): FleetDeviceView[] {
-  return devices.filter(
+  const computers = devices.filter(
     (d) =>
       !d.thisDevice &&
       (d.kind === 'desktop' || d.kind === 'daemon') &&
@@ -87,6 +89,11 @@ export function startableDevices(
       d.acceptsRemote &&
       d.projects.length > 0,
   );
+  const cloud = devices.filter(
+    (d) =>
+      !d.thisDevice && d.kind === 'cloud' && d.trusted && d.projects.length > 0,
+  );
+  return [...computers, ...cloud];
 }
 
 /** Devices as listed: this one first, then online, then by name. */
@@ -265,6 +272,11 @@ const FLEET_HINTS: Record<string, string> = {
   'fleet.unknown_space': 'That space isn’t on that computer anymore.',
   'fleet.agent_unavailable':
     'That computer doesn’t offer this agent, model or effort any more. Pick another.',
+  'fleet.quota_exceeded':
+    'Out of cloud hours, or too many cloud spaces running. See Settings → Cloud.',
+  'fleet.cloud_unavailable': "The cloud couldn't start this space.",
+  'team.policy_blocked':
+    "Your organization's policy caps your cloud hours. Ask an admin to raise it.",
 };
 
 /** The refusal code in a thrown value (`fleet.offline`), else `null`:
@@ -273,14 +285,26 @@ export function refusalCode(e: unknown): string | null {
   const own = (e as { code?: unknown } | null)?.code;
   if (typeof own === 'string' && own) return own;
   const raw = e instanceof Error ? e.message : typeof e === 'string' ? e : '';
-  return /\bfleet\.[a-z_]+/.exec(raw)?.[0] ?? null;
+  return /\b(?:fleet|plan)\.[a-z_]+/.exec(raw)?.[0] ?? null;
 }
 
-/** Any thrown value as a sentence; a fleet refusal by what to do about it. */
-export function errorText(e: unknown): string {
+/**
+ * Any thrown value as a sentence; a fleet refusal by what to do about it.
+ * A plan limit (`plan.limit_reached`, docs/mobile.md "Plan and billing")
+ * reads as its own text; off iOS the pricing link stays on it, on iOS
+ * (App Store 3.1.1) it is text only.
+ */
+export function errorText(
+  e: unknown,
+  os: string = process.env.EXPO_OS ?? 'web',
+): string {
   const raw = e instanceof Error ? e.message : typeof e === 'string' ? e : null;
   if (raw === null) return 'Something went wrong. Try again.';
   const code = refusalCode(raw);
+  if (code === LIMIT_REACHED) {
+    const { text, upgradeUrl } = limitPrompt(raw, os);
+    return upgradeUrl ? `${text} ${upgradeUrl}` : text;
+  }
   return (code && FLEET_HINTS[code]) || raw;
 }
 
@@ -294,6 +318,7 @@ export const KIND_LABEL: Record<string, string> = {
   mobile: 'Phone',
   web: 'Browser',
   mcp: 'Claude via cloud',
+  cloud: 'Theodore Cloud',
 };
 
 export const kindLabel = (kind: string): string => KIND_LABEL[kind] ?? kind;
@@ -315,6 +340,7 @@ export const KIND_GLYPH: Record<string, string> = {
   daemon: '\u{1F5C4}',
   mobile: '\u{1F4F1}',
   web: '\u{1F310}',
+  cloud: '\u{2601}',
 };
 
 export const kindGlyph = (kind: string): string =>

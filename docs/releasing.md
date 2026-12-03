@@ -286,7 +286,7 @@ or `beta` and never to staging (`effective_channel` in
 ## Graceful update: agents keep working
 
 The updater downloads and installs on disk in the background; the restart
-is the user's (the "Restart to update" pill, Settings → Updates, the
+is the user's (the notification island's "Restart to update", Settings → Updates, the
 update notification) or an agent's for the user (`theodore_update`). A
 restart never kills a running agent turn: the core pauses every turn,
 marks its space, and the next launch resumes each where it stopped
@@ -325,7 +325,7 @@ pauses on the spot before anything is torn down.
 | `restart.rs` | `pause_then`: the one question every quit asks (turns running and not paused yet? pause, then exit; a pause under way is joined, never doubled); `restart_after_pausing` (update), `exit_after_pausing` (`ExitRequested`: the exit waits for the pause, then comes again), `pause_before_teardown` (`Exit` without a pause first) |
 | `terminate.rs` | macOS `applicationShouldTerminate:` (above); nothing elsewhere |
 | `quit.rs` | SIGTERM / SIGINT: pause (its own deadline), stop the spaces' commands (≤ 4 s), telemetry (≤ 3 s), exit; a second signal exits at once |
-| a host write still queued (outbox) | holds "Restart to update" off as before; the pill asks again every few seconds |
+| a host write still queued (outbox) | holds "Restart to update" off as before; the island asks again every few seconds |
 | a nightly, the sandbox | no updater: `theodore_version` says `unavailable` and why, `theodore_update` does nothing |
 
 ## Linux builds

@@ -88,14 +88,14 @@ export const SendAllToAgentFooter = observer(function SendAllToAgentFooter({
     setBusy(true);
     try {
       await api.spaceSendFeedback({ space: space.id, items });
-      store.ephemeral.toast(
-        `Sent ${plural(items.length, 'item')} to ${spaceTitle(space)}`,
-        'info',
-        {
+      store.notify({
+        kind: 'info',
+        title: `Sent ${plural(items.length, 'item')} to ${spaceTitle(space)}`,
+        action: {
           label: 'Open',
           onAction: () => store.ui.go({ name: 'space', id: space.id }),
         },
-      );
+      });
     } catch {
       // toasted by api.ts
     } finally {

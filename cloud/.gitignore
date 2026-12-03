@@ -3,3 +3,4 @@ node_modules/
 # Local secrets for `wrangler dev` (WORKOS_API_KEY). Never commit.
 .dev.vars
 .dev.vars.*
+wrangler.deploy.toml

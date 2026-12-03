@@ -135,7 +135,7 @@ describe('MergedChip', () => {
     await click(item('Continue on a new branch'));
     await settle();
     expect(calls('continue_space')).toEqual([{ space: 's1' }]);
-    expect(store.ephemeral.toasts.map((t) => t.text)).toContain(
+    expect(store.island.items.map((t) => t.title)).toContain(
       'Continuing on ada/rate-limits-2',
     );
     expect(document.querySelector('[role="menu"]')).toBeNull();

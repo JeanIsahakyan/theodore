@@ -16,6 +16,11 @@ import { requestNewSpace } from '../state/compose';
 export const spaceHref = (id: string): Href =>
   `/space/${encodeURIComponent(id)}` as Href;
 
+/** `/computer/<device>/<id>`: a computer's own space this phone doesn't
+ *  follow, by its local id there. A root screen like a space (☰, no Back). */
+export const computerSpaceHref = (device: string, space: string): Href =>
+  `/computer/${encodeURIComponent(device)}/${encodeURIComponent(space)}` as Href;
+
 /** `/sub-space/<space>/<child>`: a sub-space of a followed space, by its
  *  local id on the host (docs/mobile.md "Sub-spaces"). Pushed with Back. */
 export const subSpaceHref = (space: string, child: string): Href =>

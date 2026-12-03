@@ -198,6 +198,8 @@ export function runsByReply(
 }
 
 export const LAYER_LABEL: Record<ConfigLayer, string> = {
+  /** The team org's config: the lowest layer (docs/team.md). */
+  org: 'org config',
   global: 'global',
   repo: 'repo',
   local: 'local',

@@ -61,6 +61,8 @@ const SOURCES: {
     match: (s) => s.source === '~/.claude/skills',
   },
   { id: 'builtin', title: 'Built-in', match: (s) => s.source === 'built-in' },
+  /** The team org's skills (`org:<name>`, docs/team.md). */
+  { id: 'org', title: 'Organization', match: (s) => s.source === 'org' },
 ];
 
 // ── skills editor: open a skill, edit SKILL.md, save or fork ────────────

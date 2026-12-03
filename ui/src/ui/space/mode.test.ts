@@ -43,7 +43,7 @@ beforeEach(() => {
   spaces = observable.array<Space>([], { deep: false });
   store = {
     ui: new UiStore(),
-    ephemeral: { toast: vi.fn() },
+    notify: vi.fn(),
     models: {
       spaces: {
         all: () => spaces,
@@ -73,7 +73,11 @@ describe('a click on a space notification', () => {
     store.ui.go({ name: 'inbox' });
     transport.emit('open-space', 'gone');
     expect(store.ui.route).toEqual({ name: 'inbox' });
-    expect(store.ephemeral.toast).toHaveBeenCalledWith(SPACE_NOT_HERE, 'warn');
+    expect(store.notify).toHaveBeenCalledWith({
+      kind: 'info',
+      warn: true,
+      title: SPACE_NOT_HERE,
+    });
     off();
   });
 

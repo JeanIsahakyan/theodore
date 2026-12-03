@@ -109,10 +109,14 @@ import {
   sealBlob,
   validateBlobRef,
 } from './blob';
+import { isCloud, uiCloudOffer } from '../ui/cloud';
 import { createBlobStore, type BlobStore } from './blob-store';
 import {
   computerRows,
+  allPages,
+  carriedListing,
   nestedFleetSpaces,
+  withSubTree,
   type ComputerListing,
 } from './computers';
 import { FleetError } from './errors';
@@ -150,8 +154,12 @@ import { defaultPlatform } from './platform';
 import type { FleetPlatform, FleetSocket } from './platform-types';
 import {
   cloudSpaceOf,
+  COMPUTER_PAGES_MAX,
+  COMPUTER_SPACES_MAX,
+  listedPageOf,
   listedSpacesOf,
   listedWire,
+  subTreeOf,
   type ListedSpace,
   ERROR_TEXT_MAX,
   LINES_KEPT,
@@ -188,7 +196,7 @@ import type {
 
 export { FleetError } from './errors';
 
-export const PROTOCOL_VERSION = 14;
+export const PROTOCOL_VERSION = 15;
 /**
  * A subscription the cloud refused (`fleet.not_yours` naming the space: it
  * lost the space, or it is hosted for this device's earlier id) is tried
@@ -646,19 +654,34 @@ export function createFleetClient(
     const views: FleetDeviceView[] = devices.map((d) => {
       const pin = pinned.get(d.device_id);
       const trusted = !!pin && pin.publicKey === d.public_key;
+      const kind = String(d.info?.kind ?? '');
+      // Theodore Cloud (docs/cloud-spaces.md): always there, a daemon's
+      // rules, only the agents whose token is in the vault.
+      const cloud = isCloud(kind) ? uiCloudOffer(d.info?.cloud) : null;
+      const listed =
+        d.info?.accepts_remote === true || isCloud(kind)
+          ? uiAgents(d.info?.agents)
+          : [];
       return {
         deviceId: d.device_id,
         name: nameOf(d),
-        kind: String(d.info?.kind ?? ''),
+        kind,
         os: String(d.info?.os ?? ''),
-        online: d.online === true,
-        acceptsRemote: d.info?.accepts_remote === true,
-        maxMode: isMode(d.info?.max_mode) ? d.info.max_mode : 'ask',
+        online: isCloud(kind) || d.online === true,
+        acceptsRemote: d.info?.accepts_remote === true || isCloud(kind),
+        maxMode: isMode(d.info?.max_mode)
+          ? d.info.max_mode
+          : isCloud(kind)
+            ? 'run'
+            : 'ask',
         projects: Array.isArray(d.info?.projects)
           ? d.info.projects.map((p) => ({ id: p.id, name: p.name }))
           : [],
         // Only from a host that takes remote spaces (docs/fleet.md).
-        agents: d.info?.accepts_remote === true ? uiAgents(d.info.agents) : [],
+        agents: cloud
+          ? listed.filter((a) => cloud.agentsConnected.includes(a.id))
+          : listed,
+        ...(isCloud(kind) ? { cloud } : {}),
         publicKey: d.public_key,
         fingerprint: fingerprint(d.public_key),
         trusted,
@@ -1748,15 +1771,37 @@ export function createFleetClient(
         await Promise.all(
           online.map(async (d) => {
             try {
-              const value = await boundedBy(
-                steerOn(d.device_id, { op: 'list_spaces', project: null }),
-                hostBound,
+              // Every page (docs/mobile.md "Every space of a computer"),
+              // each within the bound; the rows change once all arrived.
+              const { spaces, complete } = await allPages(
+                async (cursor) =>
+                  listedPageOf(
+                    await boundedBy(
+                      steerOn(
+                        d.device_id,
+                        cursor === null
+                          ? { op: 'list_spaces', project: null }
+                          : { op: 'list_spaces', project: null, cursor },
+                      ),
+                      hostBound,
+                    ),
+                  ),
+                COMPUTER_SPACES_MAX,
+                COMPUTER_PAGES_MAX,
               );
               if (!live()) return;
+              const prev = computers.get(d.device_id)?.spaces ?? [];
+              // A page that failed after the first: the rows it would have
+              // named stay as they were.
+              const seen = new Set(spaces.map((s) => s.space));
+              const rest = complete
+                ? []
+                : prev.filter((s) => !s.parent && !seen.has(s.space));
               computers.set(d.device_id, {
                 hostName: pinned.get(d.device_id)!.name,
-                spaces: listedSpacesOf(value),
+                spaces: carriedListing(prev, [...spaces, ...rest]),
               });
+              if (!complete) failed.push(pinned.get(d.device_id)!.name);
             } catch {
               // Refused (not trusted there, too old) or away: its last
               // rows stay; a pull-to-refresh says so.
@@ -2419,7 +2464,8 @@ export function createFleetClient(
       const target = devices.find((d) => d.device_id === req.deviceId);
       if (!target)
         throw new FleetError(`device ${req.deviceId} isn't in the fleet`);
-      if (!hosts(target.info.kind)) {
+      const toCloud = isCloud(String(target.info.kind));
+      if (!hosts(target.info.kind) && !toCloud) {
         throw new FleetError('only a computer can run spaces');
       }
       const pin = await pins.get(target.device_id);
@@ -2480,6 +2526,8 @@ export function createFleetClient(
             effort: req.effort ?? null,
             depth: 0,
             attachments: checkedAttachments(req.attachments),
+            // Theodore Cloud's size; a computer never gets one.
+            ...(toCloud && req.machine ? { machine: req.machine } : {}),
           },
           true,
         ));
@@ -2711,6 +2759,15 @@ export function createFleetClient(
       const read = spaceReadOf(value, id);
       if (!read)
         throw new FleetError("the host's answer wasn't about that space");
+      // A computer's space: its sub-spaces, which a paging host's list
+      // only counts, go under it for its screen's tree.
+      const tree = subTreeOf(value);
+      const c = computers.get(hostDevice);
+      if (tree && c && c.spaces.some((s) => s.space === id)) {
+        c.spaces = withSubTree(c.spaces, id, tree);
+        publishSpaces();
+        saveComputers();
+      }
       return read;
     },
 

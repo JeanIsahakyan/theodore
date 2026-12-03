@@ -304,7 +304,7 @@ describe('ProjectLanguages', () => {
     );
     expect(dialog()).not.toBeNull();
     // Not toasted: the dialog says it.
-    expect(store.ephemeral.toasts).toHaveLength(0);
+    expect(store.island.items).toHaveLength(0);
   });
 
   it('explains when code intelligence is off', async () => {

@@ -1,7 +1,8 @@
 /**
  * A project's own settings: the route `project-settings`, reached from the
  * workspace switcher. Same shell as Settings — Back with Esc, the project's
- * name, a left menu — with four sections: General (the settings effective
+ * name, a left menu — with these sections (Automation, docs/automation.md,
+ * only where a cloud exists, on a GitHub project): General (the settings effective
  * for the project, remove), Languages (`ProjectLanguages`), Spaces (the
  * config as it applies and the project's own space settings,
  * `ProjectSpaces`) and Config (the config file's editor, `ConfigEditor`).
@@ -11,6 +12,7 @@ import {
   ArrowLeft,
   Code,
   FileText,
+  ListCheck,
   Sliders,
   Sparkles,
 } from '@gravity-ui/icons';
@@ -28,6 +30,7 @@ import { AI_KEYS, AI_TITLE, SOURCE_NOTE, effectiveOf } from '../Settings';
 import { ConfigEditor } from './ConfigEditor';
 import { ProjectLanguages } from './ProjectLanguages';
 import { ProjectSpaces } from './ProjectSpaces';
+import { ProjectAutomation } from '../automation/ProjectAutomation';
 
 export const SECTION_INFO: Record<
   ProjectSettingsSection,
@@ -47,6 +50,11 @@ export const SECTION_INFO: Record<
     title: 'Spaces',
     sub: 'The commands this project’s spaces run, and its own limits and auto-archive.',
     icon: <Sparkles />,
+  },
+  automation: {
+    title: 'Automation',
+    sub: 'Whether automation works on this repo, where its runs go, and its schedules.',
+    icon: <ListCheck />,
   },
   config: {
     title: 'Config',
@@ -78,6 +86,7 @@ export const ProjectSettingsNav = observer(function ProjectSettingsNav({
   project: string;
   section: ProjectSettingsSection;
 }) {
+  const store = useRootStore();
   const ui = useUi();
   const { project } = useRouteProject(id);
   // Esc leaves, as the hint by "Back" says (inputs and dialogs keep their
@@ -134,7 +143,13 @@ export const ProjectSettingsNav = observer(function ProjectSettingsNav({
           }}
           className="min-h-0 flex-1 overflow-auto px-2 pb-3"
         >
-          {PROJECT_SETTINGS_SECTIONS.map((s) => (
+          {PROJECT_SETTINGS_SECTIONS.filter(
+            // Automation: only where a cloud exists, on a GitHub project.
+            (s) =>
+              s !== 'automation' ||
+              ((store.fleet.available || store.automation.available) &&
+                project.repo.host === 'github'),
+          ).map((s) => (
             <ListBox.Item
               key={s}
               id={s}
@@ -270,6 +285,8 @@ export const ProjectSettingsPage = observer(function ProjectSettingsPage({
               <ProjectLanguages key={project.id} project={project} />
             ) : section === 'spaces' ? (
               <ProjectSpaces key={project.id} project={project} />
+            ) : section === 'automation' ? (
+              <ProjectAutomation key={project.id} project={project} />
             ) : (
               <ConfigEditor key={project.id} project={project} />
             )}

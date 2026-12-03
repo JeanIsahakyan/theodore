@@ -21,6 +21,7 @@
  */
 import { Text, View } from 'react-native';
 import type { FleetDeviceView } from '../../fleet/types';
+import { CLOUD_TRUST_NOTE, isCloud } from '../../ui/cloud';
 import {
   deviceLine,
   deviceSummary,
@@ -35,9 +36,11 @@ import { McpAutoControl } from './mcp-auto';
 
 const android = process.env.EXPO_OS === 'android';
 
-/** A device kind's symbol (desktop | daemon | mobile | web | mcp). */
+/** A device kind's symbol (desktop | daemon | mobile | web | mcp | cloud). */
 export function kindSymbol(kind: string): SymbolName {
   switch (kind) {
+    case 'cloud':
+      return 'cloud';
     case 'daemon':
       return 'server';
     case 'mobile':
@@ -130,7 +133,9 @@ export function DeviceCard({ device }: { device: FleetDeviceView }) {
           </View>
         ) : (
           <Text className="flex-1 text-[13px] leading-snug text-muted-foreground">
-            Not trusted yet
+            {isCloud(device.kind)
+              ? `Not trusted yet. ${CLOUD_TRUST_NOTE}`
+              : 'Not trusted yet'}
           </Text>
         )}
         {device.trusted ? (

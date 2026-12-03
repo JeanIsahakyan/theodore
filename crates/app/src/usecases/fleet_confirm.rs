@@ -104,7 +104,7 @@ impl Core {
         if self.fleet_auto_covers(pin, mode) {
             return Ok(());
         }
-        if self.fleet_kind() == DeviceKind::Daemon {
+        if self.fleet_nobody_here() {
             return Err(denied(
                 "nobody sits at this device to allow an edit or run from Claude via the cloud",
             ));
@@ -132,7 +132,7 @@ impl Core {
             );
             return Ok(false);
         }
-        if self.fleet_kind() == DeviceKind::Daemon {
+        if self.fleet_nobody_here() {
             return Err(denied(
                 "nobody sits at this device to allow an edit or run from Claude via the cloud",
             ));
@@ -168,7 +168,7 @@ impl Core {
             );
             return Ok(false);
         }
-        if self.fleet_kind() == DeviceKind::Daemon {
+        if self.fleet_nobody_here() {
             return Err(denied(
                 "nobody sits at this device to allow an edit or run from Claude via the cloud",
             ));

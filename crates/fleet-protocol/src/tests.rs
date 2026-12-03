@@ -5,7 +5,14 @@ fn every_code_is_listed_once_and_looks_like_one() {
     let mut seen = std::collections::HashSet::new();
     for (name, code) in codes::ALL {
         assert!(seen.insert(*code), "{code} listed twice");
-        assert!(code.starts_with("fleet."), "{name}: {code}");
+        // The plan code and the team policy code are shared with the
+        // cloud's HTTP refusals.
+        assert!(
+            code.starts_with("fleet.")
+                || *code == codes::LIMIT_REACHED
+                || *code == codes::TEAM_POLICY_BLOCKED,
+            "{name}: {code}"
+        );
     }
     assert!(seen.contains(codes::DENIED));
 }
@@ -28,8 +35,149 @@ fn req(origin: &str) -> RemoteRequest {
             parent: None,
             depth: 0,
             attachments: vec![],
+            machine: None,
+            source: StartSource::default(),
         },
     }
+}
+
+fn source() -> SpaceSource {
+    SpaceSource {
+        kind: SourceKind::Github,
+        url: "https://github.com/acme/widgets/issues/12".into(),
+        title: "acme/widgets#12: Fix login".into(),
+        repo: "acme/widgets".into(),
+        branch: None,
+        base: Some("main".into()),
+        ship: ShipAction::DraftPr,
+        run_id: "run_1".into(),
+    }
+}
+
+/// The JSON body of `req("dev_a")` as protocol 13 sent it.
+const START_V13: &str = r#"{"req_id":"r1","origin_device":"dev_a","target_device":"dev_b","target_key":"key_b","issued_at_ms":1000,"op":{"op":"start_space","space":"rs_1","project_id":"p1","goal":"fix the tests","mode":"edit","agent":null,"model":null,"effort":null,"parent":null,"depth":0,"attachments":[]}}"#;
+
+/// The same start as protocol 15 writes it without a source (`machine`
+/// always written): it must stay exactly this (signatures cover it).
+const START_V15: &str = r#"{"req_id":"r1","origin_device":"dev_a","target_device":"dev_b","target_key":"key_b","issued_at_ms":1000,"op":{"op":"start_space","space":"rs_1","project_id":"p1","goal":"fix the tests","mode":"edit","agent":null,"model":null,"effort":null,"parent":null,"depth":0,"attachments":[],"machine":null}}"#;
+
+#[test]
+fn a_start_without_source_leaves_the_key_out() {
+    assert_eq!(serde_json::to_string(&req("dev_a")).unwrap(), START_V15);
+    for old in [START_V13, START_V15] {
+        let back: RemoteRequest = serde_json::from_str(old).unwrap();
+        assert_eq!(back, req("dev_a"));
+        assert_eq!(back.op.protocol(), MIN_PROTOCOL_VERSION);
+    }
+}
+
+#[test]
+fn a_start_with_source_round_trips_and_needs_protocol_15() {
+    assert_eq!(PROTOCOL_VERSION, 15);
+    let mut r = req("dev_a");
+    let RemoteOp::StartSpace { source: s, .. } = &mut r.op else {
+        unreachable!()
+    };
+    s.source = Some(Box::new(source()));
+    let text = serde_json::to_string(&r).unwrap();
+    assert!(text.ends_with(&format!(
+        r#""attachments":[],"machine":null,"source":{}}}}}"#,
+        serde_json::to_string(&source()).unwrap()
+    )));
+    let v = serde_json::to_value(&r).unwrap();
+    // Field names and order as the cloud's `SpaceSource`.
+    assert_eq!(
+        serde_json::to_string(&source()).unwrap(),
+        r#"{"kind":"github","url":"https://github.com/acme/widgets/issues/12","title":"acme/widgets#12: Fix login","repo":"acme/widgets","branch":null,"base":"main","ship":"draft_pr","run_id":"run_1"}"#
+    );
+    let back: RemoteRequest = serde_json::from_value(v).unwrap();
+    assert_eq!(back, r);
+    assert_eq!(r.op.protocol(), 15);
+    assert_eq!(r.op.source(), Some(&source()));
+    assert_eq!(req("dev_a").op.source(), None);
+    // Under the signature like every other field.
+    let key = DeviceKey::generate().unwrap();
+    let env = SignedEnvelope::seal(&r, &key);
+    let mut tampered = env.clone();
+    tampered.body = tampered.body.replace("draft_pr", "push");
+    assert_eq!(
+        tampered.open(&key.public_key()),
+        Err(EnvelopeError::BadSignature)
+    );
+    assert_eq!(env.open(&key.public_key()).unwrap(), r);
+    // Every kind and ship reads; a missing branch / base is None.
+    for (kind, ship) in [
+        ("linear", "push"),
+        ("slack", "none"),
+        ("schedule", "draft_pr"),
+    ] {
+        let s: SpaceSource = serde_json::from_value(serde_json::json!({
+            "kind": kind, "url": "https://x.test/a", "title": "t", "repo": "o/r",
+            "ship": ship, "run_id": "r",
+        }))
+        .unwrap();
+        assert_eq!(s.branch, None);
+        assert_eq!(s.validate(), Ok(()));
+    }
+}
+
+#[test]
+fn the_ts_reads_source_as_an_optional_space_source() {
+    let ts = specta_typescript::Typescript::default()
+        .export(&types(), specta_serde::Format)
+        .unwrap();
+    assert!(
+        ts.contains("source?: SpaceSource } | { op: \"send\""),
+        "start_space's source in the TS changed shape"
+    );
+    assert!(ts.contains("export type SpaceSource = {"));
+    assert!(!ts.contains("StartSource"));
+}
+
+#[test]
+fn source_bounds() {
+    assert_eq!(source().validate(), Ok(()));
+    let bad = |f: &dyn Fn(&mut SpaceSource), field: &str| {
+        let mut s = source();
+        f(&mut s);
+        assert_eq!(s.validate(), Err(field), "{s:?}");
+    };
+    bad(&|s| s.url = "http://github.com/a".into(), "url");
+    bad(&|s| s.url = "https://".into(), "url");
+    bad(&|s| s.url = "https:///path".into(), "url");
+    bad(&|s| s.url = "https://a.test/ b".into(), "url");
+    bad(
+        &|s| s.url = format!("https://a.test/{}", "x".repeat(SOURCE_URL_MAX)),
+        "url",
+    );
+    bad(&|s| s.title = " ".into(), "title");
+    bad(&|s| s.title = "t".repeat(SOURCE_TITLE_MAX + 1), "title");
+    bad(&|s| s.title = "a\nb".into(), "title");
+    for repo in [
+        "acme", "acme/", "/w", "a/b/c", "ac me/w", "acme/..", "acme/w!",
+    ] {
+        bad(&|s| s.repo = repo.into(), "repo");
+    }
+    for name in [
+        "", "-x", "a..b", "a b", "a~1", "a^", "a:b", "a?", "a*", "a[", "a\\b", "/a", "a/", "a//b",
+        "a.", ".a", "a/.b", "a.lock", "a@{1}", "@",
+    ] {
+        bad(&|s| s.branch = Some(name.into()), "branch");
+        bad(&|s| s.base = Some(name.into()), "base");
+    }
+    bad(
+        &|s| s.branch = Some("b".repeat(SOURCE_REF_MAX + 1)),
+        "branch",
+    );
+    bad(&|s| s.run_id = String::new(), "run_id");
+    bad(&|s| s.run_id = "r".repeat(SOURCE_RUN_ID_MAX + 1), "run_id");
+    bad(&|s| s.run_id = "a b".into(), "run_id");
+    let mut ok = source();
+    ok.branch = Some("feature/login-fix_2".into());
+    ok.repo = "Acme-1/my.repo_x".into();
+    ok.title = "t".repeat(SOURCE_TITLE_MAX);
+    ok.run_id = "r".repeat(SOURCE_RUN_ID_MAX);
+    assert_eq!(ok.validate(), Ok(()));
 }
 
 #[test]
@@ -372,6 +520,7 @@ fn info_with(agents: Vec<FleetAgentInfo>) -> DeviceInfo {
         max_mode: FleetMode::Edit,
         agents,
         mcp_auto: vec![],
+        cloud: None,
     }
 }
 
@@ -547,8 +696,20 @@ fn confirm_and_auto_ops_are_tagged_and_on_no_space() {
 fn ops_on_any_space_are_tagged_and_on_no_cloud_space() {
     let ops = [
         (
-            RemoteOp::ListSpaces { project: None },
-            serde_json::json!({"op": "list_spaces", "project": null}),
+            RemoteOp::ListSpaces {
+                project: None,
+                cursor: None,
+                limit: None,
+            },
+            serde_json::json!({"op": "list_spaces", "project": null, "cursor": null, "limit": null}),
+        ),
+        (
+            RemoteOp::ListSpaces {
+                project: None,
+                cursor: Some("c1".into()),
+                limit: Some(100),
+            },
+            serde_json::json!({"op": "list_spaces", "project": null, "cursor": "c1", "limit": 100}),
         ),
         (
             RemoteOp::ReadSpace {
@@ -629,7 +790,14 @@ fn ops_on_any_space_are_tagged_and_on_no_cloud_space() {
     );
     // Optional fields may be left out.
     let op: RemoteOp = serde_json::from_value(serde_json::json!({"op": "list_spaces"})).unwrap();
-    assert_eq!(op, RemoteOp::ListSpaces { project: None });
+    assert_eq!(
+        op,
+        RemoteOp::ListSpaces {
+            project: None,
+            cursor: None,
+            limit: None,
+        }
+    );
     assert!(MIRROR_MODELS.contains(&SUB_SPACE_MODEL));
 }
 
@@ -672,7 +840,16 @@ fn archive_ops_are_on_a_hosted_space_and_need_protocol_9() {
         .protocol(),
         6
     );
-    assert_eq!(RemoteOp::ListSpaces { project: None }.protocol(), 7);
+    // Paging is additive: an older target ignores `cursor` / `limit`.
+    assert_eq!(
+        RemoteOp::ListSpaces {
+            project: None,
+            cursor: Some("c".into()),
+            limit: Some(5),
+        }
+        .protocol(),
+        7
+    );
 }
 
 #[test]
@@ -1159,6 +1336,8 @@ mod blobs {
             parent: None,
             depth: 0,
             attachments: list,
+            machine: None,
+            source: StartSource::default(),
         };
         let distinct = |n: usize| -> Vec<BlobRef> {
             (0..n)
@@ -1400,6 +1579,6 @@ mod drafts {
         assert_eq!(v["type"], "drafts");
         assert_eq!(serde_json::from_value::<ServerMessage>(v).unwrap(), list);
         assert_eq!(Domain::Draft.tag(), b"theodore-fleet-draft-v3\0");
-        assert_eq!(PROTOCOL_VERSION, 14);
+        const { assert!(PROTOCOL_VERSION >= 14) };
     }
 }

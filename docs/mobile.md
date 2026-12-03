@@ -22,11 +22,12 @@ iPhone / Android / browser                     Theodore cloud            your co
 | Screen | Does |
 | --- | --- |
 | Sign in | AuthKit hosted page (PKCE, no secret), org picker when you're in several (through the cloud, like the desktop); several accounts can be signed in at once ("Several accounts" below) |
-| Drawer | Fleet spaces you started from here or follow, newest activity first by day (Today, Yesterday, Previous 7 days, Older), a status dot, search; Devices; the bottom row "(JI) Jean · Personal ⇅ ⚙": the active account and organization, a tap opens the Accounts sheet, ⚙ Settings. No "New space" row: that is the header's ✎ |
+| Drawer | One list: the spaces you started from here or follow and the ones your trusted computers run, each once, newest activity first by day (Today, Yesterday, Previous 7 days, Older); each row with its computer under the title ("Zhan-mac · 2 sub-spaces, 1 running"; offline: dimmed), a status dot, search over all of them; Devices; the bottom row "(JI) Jean · Personal ⇅ ⚙": the active account and organization, a tap opens the Accounts sheet, ⚙ Settings. No "New space" row: that is the header's ✎ |
 | Home (new space) | The goal in the composer; under the hint a project chip and a computer chip ("theodore on mac-A", a sheet each; the computer's sheet holds the mode up to its cap), in the composer the model chip (top 4, All models, Effort); last picks remembered (below, "New space"). Before this run's first devices list: skeleton chips and "Connecting to your devices…", typing allowed, Send off; the server unreachable ─▶ "Can't reach the server", Retry (below, "First connection") |
 | Devices | This device's fingerprint (large, copy) to show on the computer; a card per device, computers first (kind, online, OS · mode cap · agents, fingerprint), trust / untrust with the fingerprint confirm; on a computer, its auto mode per Claude via cloud device (Off / Auto Edit / Full auto, for 1 hour, until end of day or until turned off) |
 | Settings | Account card (the active account); Accounts (the same sheet as the drawer's: switch account or organization, add one, sign out), Organization (switch), Devices, This device (fingerprint, copy), Appearance (Light / Dark / System), Notifications, About (version, server); sign out (of the active account) |
 | Settings | Account card; Organization (switch), Devices, This device (fingerprint, copy), Appearance (Light / Dark / System), Notifications, Privacy (Share usage data, Send error reports, What's collected: docs/telemetry.md "Mobile"), About (version, server, Copy / Share diagnostics); sign out |
+| Plan | Settings → Plan: plan name, "12 h of 40 cloud hours used" with a bar, reset date, devices limit, seats (Team); `/upgrade` (web only) starts Checkout ("Plan and billing" below) |
 | Space | Its chat (or history lines), send a message any time: your bubble shows at once, "Sending…" over it, and the field clears ("Optimistic sends" below); while a turn runs the host queues it (the bubble reads "Queued", "· 1 queued" on the strip), Stop beside Send; not sent ─▶ "Not sent · why", Retry / Edit; the composer's one chip is the model's, its sheet also holds the next message's mode (shown in the header: "on mac-A · Running · Edit"); 📎 attaches photos and files, previewed above the field, uploaded on pick ("Files" below); the running turn's steps; above the composer the activity strip ("Activity strip" below): what runs now and a timer, the turn's subagents and the space's sub-spaces, a tap opens the activity sheet; Approve / Revise a plan (Approve shows as your message at once), answer its question (the card collapses to "Answered: …" at once); a space started from Home opens here before the host answers ("Starting on mac-A…"); a file path in a reply (`src/app.tsx`) or a file on your bubble opens the file viewer |
 | Sub-space | A sub-space of a followed space, read from its host by its local id every 3 s while in front: its last messages, running text, question (answered there), a composer that messages it in its own mode, with 📎 ("Sub-spaces" below) |
 | File | A file of a space on a computer, pushed with Back: its name, "mac-A · theodore · 340 KB", Save or share; an image pinch-zooms, a PDF pages, text and code are monospace and highlighted ("Files" below) |
@@ -160,15 +161,43 @@ welcome ─▶ my_spaces{list} (newest first, ≤ 200)
 adopt sent ─▶ list_my_spaces (the welcome's list predates the move)
 first devices list of the link, back in the foreground, every minute while
 the list shows, pull-to-refresh
-   ─▶ list_spaces (Ask) to each trusted computer online
-   ─▶ "On your computers": its top-level spaces (no parent), online
-      computers first, then newest; without archived / done ones and
+   ─▶ list_spaces (Ask) to each trusted computer online, every page
+      ("Every space of a computer")
+   ─▶ its top-level spaces (no parent), without archived / done ones and
       mirrors of spaces running elsewhere; a space tracked here left out:
       the computer names its fleet id (`fleet_space`), an older one is
       matched by its name for it (src/fleet/computers.ts)
-   ─▶ a row opens the sub-space screen (/sub-space/<computer id>/<local id>):
-      read_space now, then every 3 s while in front; send_to, answer_space
+   ─▶ one list with the phone's own (`drawerSections`, src/ui/drawer.ts):
+      each space once (a computer's row naming a tracked rs_ id is dropped),
+      by last activity, in the same day sections; the computer's name under
+      every row's title
+   ─▶ a row opens /computer/<computer id>/<local id>: a root screen like
+      /space/<id> (☰, new space, no Back), the remote space screen
+      (src/components/remote-space.tsx): read_space now, then every 3 s
+      while in front; send_to, answer_space
 pull-to-refresh ─▶ list_my_spaces + the computers again (`refreshSpaces`)
+```
+
+### Every space of a computer
+
+docs/fleet.md "Listing a computer, paged". A host lists top-level spaces
+only, a page at a time; the phone follows `next_cursor`
+(`allPages`, src/fleet/computers.ts):
+
+```text
+list_spaces {project: null}            (the body an older host read)
+  ─▶ page: rows + next_cursor? ─▶ list_spaces {project: null, cursor} …
+  stop: no next_cursor, a cursor that doesn't move, 500 top-level spaces
+        (COMPUTER_SPACES_MAX), or 20 pages
+  every page in ─▶ the computer's rows replaced at once (no half list)
+  a page after the first fails ─▶ the pages in, plus the rows it had
+        before that weren't seen; the computer is named as not answering
+  the first fails ─▶ its last rows stay
+row's line "2 sub-spaces, 1 running" ─▶ the host's counts (`sub_spaces`)
+opened ─▶ read_space ─▶ `sub_spaces` (its tree) under it (`withSubTree`):
+        its screen's tree, and kept under it across later listings
+        (`carriedListing`) while it is still listed
+an older host ─▶ one list, sub-spaces as rows with a parent: as before
 ```
 
 Grouping, the same for the phone's own spaces and a computer's:
@@ -224,7 +253,7 @@ next welcome ─▶ the note is cleared; shown only while the link isn't connect
 | `ServerMessage::Delegations{list}` | the delegations naming this device (as origin or delegate) |
 | `POST /v1/fleet/request` | Bearer JWT + `{device_id, envelope}`: a one-shot signed request (a notification action, no socket). Answers `{accepted}` or `refused{code}`; the reply comes later as push or over the socket |
 
-The app speaks protocol 14. Since v4 it also reads (and sends):
+The app speaks protocol 15. Since v4 it also reads (and sends):
 
 | Addition | What the app does |
 | --- | --- |
@@ -235,6 +264,7 @@ The app speaks protocol 14. Since v4 it also reads (and sends):
 | `RemoteOp::ArchiveSpace{space}` / `UnarchiveSpace{space}` (v9) | Archive from a drawer row's long-press menu ("Archive" below), routed like a stop; a host below 9 ─▶ `fleet.upgrade_required` from the cloud |
 | `ServerMessage::MySpaces{list}`, `ClientMessage::ListMySpaces` (v12) | after every welcome, and on pull-to-refresh or after an adopt: the spaces the cloud says this device may follow, merged into the list ("The list comes from the cloud" above) |
 | `ClientMessage::DraftPut{envelope}`, `DraftsSync{since_ms}`, `ServerMessage::Drafts{list}` (v14) | the composers' drafts across your devices, end-to-end encrypted ("Drafts" below, docs/fleet.md "Drafts") |
+| `DeviceKind::Cloud`, `DeviceInfo.cloud`, `StartSpace.machine` (v15) | "Theodore Cloud" in the computer pickers with its sizes and hours (docs/cloud-spaces.md "Desktop and phone"); `SpaceSource` on an automation start is never sent by the app |
 | `ClientMessage::Adopt{previous}` (v11) | sent right after a welcome that gives this device another id than it had (or than its saved set names): the cloud moves the same user's spaces to the new id ("Kept across restarts" above, docs/fleet.md "A device id changes") |
 
 ## Cloud (cloud/)
@@ -264,7 +294,9 @@ mobile/
                        devices, settings pushed over it; start ─▶ /;
                        model-, computer-, project-picker, activity-sheet: the
                        composer's and the strip's sheets (iOS);
-                       space/[id], sub-space/[space]/[child], file/[space] (a file
+                       space/[id] and computer/[device]/[space] (a computer's
+                       own space; both root screens with ☰);
+                       sub-space/[space]/[child], file/[space] (a file
                        of a space on its computer), devices, settings
                        (+ settings/organization, device, about) pushed over it;
                        start ─▶ /
@@ -560,7 +592,8 @@ The look follows Evan Bacon's chat template (MIT,
 ```text
 iOS / Android  DrawerLayout (src/components/drawer-layout.tsx) ── Stack
                  a rightward swipe anywhere on the content opens it on Home
-                 and a space (src/ui/drawer.ts swipeOpensOn); not on pushed
+                 and a space, its own or a computer's (src/ui/drawer.ts
+                 swipeOpensOn); not on pushed
                  screens, whose left edge is the system's back swipe. A
                  vertical or leftward move is the content's, and a horizontal
                  scroll view under the finger (chips, code block, table) wins:
@@ -576,7 +609,7 @@ route change ─▶ to a page: the drawer closes   to or from a sheet route: it 
 
 | Piece | File |
 | --- | --- |
-| Drawer content (spaces by day, search, Devices, the account row, Settings) | `src/components/drawer-content.tsx`, groups in `src/ui/drawer.ts` |
+| Drawer content (one list of spaces by day, the phone's and its computers', search, Devices, the account row, Settings) | `src/components/drawer-content.tsx`, groups in `src/ui/drawer.ts` |
 | Accounts sheet (rows: `src/ui/accountsSheet.ts`) | `src/components/accounts/` (`accounts-list.tsx` iOS / web, `accounts-sheet.android.tsx` Compose, `use-accounts.ts`), route `app/(app)/accounts-sheet.tsx` |
 | Home's header | `src/components/main-header{.ios,.android,}.tsx` |
 | Composer: `PromptInput` (field, Send / Stop, `leading` / `trailing` chips, `above` the field: the attached files) and `ComposerDock` (rides on the keyboard) | `src/components/chat/` |
@@ -588,7 +621,7 @@ route change ─▶ to a page: the drawer closes   to or from a sheet route: it 
 | Long press a message: Copy, Select text (in place, partial selection; "Select text" below) | `src/components/chat/long-press{.web,}.tsx`, `inline-select.tsx`, rules `src/ui/messageMenu.ts`, state `src/state/selectText.ts` |
 | What you did before the host answered: sends, Approve, answers, a start (rules: `src/ui/pending.ts`) | `src/state/pending.ts`, `PendingRow` in `src/ui/SpaceChat.tsx` |
 | The activity strip above a space's composer and its sheet (rules: `src/ui/activity.ts`) | `src/ui/ActivityStrip.tsx`, `src/ui/ActivitySheet{.android,}.tsx`, route `app/(app)/activity-sheet.tsx` |
-| A sub-space's screen (words: `src/ui/subSpaceScreen.ts`) | `app/(app)/sub-space/[space]/[child].tsx` |
+| A sub-space's screen and a computer's own space's (words: `src/ui/subSpaceScreen.ts`) | `src/components/remote-space.tsx`; routes `app/(app)/sub-space/[space]/[child].tsx` (pushed, Back), `app/(app)/computer/[device]/[space].tsx` (root, ☰) |
 | Composer chip, Home's where chips and picker sheets (computer + Mode, project, agent · model · effort + a space's Mode; the same `useSheet` opens Activity and Accounts) | `src/components/pickers/` (`sheet-chip.*` a chip per platform, `sheet-host.*` opens a sheet per platform, `where-chips.tsx`), routes `app/(app)/model-picker.tsx`, `computer-picker.tsx`, `project-picker.tsx`; logic `src/ui/modelPicker.ts`, `src/ui/homeDraft.ts`, `modeRows` in `src/ui/logic.ts`; picks `src/state/compose.ts` |
 | Icons: SF Symbols (iOS), Material Symbols (Android), Lucide (web) | `src/components/symbol-image.tsx` |
 | Settings and Devices: rows, sections, account / fingerprint / device cards | `src/components/settings/` (below) |
@@ -782,7 +815,8 @@ Space screen, top of the chat           Drawer row
   screen; a long press copies its id. Logic: `src/ui/subSpaceTree.ts`;
   view: `src/ui/SubSpaces.tsx`.
 - A sub-space's own screen shows the part of the tree under it, and so
-  does a computer's space (its tree from `list_spaces`).
+  does a computer's space (its tree from its `read_space`; an older host's
+  from `list_spaces`).
 
 #### The sub-space screen
 
@@ -793,6 +827,8 @@ space on a computer"), by its local id.
 ```text
 [‹]      Fix the flaky test                          /sub-space/<space>/<child>
          sub-space of Retry on 429 · on mac-A · Waiting for you
+[☰]      Port the parser                   [✎]       /computer/<dev>/<id>: the same
+         on mac-A · Running                          screen as a root, the main header
  ... its last messages (read_space, up to 50) ...    yours and its parent agent's
  ⟳ Running: Edit tests/flaky.rs              32s     as bubbles, the agent's full width
  ╭ ? Which fixture should it use? ─────────╮         its question ─▶ answer_space
@@ -1029,6 +1065,79 @@ Devices (/devices)
 - The pages sit under the glass header on iOS 26+ (`SettingsScroll`:
   automatic insets) and pad the bottom safe area themselves.
 
+### Theodore Cloud on the phone
+
+The cloud device (docs/cloud-spaces.md) in Devices: its own "Cloud"
+group, a cloud symbol, "Runs spaces in Theodore's cloud", always online;
+the trust confirm says "Its key is held by the Theodore cloud. Trust it to
+run spaces there; it can't reach this computer's spaces." Never a
+delegate.
+
+```text
+Computer sheet   …computers…
+                 ☁ Theodore Cloud   1 repository        (trusted)
+                 Set up Theodore Cloud  ›                (listed, not trusted) ─▶ /devices
+                 ───
+                 Machine   Small  ›  ─▶ Small │ Standard · Pro │ Large · Team (disabled)
+                 Uses cloud hours · 2.1 of 40 h used this month · 1 of 5 running
+                 Connect an agent  ›  ─▶ /settings/cloud   (the cloud lists none)
+Start ─▶ start_space{…, machine}   (`null` for a computer, in Rust's field order)
+Settings ─▶ Cloud ─▶ /settings/cloud
+  Claude / Codex / Gemini   Connected · updated Dec 1, 2026 | Not connected
+    tap ─▶ kind (Claude: API key | Subscription token) + secure field ─▶ Connect / Replace, Remove
+  GitHub    "Link GitHub from the desktop app."
+  Usage this month   2.1 of 40 h used this month · Pro · 1 of 5 running
+```
+
+- Vault calls: `src/cloud/secrets.ts` (`GET /v1/cloud/secrets`, `PUT` /
+  `DELETE /v1/cloud/secrets/{agent}`) with the active account's token;
+  errors by code only, a value never in an error or a log.
+- Wording and rules are plain TS and tested: `src/ui/cloud.ts`.
+- The Android Compose computer sheet (`where-picker-sheet.android.tsx`)
+  lists the cloud row but has no Machine step yet: a start from it uses
+  the plan's default size.
+
+### Team
+
+The Team plan (docs/team.md) on phone and web: read-only views and
+policy-aware pickers. Managing (members, repos, skills, config, policy,
+audit export) is the desktop's.
+
+```text
+session (user, org) ─▶ src/state/team.ts (useTeam)
+   cached copy  <data storage> theodore.team.<user>.<org>  {v, orgName, state}
+   ─▶ GET /v1/team/state  If-None-Match: "<rev>"   (src/team/client.ts)
+        200 ─▶ shown + written   304 ─▶ kept   error ─▶ the copy stays ("Offline")
+   refetch: org switch, foreground, every 60 s while active
+   an account leaving this device ─▶ its copies removed (accountHooks)
+```
+
+| Settings → Organization (under the switcher) | Shows |
+| --- | --- |
+| Team org | "Acme · 7 of 10 seats"; Members (name / email, role), "2 pending invites"; Policy ("Agents: Claude, Codex · Max effort: high · Cloud hours: 20 / member"); Assigned to me (open, mine or an agent review my computer runs; a tap opens the PR on github.com); My activity (own audit rows, 30 days). "Manage on desktop." |
+| Personal org, `{team:false}` | "Teams: create one in Theodore on your computer." |
+| Not personal, 402 `plan.limit_reached` (from `GET /v1/team/members`) | "Acme has no Team plan." + Upgrade to Team (the `upgrade_url`), never on iOS: sold on the web |
+
+Members and activity are fetched while the page is open (`GET
+/v1/team/members`, `GET /v1/team/audit?from=<30 d>&user=<me>`), again on
+every state refresh.
+
+```text
+policy (src/ui/teamPolicy.ts, pure, tested)
+  pickers   policyAgents(): agents, models (ids or family aliases: opus,
+            sonnet, haiku, fable), efforts ≤ max_effort (Ultracode counts
+            above max) ─▶ a disallowed default gives way to the next allowed
+            policyModes(): Home's computer Mode, a space's Mode step
+            hidden ─▶ "Set by Acme" under the sheet's rows
+  start / send  policyPicks(): names what the host's own default would get
+                wrong; checkPolicy() ─▶ Blocked.message over the composer,
+                nothing sent ("Acme allows only Claude and Codex.")
+```
+
+- UX, not the boundary: the host computer checks the same policy
+  (`team_policy::check`). No policy cached ─▶ nothing hidden.
+- Effort order low < medium < high < xhigh < max; `null` anywhere: any.
+
 ### Styling: Uniwind (Tailwind v4)
 
 New shell code is styled with `className` (Uniwind, `metro.config.js`);
@@ -1119,6 +1228,25 @@ Once welcomed, a redial keeps the last list; the connection banner speaks
 for the link. Sign-out, an org switch and an account switch reset
 `welcomed`; a switch says "Switching to <target>…" instead of "Connecting
 to your devices…" ("Several accounts" above).
+
+## Automation source
+
+A space started by automation (GitHub, Linear, Slack, a schedule) shows where
+it came from. The host's mirrored `space` row carries
+`source: { kind, url, title } | null` and `pr_url: string | null`; older hosts
+send neither (read as `null`). `cleanSpace` keeps them tolerantly: a `source`
+needs a `kind` string; an unusable URL is blanked, never opened (https only).
+
+```text
+source.kind  github | linear | slack | schedule ─▶ ⌥ GitHub · ◆ Linear · # Slack · ◷ Scheduled
+             anything else                      ─▶ ✦ Automation
+drawer row   badge before the status dot        label "Started from GitHub: owner/repo#12: …"
+space header badge under the details; a tap opens `url` in the in-app browser
+pr_url set   "↗ Pull request" chip beside it
+```
+
+Rules and tests: `src/ui/source.ts`, `test/source.test.ts`; views:
+`src/ui/SourceBadge.tsx`.
 
 ## Desktop changes
 
@@ -1476,3 +1604,31 @@ release vX.Y.Z on main ─▶ release.yml `ios` ─▶ build X.Y.Z in App Store 
 the token needs Workers Scripts: Edit and, for the custom domains, Zone:
 Read, DNS: Edit and Workers Routes: Edit on theodore.cloud. No other secret
 is added to GitHub: EAS holds the Apple, Google and push credentials.
+
+## Plan and billing
+
+The org's plan and usage come from `GET /v1/plan` (bearer access token,
+`Entitlements` of `cloud/src/plans/contract.ts`; shape-checked in
+`src/plans/plan.ts`, no catalog number is repeated here). 404 or an
+unreadable body hides the section. The app sells nothing on iOS.
+
+```text
+Settings → Plan            iOS               Android, web
+  plan, usage bar, reset   read-only         same rows
+  Upgrade (Free)           none              opens app.theodore.cloud/upgrade?plan=pro
+  Manage billing (admin)   none              POST /v1/billing/portal ─▶ {url} ─▶ open
+a plan.limit_reached       text only         text + pricing link + Upgrade on Home
+  refusal ("<limit>: <text> <url>")
+```
+
+- iOS (App Store 3.1.1): no price, no button, no link or text pointing to buy
+  elsewhere. `planView(entitlements, os)` returns no actions there; a test
+  asserts it for every plan, and `errorText` drops the link from a limit
+  refusal on iOS.
+- `/upgrade?plan=pro|team[&seats=n]` (web only, in the signed-in group):
+  signed out, the URL is remembered in sessionStorage (`src/plans/intent.ts`)
+  and resumed after sign-in. Pro goes straight to `POST /v1/billing/checkout`;
+  Team asks for seats (≥ 1) first. `{url}` (https only) ─▶
+  `window.location.assign`. `billing.forbidden`, `billing.unavailable` and
+  `billing.already_subscribed` (with a Manage billing button) read as
+  sentences. iOS and Android native redirect the route to Settings.

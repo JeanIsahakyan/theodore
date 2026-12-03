@@ -46,6 +46,7 @@ import { useAccountSignIn, type AccountSignIn } from '../core/accountSignIn';
 import { useRootStore, useUi } from '../stores/context';
 import { Avatar, Spinner } from './bits';
 import { Logo } from './Logo';
+import { PlanCard } from './PlanCard';
 
 function AccountAvatar({ user, size }: { user: AccountUser; size: number }) {
   return (
@@ -759,6 +760,12 @@ export const AccountCard = observer(function AccountCard() {
       )}
       {error && <span className="text-xs text-danger">{error}</span>}
       {user && <OrganizationRow status={status} />}
+      {user && (
+        <PlanCard
+          userId={user.id}
+          organizationId={status.organization?.id ?? null}
+        />
+      )}
       {rows.length > 0 && (
         <Button
           size="sm"

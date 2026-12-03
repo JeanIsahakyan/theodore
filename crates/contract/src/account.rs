@@ -4,7 +4,7 @@
 //! `account_sign_out`, `account_switch_organization`,
 //! `account_organizations`; several accounts at once: `account_accounts`,
 //! `account_switch`, `account_sign_out_of` (docs/cloud.md "Several
-//! accounts").
+//! accounts"); the plan: `account_plan`, `account_billing_portal`.
 
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -94,6 +94,37 @@ pub struct AccountOrganization {
     pub role: Option<String>,
     /// The user's own personal organization.
     pub personal: bool,
+}
+
+/// `account_plan`: the active account's organization's plan and usage
+/// (cloud `GET /v1/plan`, docs/plans.md), for Settings → Account. Plan
+/// and status are the cloud's strings, so a plan added later still shows.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+pub struct AccountPlan {
+    pub org_id: String,
+    /// `free`, `pro`, `team`.
+    pub plan: String,
+    /// `none`, `active`, `trialing`, `past_due`, `canceled`.
+    pub status: String,
+    pub seats: u32,
+    /// Devices per user.
+    pub devices: u32,
+    /// Cloud minutes included this billing month (Team: pooled over seats).
+    pub cloud_minutes_included: u64,
+    /// Cloud minutes used this billing month.
+    pub cloud_minutes_used: u64,
+    /// Cloud spaces that may run at once, and running now.
+    pub parallel_cloud_spaces: u32,
+    pub running_cloud_spaces: u32,
+    /// Past the included minutes: billed per hour (`true`) or refused.
+    pub overage: bool,
+    /// The billing month, unix ms; usage resets at its end.
+    pub period_start_ms: u64,
+    pub period_end_ms: u64,
+    /// The user may manage billing (an org admin): "Manage billing".
+    pub can_manage_billing: bool,
+    /// Where "Compare plans" points.
+    pub upgrade_url: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]

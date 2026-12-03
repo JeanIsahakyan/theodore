@@ -19,8 +19,8 @@ import {
   notifyOn,
   questionAsked,
   spaceOfReview,
+  spaceNotice,
   spaceTitle,
-  turnEnded,
   waitingSpaces,
 } from './spaces';
 
@@ -33,7 +33,7 @@ export function isLabsVisible(store: RootStore): boolean {
 }
 
 /** Whether you can see the window at all (not just the app's tab). */
-const windowFocused = () =>
+export const windowFocused = () =>
   typeof document === 'undefined' || document.hasFocus();
 
 /** What a space link to a space this computer doesn't have says
@@ -61,7 +61,8 @@ export function openSpaceOnClick(
     store.ui.go({ name: 'space', id });
     opened();
   };
-  const notHere = () => store.ephemeral.toast(SPACE_NOT_HERE, 'warn');
+  const notHere = () =>
+    store.notify({ kind: 'info', warn: true, title: SPACE_NOT_HERE });
   void getTransport()
     .listen<string>(OPEN_SPACE_EVENT, (id) => {
       if (!isBuildMode(store)) return;
@@ -101,12 +102,14 @@ export function openSpaceOnClick(
   };
 }
 
-/** A finished turn: a toast for a space you're not looking at, and — with
- *  the window in the background and `spaces.notify` on — a system
- *  notification; clicking it opens the space. Where the shell can't report
- *  the click (a dev run, outside macOS), coming back to the window opens
- *  the space the last notification was about instead. The dock badge
- *  counts the spaces waiting for you. */
+/** A finished turn: an island item for a space you're not looking at,
+ *  and — with the window in the background and `spaces.notify` on — a
+ *  system notification (the shell keeps one per space, the newest);
+ *  clicking it opens the space. Where the shell can't report the click (a
+ *  dev run, outside macOS), coming back to the window opens the space the
+ *  last notification was about instead. Opening a space, or answering its
+ *  question, clears its items. The dock badge counts the spaces waiting
+ *  for you. */
 export function watchSpaceTurns(store: RootStore): () => void {
   let prev = new Map<string, Space>();
   /** The space the last background notification was about, when its
@@ -119,9 +122,11 @@ export function watchSpaceTurns(store: RootStore): () => void {
       if (isBuildMode(store)) {
         for (const s of spaces) {
           const before = prev.get(s.id);
-          const route = store.ui.route;
-          const looking = route.name === 'space' && route.id === s.id;
           const away = !windowFocused();
+          // Answered (here or elsewhere): its question item goes.
+          if (before?.question && !s.question) {
+            store.island.dismissSpace(s.id, 'question');
+          }
           const asked = questionAsked(before, s);
           const native = asked ?? nativeNotice(before, s);
           if (native && away && notifyOn(store.models.settings.all())) {
@@ -132,13 +137,16 @@ export function watchSpaceTurns(store: RootStore): () => void {
                 pending = clicks ? null : id;
               });
           }
-          const notice = asked
-            ? { level: 'info' as const, text: asked.title }
-            : turnEnded(before, s);
-          if (!notice || (looking && !away)) continue;
-          store.ephemeral.toast(notice.text, notice.level, {
-            label: 'Open',
-            onAction: () => store.ui.go({ name: 'space', id: s.id }),
+          const notice = spaceNotice(before, s);
+          if (!notice) continue;
+          const open = () => store.ui.go({ name: 'space', id: s.id });
+          store.notify({
+            ...notice,
+            space: s.id,
+            action: {
+              label: notice.kind === 'question' ? 'Answer' : 'Open',
+              onAction: open,
+            },
           });
         }
       }
@@ -146,7 +154,16 @@ export function watchSpaceTurns(store: RootStore): () => void {
     },
   );
 
+  /** The space on screen with the window focused: its items have been
+   *  seen. */
+  const seenNow = () => {
+    const r = store.ui.route;
+    if (r.name === 'space' && windowFocused()) store.island.dismissSpace(r.id);
+  };
+  const route = reaction(() => store.ui.route, seenNow);
+
   const onFocus = () => {
+    seenNow();
     const id = pending;
     pending = null;
     if (id && store.models.spaces.get(id) && isBuildMode(store)) {
@@ -169,6 +186,7 @@ export function watchSpaceTurns(store: RootStore): () => void {
 
   return () => {
     turns();
+    route();
     badge();
     offClick();
     if (typeof window !== 'undefined') {

@@ -74,6 +74,7 @@ and redial.
 | bad or expired token, no `org_id` | `error{fleet.unauthorized \| fleet.no_org}`, close 4001, reason = the code | stops; a new link after the next sign-in, or the next refreshed access token |
 | the token couldn't be checked (JWKS unreachable): a `reauth`, then its deadline | `error{fleet.unavailable}`, close 1011 | redials with backoff (the upgrade answers 503 while the keys stay unreachable) |
 | key mismatch, protocol version, too many devices | `error{fleet.key_mismatch \| fleet.version \| fleet.too_many_devices}`, close 4003 | stops (a `fleet.removed` from an older cloud is still handled: the stored device id is dropped; turning the fleet off and on joins as a new device) |
+| over a plan limit at the door (the plan's devices, docs/plans.md) | `error{plan.limit_reached}` before the welcome, message `"<limit>: <text> <upgrade_url>"`, or close 4003 with reason `plan.limit_reached` | stops; Settings → Devices says "<text> — Upgrade". A `refused{plan.limit_reached}` of one request keeps the link: the UI shows the words with Upgrade, an agent only the code |
 | an event over the per-user byte budget | `error{fleet.busy}`, the event isn't stored | keeps its journal; the event goes out again from `welcome.resume` |
 | HTTP 401/403 on the upgrade | — | stops |
 | no hello in 10 s, a frame before hello, bad signature, too many connections or spaces | close 1008 `fleet.bad_message` / `fleet.bad_signature` / `fleet.too_many_connections` / `fleet.too_many_spaces` | redials |
@@ -568,15 +569,42 @@ request ─▶ the gate above (pin, target_key, fresh, accept_remote, claim)
 
 | Op | Counts as | Does | Value |
 | --- | --- | --- | --- |
-| `list_spaces {project?}` | Ask | every space here not archived nor done, newest first, ≤ 50 | `spaces_list`'s: `{note, spaces, truncated}`; a space hosted here for the fleet also carries its `fleet_space` (`rs_` id) |
-| `read_space {space, messages?}` | Ask | goal, status, last messages (10, ≤ 50), running text, question, progress, diff stat | `space_read`'s |
+| `list_spaces {project?, cursor?, limit?}` | Ask | one page of the top-level spaces here not archived nor done, newest first ("Listing a computer, paged") | `{note, spaces, truncated, next_cursor?}`: compact rows; a space hosted here for the fleet also carries its `fleet_space` (`rs_` id) |
+| `read_space {space, messages?}` | Ask | goal, status, last messages (10, ≤ 50), running text, question, progress, diff stat, its live sub-spaces | `space_read`'s, plus `sub_spaces`: compact rows with their `parent`, parents first, ≤ 200 |
 | `ask_space {space, question}` | Ask | its agent answers from a read-only fork of its session (or a fresh read-only agent); the space is left as it was; ≤ 2 at once per asking device; `fleet.timeout` after `spaces.ask_timeout_secs` | `space_ask`'s: `{note, space, answer, agent, model, how}` |
 | `send_to {space, message}` | the space's own mode | its next turn, as from you; its mode never changes; queued while it runs ("Sends queue") | `{message}`, queued: `{message, queued: true, position}` |
 | `queued_message {space, message, action}` (protocol 10) | `send`: the message's mode (its pick, else the space's); `cancel`: Ask | Send now / Remove on a message waiting in the space's queue, as the host's own ("Sends queue") | `{}`; `fleet.unknown_space` once it isn't queued |
 | `answer_space {space, ask, answers}` | — | as `answer`: the question set waits, the answers fit it | `{}` |
 | `merge_child {parent, child}` | Edit | `space_merge` of `child` (a child of `parent`) into `parent`'s worktree; `fleet.busy` while `parent` runs | `space_merge`'s |
 
-- Read-only ops still need the pin and `accept_remote`, like any request;
+#### Listing a computer, paged
+
+A busy computer has more spaces than one reply holds. `list_spaces` lists
+top-level spaces only, in compact rows, a page at a time; `cursor` and
+`limit` are additive (an older host ignores them and answers its one list;
+an older phone reads the first page).
+
+```text
+live = not archived, not done, not a mirror of another device's space
+  no parent, or its parent isn't live ─▶ a row
+  under a live parent ─▶ counted on its top-level row: sub_spaces
+                         {total, running, waiting}; named in the parent's
+                         read_space (`sub_spaces`)
+row: space, name, title (≤ 120 chars, never the goal), project, status,
+     mode, updated_at, waiting, sub_spaces (left out: none), fleet_space?
+rows by updated_at desc, then id
+  page: rows after `cursor` ("<updated_at>:<id>" of the last row sent)
+        ≤ limit (default 100, at most 200)
+        then ≤ REPLY_VALUE_MAX_BYTES: the last rows wait for the next page
+  rows left ─▶ next_cursor + truncated: true;  none ─▶ the last page
+  a cursor that isn't one ─▶ fleet.invalid
+```
+
+A page is never cut silently: what doesn't fit is on the next one. The
+phone follows `next_cursor` ("Every space of a computer", docs/mobile.md);
+Claude via cloud's `computer_spaces` reads the first page.
+
+
   they need no person, even from `mcp`.
 - `send_to`'s mode is checked again right before it runs: one raised
   meanwhile is `fleet.mode_not_allowed`; queued, it's dropped instead
@@ -729,6 +757,24 @@ Per question, the options picked, or one text that isn't an option for
 "Other". An `ask` routed here that verifies against its host's pin ─▶
 `FleetAsk`; `dismiss` ─▶ `FleetAskDismissed`.
 
+#### Started by automation (protocol 15)
+
+`start_space` may carry `source` (`SpaceSource {kind, url, title, repo,
+branch, base, ship, run_id}`, docs/automation.md). Absent when `None`, so a
+start without it is byte-for-byte protocol 15's (`fleet-vectors.json`
+`start_space` / `start_space_source`); `RemoteOp::protocol()` is 15 with it.
+
+| Check (before the claim) | Refusal |
+| --- | --- |
+| url https ≤ 2000, title ≤ 200, repo `owner/name`, branch / base valid ref names ≤ 255, run_id ≤ 64 | `fleet.invalid` |
+| project unknown here | `fleet.unknown_project` |
+| project is a local folder, or its repo isn't `source.repo` | `fleet.invalid` |
+
+The start then runs as docs/spaces.md "Started by automation" says: the
+source branch adopted or a new one off `base`, the source kept on the
+space, its turns shipped per `ship`. The cloud routes such a start only
+to a target on 15+ (`fleet.upgrade_required` otherwise).
+
 ### This device as the origin
 
 ```
@@ -781,6 +827,10 @@ history line (`<id> · <title> · <status>`, kind `sub_space`).
 
 - **Ids.** The host rewrites its local space id to the fleet id in every
   row (`id`, `pr`, `run`), so all followers share one id. Message ids stay.
+- **Automation.** The `space` row carries `source` (`{kind, url, title,
+  repo, branch, base, ship, run_id}` or `null`) and `pr_url` (the PR's web
+  link or `null`), so followers show the badge and the cloud reads the PR
+  link from the host's signed row.
 - **Blanked on the host:** `worktree`, `ports`, `agent_session`,
   `sent_feedback`, `review_pr`, `mirror`, the process's `pgid` and `script`. `remote`
   is never sent; the follower sets it.
@@ -837,6 +887,36 @@ confirm" while on and not yet). A delegation grants nothing on hosts: the
 phone's answer to a space hosted elsewhere runs there only if that host
 trusts the phone.
 
+### Theodore Cloud (kind `cloud`)
+
+The cloud device (docs/cloud-spaces.md, protocol 15) is listed like a
+computer: a cloud icon, "Theodore Cloud", "Runs spaces in Theodore's
+cloud", never shown offline (it wakes a container per space), never
+removable while listed, never a delegate. Its row and trust dialog say
+"Its key is held by the Theodore cloud. Trust it to run spaces there; it
+can't reach this computer's spaces."
+
+```
+FleetDevice.cloud ◀─ DeviceInfo.cloud (only for kind cloud; a computer's is dropped)
+New space ─▶ Run on: …computers… │ Theodore Cloud (once trusted)
+                                 │ Set up Theodore Cloud ─▶ Settings → Devices (not yet)
+  cloud picked ─▶ projects = its github: repos, agents = its listed ones
+               ─▶ Machine: Small │ Standard · Pro │ Large · Team (not allowed: disabled)
+               ─▶ "Uses cloud hours · 2.1 of 40.0 h used this month · 1 of 5 running"
+               ─▶ no agent ─▶ "Connect an agent" ─▶ Settings → Cloud
+  fleet_start_space{req, machine} ─▶ StartSpace.machine (a computer's op: None)
+refused fleet.quota_exceeded   ─▶ "Out of cloud hours, or too many cloud spaces running. See Settings → Cloud."
+refused fleet.cloud_unavailable ─▶ "The cloud couldn't start this space."
+```
+
+Settings → Cloud (listed with Devices) goes through the core, which holds
+the account's token: `cloud_secrets`, `cloud_secret_put`,
+`cloud_secret_remove` (`/v1/cloud/secrets[/{agent}]`), `cloud_github_link`
+(this computer's GitHub token sent once to `POST /v1/cloud/github`; the
+login is kept here, the cloud lists none back) and `cloud_github_unlink`.
+A value is sent once and never kept, shown back or logged; logs name the
+route, agent and error code only.
+
 ## Cloud
 
 `OrgHub` details, storage and limits: `docs/cloud.md` "Fleet". Where it
@@ -844,7 +924,7 @@ pins down what this doc leaves open:
 
 - A fatal refusal closes the socket with 4001 (`fleet.unauthorized`,
   `fleet.no_org`) or 4003 (`fleet.key_mismatch`, `fleet.version`,
-  `fleet.too_many_devices`), the code as the reason; the device doesn't
+  `fleet.too_many_devices`, `plan.limit_reached`), the code as the reason; the device doesn't
   redial. 4001 only for a token refused for what it is: a token the cloud
   couldn't check (JWKS unreachable) closes with 1011 `fleet.unavailable`,
   and the device redials.
@@ -898,7 +978,10 @@ pins down what this doc leaves open:
 - Cloud-only codes: `fleet.bad_message` (malformed or out-of-order frame),
   `fleet.too_many_devices` (20 per user), `fleet.too_many_connections` (10
   sockets per user), `fleet.too_many_spaces` (200 per user),
-  `fleet.upgrade_required` (HTTP 426).
+  `fleet.upgrade_required` (HTTP 426), `plan.limit_reached` (over the
+  org's plan with `PLANS_ENFORCE` on: a new device, a file's size; the
+  message is `"<limit>: <text> <upgrade_url>"`; docs/cloud.md "Plan
+  limits").
 
 ### A device id changes
 
@@ -971,7 +1054,8 @@ list_my_spaces ─▶ the same, again (pull-to-refresh, right after an `adopt`)
 
 The phone also lists each trusted computer's other spaces: after its first
 `devices` of a link, and on pull-to-refresh, it signs `list_spaces` (Ask,
-"Any space on a computer") to every trusted computer online, and shows
+"Any space on a computer"; every page, "Listing a computer, paged") to
+every trusted computer online, and shows
 what they answer, without the spaces it already follows, under "On your
 computers" (docs/mobile.md "The list comes from the cloud"). A computer
 keeps its own list (its `fleet.follow:<rs_>` rows); from `my_spaces` it
@@ -1118,7 +1202,7 @@ dropped or altered chunk, another blob id or nonce prefix all fail.
 | `RemoteOp::StartSpace.attachments`, `Send.attachments`, `SendTo.attachments` | `BlobRef[]`, default `[]` (a protocol-7 body has none); encrypted for the target |
 | `RemoteOp::ReadFile {space, path, max_bytes}` | `space` as `read_space` takes it; an op on any space (`on_any_space`), counts as Ask; ok value `{blob: BlobRef}`, encrypted for the origin |
 | Cloud HTTP, Bearer = the account session JWT | `PUT /v1/fleet/blobs/{blob_id}/{i}` body = the chunk (≤ 4 MiB + 16), header `x-theodore-chunks: N` ─▶ 204; `GET …/{blob_id}/{i}` ─▶ 200 bytes; `DELETE …/{blob_id}` ─▶ 204 (all chunks). Same org only |
-| Errors (JSON `{code}`) | `fleet.blob_not_found` 404, `fleet.too_large` 413, `fleet.quota` 429, `fleet.unauthorized` 401 |
+| Errors (JSON `{code}`) | `fleet.blob_not_found` 404, `fleet.too_large` 413, `fleet.quota` 429, `fleet.unauthorized` 401, `plan.limit_reached` 402 (a file over the org's plan, `PLANS_ENFORCE` on; docs/cloud.md "Plan limits") |
 | Older peers | a protocol-7 origin never sends attachments or `read_file`; a protocol-7 host refuses `read_file` as an unknown op, and a host on 8 that doesn't read files yet refuses attachments and `read_file` with `fleet.invalid` |
 
 ### Host side

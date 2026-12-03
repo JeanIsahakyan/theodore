@@ -112,6 +112,7 @@ impl Core {
             data: Some(data),
         }])
         .await?;
+        self.note_checkpoint(&space.id);
         if to.sha != space.head_sha {
             self.space_review(SpaceReviewRequest {
                 space: space.id.clone(),
@@ -188,6 +189,7 @@ impl Core {
             )
             .await
             .map_err(|e| busy_refusal("revert", e))?;
+        self.note_checkpoint(&space.id);
         if cp.sha == space.head_sha {
             return Err(AppError::Invalid(format!(
                 "{first} is already as it was {said}"

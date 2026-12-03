@@ -173,7 +173,7 @@ export const ConfigEditor = observer(function ConfigEditor({
         text,
         commit: opt.commit,
       });
-      store.ephemeral.toast(savedText(r), 'info');
+      store.notify({ kind: 'done', title: savedText(r) });
       const d = await load();
       if (d) setSource(opt.layer);
     } catch {

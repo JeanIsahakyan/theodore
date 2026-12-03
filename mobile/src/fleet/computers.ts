@@ -136,3 +136,83 @@ export function nestedFleetSpaces(
       if (s.parent && s.fleetSpace) out.add(s.fleetSpace);
   return out;
 }
+
+/**
+ * `rows` with the sub-spaces under `space` replaced by `tree` (a
+ * `read_space` of it, parents first): what a paging host's list doesn't
+ * name. Unchanged when `space` isn't listed.
+ */
+export function withSubTree(
+  rows: readonly ListedSpace[],
+  space: string,
+  tree: readonly ListedSpace[],
+): ListedSpace[] {
+  if (!rows.some((r) => r.space === space)) return [...rows];
+  const under = new Set(listedSubSpaces(space, rows).map((s) => s.space));
+  const fresh = new Set(tree.map((s) => s.space));
+  return [
+    ...rows.filter((r) => !under.has(r.space) && !fresh.has(r.space)),
+    ...tree.filter((s) => s.space !== space),
+  ];
+}
+
+/**
+ * A computer's new listing, its rows kept stable: from a paging host
+ * (no sub-space rows in it), the sub-space trees read before stay under
+ * the spaces still listed; an older host's own rows are the whole word.
+ */
+export function carriedListing(
+  prev: readonly ListedSpace[],
+  next: readonly ListedSpace[],
+): ListedSpace[] {
+  if (next.some((s) => s.parent)) return [...next];
+  const listed = new Set(next.map((s) => s.space));
+  const kept: ListedSpace[] = [];
+  // Parents before children (as read), so one pass keeps whole branches.
+  for (const s of prev) {
+    if (!s.parent || listed.has(s.space) || !listed.has(s.parent)) continue;
+    kept.push(s);
+    listed.add(s.space);
+  }
+  return [...next, ...kept];
+}
+
+/**
+ * Every page of one computer's listing, merged in order, each row once:
+ * `page(cursor)` asks for one. Bounded by `maxSpaces` rows and `maxPages`
+ * pages; a cursor that doesn't move ends it. `complete: false` when a page
+ * after the first failed: what arrived, the rest unknown.
+ */
+export async function allPages(
+  page: (cursor: string | null) => Promise<{
+    spaces: ListedSpace[];
+    nextCursor: string | null;
+  }>,
+  maxSpaces: number,
+  maxPages: number,
+): Promise<{ spaces: ListedSpace[]; complete: boolean }> {
+  const out: ListedSpace[] = [];
+  const seen = new Set<string>();
+  let tops = 0;
+  let cursor: string | null = null;
+  for (let n = 0; n < maxPages; n++) {
+    let p: Awaited<ReturnType<typeof page>>;
+    try {
+      p = await page(cursor);
+    } catch (e) {
+      if (n === 0) throw e;
+      return { spaces: out, complete: false };
+    }
+    for (const s of p.spaces) {
+      if (seen.has(s.space)) continue;
+      // Sub-space rows (an older host's) don't count against the bound.
+      if (!s.parent && tops >= maxSpaces) continue;
+      seen.add(s.space);
+      out.push(s);
+      if (!s.parent) tops++;
+    }
+    if (!p.nextCursor || p.nextCursor === cursor || tops >= maxSpaces) break;
+    cursor = p.nextCursor;
+  }
+  return { spaces: out, complete: true };
+}

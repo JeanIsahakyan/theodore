@@ -727,3 +727,98 @@ async fn a_failed_deletion_keeps_the_account_signed_in() {
     core.account_delete().await.unwrap();
     assert_eq!(stored(&f, BOB), None);
 }
+
+// ── plan and billing ─────────────────────────────────────────────────────
+
+fn sample_plan() -> theodore_ports::AccountPlan {
+    serde_json::from_value(serde_json::json!({
+        "orgId": "org_b", "plan": "free", "status": "none", "seats": 1,
+        "limits": {
+            "devices": 3, "historyDays": 7, "fileMaxBytes": 26_214_400u64,
+            "fileRetentionDays": 1, "cloudMinutesPerMonth": 180,
+            "parallelCloudSpaces": 1, "machines": ["small"], "overage": false,
+            "automation": false, "teamFeatures": false,
+        },
+        "period": {"startMs": 1_000u64, "endMs": 2_000u64},
+        "usage": {"cloudMinutes": 60, "runningCloudSpaces": 0},
+        "canManageBilling": false,
+        "upgradeUrl": "https://theodore.cloud/pricing",
+    }))
+    .unwrap()
+}
+
+#[tokio::test]
+async fn the_plan_is_the_active_accounts_with_its_own_token() {
+    let f = fixtures();
+    let (core, _recv) = two(&f).await;
+    f.account.push_plan(Ok(Some(sample_plan())));
+
+    let plan = core.account_plan().await.unwrap().expect("a plan");
+    assert!(called(&f, "plan:at-rt_b"), "with Bob's own token");
+    assert_eq!(plan.plan, "free");
+    assert_eq!(plan.devices, 3);
+    assert_eq!(plan.cloud_minutes_included, 180);
+    assert_eq!(plan.cloud_minutes_used, 60);
+    assert_eq!(plan.period_end_ms, 2_000);
+    assert!(!plan.can_manage_billing);
+    assert_eq!(plan.upgrade_url, "https://theodore.cloud/pricing");
+}
+
+#[tokio::test]
+async fn a_cloud_without_plans_hides_the_plan() {
+    let f = fixtures();
+    let (core, _recv) = two(&f).await;
+    f.account.push_plan(Ok(None));
+    assert_eq!(core.account_plan().await.unwrap(), None);
+}
+
+#[tokio::test]
+async fn without_a_cloud_there_is_no_plan_and_no_call() {
+    let f = fixtures();
+    let (core, _recv) = Core::start(Deps {
+        account_client_id: Some("client_01TEST".into()),
+        ..f.deps()
+    });
+    f.secrets
+        .set(
+            &theodore_secrets::account_key(ADA),
+            &serde_json::to_string(&ada(&f, "rt_a", "org_a")).unwrap(),
+        )
+        .ok();
+    assert_eq!(core.account_plan().await.unwrap(), None);
+    assert!(!called(&f, "plan:"));
+}
+
+#[tokio::test]
+async fn a_plan_limit_refusal_keeps_its_code() {
+    let f = fixtures();
+    let (core, _recv) = two(&f).await;
+    f.account.push_portal(Err(AccountError::PlanLimitReached(
+        theodore_ports::PlanLimitReached {
+            limit: "devices".into(),
+            message: "Free includes 3 devices.".into(),
+            upgrade_url: "https://theodore.cloud/pricing".into(),
+        },
+    )));
+
+    let e = core.account_billing_portal().await.unwrap_err();
+    assert_eq!(e.code(), "plan.limit_reached");
+    // The UI finds `<limit>: <text> <url>` in the message (docs/plans.md).
+    assert!(
+        e.to_string()
+            .ends_with("devices: Free includes 3 devices. https://theodore.cloud/pricing"),
+        "{e}"
+    );
+}
+
+#[tokio::test]
+async fn the_billing_portal_is_asked_with_the_active_accounts_token() {
+    let f = fixtures();
+    let (core, _recv) = two(&f).await;
+    f.account
+        .push_portal(Ok("https://billing.stripe.com/p/session/test".into()));
+
+    let url = core.account_billing_portal().await.unwrap();
+    assert_eq!(url, "https://billing.stripe.com/p/session/test");
+    assert!(called(&f, "billing_portal:at-rt_b"));
+}

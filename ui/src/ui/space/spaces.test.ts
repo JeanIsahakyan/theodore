@@ -35,7 +35,7 @@ import {
   spaceTitle,
   nextMode,
   spaceKeyAction,
-  turnEnded,
+  spaceNotice,
   withPrNumber,
   prTint,
   defaultMergeMethod,
@@ -206,22 +206,22 @@ describe('spaces', () => {
       goal: 'Fix it',
       error: null,
     };
-    expect(turnEnded({ status: 'running' }, next)).toEqual({
-      level: 'info',
-      text: 'Fix it',
+    expect(spaceNotice({ status: 'running' }, next)).toEqual({
+      kind: 'done',
+      title: 'Fix it',
     });
     expect(
-      turnEnded(
+      spaceNotice(
         { status: 'running' },
         { ...next, status: 'failed', error: 'boom' },
       ),
-    ).toEqual({ level: 'error', text: 'Fix it: turn failed — boom' });
-    expect(turnEnded({ status: 'idle' }, next)).toBeNull();
-    expect(turnEnded(undefined, next)).toBeNull();
+    ).toEqual({ kind: 'error', title: 'Fix it: turn failed', detail: 'boom' });
+    expect(spaceNotice({ status: 'idle' }, next)).toBeNull();
+    expect(spaceNotice(undefined, next)).toBeNull();
     // Conflicts left by an Update from base: the update waits on you, and
     // the reason reads without the core's "invalid request:".
     expect(
-      turnEnded(
+      spaceNotice(
         { status: 'running' },
         {
           ...next,
@@ -232,11 +232,34 @@ describe('spaces', () => {
         },
       ),
     ).toEqual({
-      level: 'error',
-      text: 'Fix it: update has conflicts left — conflicts left in notes.md; abort the update',
+      kind: 'error',
+      title: 'Fix it: update has conflicts left',
+      detail: 'conflicts left in notes.md; abort the update',
     });
     expect(
-      turnEnded({ status: 'running' }, { ...next, status: 'running' }),
+      spaceNotice({ status: 'running' }, { ...next, status: 'running' }),
+    ).toBeNull();
+    // The agent asks: a question, whatever the turn did.
+    const question = {
+      id: 'q1',
+      questions: [{ question: 'Which DB?', options: [], multi: false }],
+    } as never;
+    expect(
+      spaceNotice(
+        { status: 'running' },
+        { ...next, status: 'running', question },
+      ),
+    ).toEqual({
+      kind: 'question',
+      title: 'Fix it needs an answer',
+      detail: 'Which DB?',
+    });
+    // The same question again is no news.
+    expect(
+      spaceNotice(
+        { status: 'running', question },
+        { ...next, status: 'running', question },
+      ),
     ).toBeNull();
   });
 

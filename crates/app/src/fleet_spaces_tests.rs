@@ -141,6 +141,14 @@ fn tool_code(r: Result<impl std::fmt::Debug, SpaceToolError>) -> String {
     }
 }
 
+fn list_op(project: Option<&str>) -> RemoteOp {
+    RemoteOp::ListSpaces {
+        project: project.map(str::to_string),
+        cursor: None,
+        limit: None,
+    }
+}
+
 fn send_to(space: &str, message: &str) -> RemoteOp {
     RemoteOp::SendTo {
         space: space.into(),
@@ -157,7 +165,7 @@ async fn every_op_needs_trust_and_remote_on_even_reading() {
     let h = host(&f, DeviceKind::Desktop, SpaceMode::Edit).await;
     let own = own_space(&f, &h, "Pick a store", SpaceMode::Edit).await;
     let ops = [
-        RemoteOp::ListSpaces { project: None },
+        list_op(None),
         RemoteOp::ReadSpace {
             space: own.id.clone(),
             messages: None,
@@ -211,7 +219,7 @@ async fn a_trusted_device_lists_and_reads_every_space_here() {
     let a = own_space(&f, &h, "Pick a store", SpaceMode::Edit).await;
     let b = own_space(&f, &h, "Write the docs", SpaceMode::Plan).await;
 
-    let list = ok_value(run(&f, &h.key, RemoteOp::ListSpaces { project: None }).await);
+    let list = ok_value(run(&f, &h.key, list_op(None)).await);
     let ids: Vec<&str> = list["spaces"]
         .as_array()
         .unwrap()
@@ -220,16 +228,7 @@ async fn a_trusted_device_lists_and_reads_every_space_here() {
         .collect();
     assert!(ids.contains(&a.id.as_str()) && ids.contains(&b.id.as_str()));
     assert_eq!(list["note"], theodore_ports::OTHER_SPACE_NOTE);
-    let none = ok_value(
-        run(
-            &f,
-            &h.key,
-            RemoteOp::ListSpaces {
-                project: Some("elsewhere".into()),
-            },
-        )
-        .await,
-    );
+    let none = ok_value(run(&f, &h.key, list_op(Some("elsewhere"))).await);
     assert!(none["spaces"].as_array().unwrap().is_empty());
 
     let read = ok_value(
@@ -971,6 +970,80 @@ mod queue;
 mod files;
 
 #[tokio::test]
+async fn list_spaces_lists_top_level_spaces_paged_and_read_space_names_the_sub_spaces() {
+    let f = fixtures();
+    let h = host(&f, DeviceKind::Desktop, SpaceMode::Edit).await;
+    let parent = own_space(&f, &h, "Split the work", SpaceMode::Edit).await;
+    f.agents.push_script(done("ported"));
+    let child = h
+        .core
+        .sub_space_start(&parent.id, SpaceMode::Edit, goal("Port the parser"))
+        .await
+        .unwrap();
+    settled(&f, &child.space).await;
+    let other = own_space(&f, &h, "Write the docs", SpaceMode::Edit).await;
+
+    // One row a page: every top-level space, the sub-space only counted.
+    let mut rows = Vec::new();
+    let mut cursor: Option<String> = None;
+    for _ in 0..5 {
+        let page = ok_value(
+            run(
+                &f,
+                &h.key,
+                RemoteOp::ListSpaces {
+                    project: None,
+                    cursor: cursor.clone(),
+                    limit: Some(1),
+                },
+            )
+            .await,
+        );
+        rows.extend(page["spaces"].as_array().unwrap().iter().cloned());
+        cursor = page["next_cursor"].as_str().map(str::to_string);
+        assert_eq!(page["truncated"], cursor.is_some());
+        if cursor.is_none() {
+            break;
+        }
+    }
+    let ids: Vec<&str> = rows.iter().map(|r| r["space"].as_str().unwrap()).collect();
+    assert_eq!(ids.len(), 2, "{ids:?}");
+    assert!(ids.contains(&parent.id.as_str()) && ids.contains(&other.id.as_str()));
+    let row = rows.iter().find(|r| r["space"] == parent.id).unwrap();
+    assert_eq!(row["sub_spaces"]["total"], 1);
+    assert!(row.get("goal").is_none() && row.get("parent").is_none());
+
+    // The parent's read names it, under its parent.
+    let read = ok_value(
+        run(
+            &f,
+            &h.key,
+            RemoteOp::ReadSpace {
+                space: parent.id.clone(),
+                messages: None,
+            },
+        )
+        .await,
+    );
+    let tree = read["sub_spaces"].as_array().unwrap();
+    assert_eq!(tree.len(), 1);
+    assert_eq!(tree[0]["space"], child.space);
+    assert_eq!(tree[0]["parent"]["space"], parent.id);
+    // A bad cursor is refused, not read as the first page.
+    let bad = run(
+        &f,
+        &h.key,
+        RemoteOp::ListSpaces {
+            project: None,
+            cursor: Some("x".into()),
+            limit: None,
+        },
+    )
+    .await;
+    assert_eq!(err_code(bad), codes::INVALID);
+}
+
+#[tokio::test]
 async fn list_spaces_names_the_fleet_id_of_a_space_hosted_here() {
     let f = fixtures();
     let h = host(&f, DeviceKind::Desktop, SpaceMode::Edit).await;
@@ -985,7 +1058,7 @@ async fn list_spaces_names_the_fleet_id_of_a_space_hosted_here() {
     let local = local_of(&f, "rs_h");
     settled(&f, &local).await;
 
-    let list = ok_value(run(&f, &h.key, RemoteOp::ListSpaces { project: None }).await);
+    let list = ok_value(run(&f, &h.key, list_op(None)).await);
     let row = |id: &str| {
         list["spaces"]
             .as_array()

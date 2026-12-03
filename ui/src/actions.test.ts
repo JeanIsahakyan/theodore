@@ -3,6 +3,7 @@ import { setTransport } from './core/transport';
 import { FakeTransport } from './test/fakeTransport';
 import { modelAccessors } from './sync';
 import { SyncClient } from './sync/SyncClient';
+import { IslandStore, type NotifyInput } from './stores/IslandStore';
 import { EphemeralStore } from './stores/EphemeralStore';
 import type { RootStore } from './stores/RootStore';
 import {
@@ -20,9 +21,11 @@ import {
  *  wires it, not re-implemented. */
 function fakeStore(): RootStore {
   const sync = new SyncClient();
-  const ephemeral = new EphemeralStore();
+  const island = new IslandStore();
+  const ephemeral = new EphemeralStore(island);
   const models = modelAccessors(sync.pool);
-  return { sync, ephemeral, models } as unknown as RootStore;
+  const notify = (n: NotifyInput) => island.notify(n);
+  return { sync, ephemeral, island, notify, models } as unknown as RootStore;
 }
 
 let transport: FakeTransport;
@@ -47,8 +50,8 @@ describe('markDone', () => {
     });
     expect(store.sync.undo.canUndo).toBe(true);
 
-    const toast = store.ephemeral.toasts.at(-1);
-    expect(toast?.text).toBe('Marked 2 done');
+    const toast = store.island.items.at(-1);
+    expect(toast?.title).toBe('Marked 2 done');
     expect(toast?.action?.label).toBe('Undo');
   });
 
@@ -57,7 +60,7 @@ describe('markDone', () => {
     markDone(store, ['pr-1']);
     expect(store.models.inboxStates.get('pr-1')?.done).toBe(true);
 
-    const toast = store.ephemeral.toasts.at(-1)!;
+    const toast = store.island.items.at(-1)!;
     toast.action!.onAction();
     await Promise.resolve();
     await Promise.resolve();
@@ -77,7 +80,7 @@ describe('snoozePrs', () => {
       snooze: { kind: 'next_push' },
     });
     expect(store.sync.undo.canUndo).toBe(true);
-    expect(store.ephemeral.toasts.at(-1)?.text).toBe('Snoozed');
+    expect(store.island.items.at(-1)?.title).toBe('Snoozed');
   });
 });
 
@@ -88,7 +91,7 @@ describe('unsnooze', () => {
     unsnooze(store, 'pr-1');
 
     expect(store.models.inboxStates.get('pr-1')?.snooze).toBeNull();
-    expect(store.ephemeral.toasts.at(-1)?.text).toBe('Unsnoozed');
+    expect(store.island.items.at(-1)?.title).toBe('Unsnoozed');
   });
 });
 
@@ -108,7 +111,7 @@ describe('assignTask', () => {
       status: 'progress',
     });
     expect(store.sync.undo.canUndo).toBe(true);
-    expect(store.ephemeral.toasts.at(-1)?.text).toBe('Assigned to claude');
+    expect(store.island.items.at(-1)?.title).toBe('Assigned to claude');
   });
 });
 
@@ -178,19 +181,19 @@ describe('announcing an update', () => {
     const first = fakeStore();
     transport.queueResult('app_info', info('0.1.2'));
     await loadAppInfo(first);
-    expect(first.ephemeral.toasts).toHaveLength(0);
+    expect(first.island.items).toHaveLength(0);
 
     const updated = fakeStore();
     transport.queueResult('app_info', info('0.1.3'));
     await loadAppInfo(updated);
-    expect(updated.ephemeral.toasts.map((t) => t.text)).toEqual([
+    expect(updated.island.items.map((t) => t.title)).toEqual([
       'Updated to 0.1.3',
     ]);
-    expect(updated.ephemeral.toasts[0]?.action?.label).toBe("What's new");
+    expect(updated.island.items[0]?.action?.label).toBe("What's new");
 
     const again = fakeStore();
     transport.queueResult('app_info', info('0.1.3'));
     await loadAppInfo(again);
-    expect(again.ephemeral.toasts).toHaveLength(0);
+    expect(again.island.items).toHaveLength(0);
   });
 });

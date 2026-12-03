@@ -194,7 +194,7 @@ fn rank(m: SpaceMode) -> u8 {
     }
 }
 
-fn mode_word(m: SpaceMode) -> &'static str {
+pub(crate) fn mode_word(m: SpaceMode) -> &'static str {
     match m {
         SpaceMode::Ask => "ask",
         SpaceMode::Plan => "plan",
@@ -1112,10 +1112,13 @@ impl Core {
                     mode: Some(mode),
                 },
                 None,
-                Some(SpaceParent {
-                    space: me.id.clone(),
-                    depth,
-                }),
+                crate::usecases::spaces::NewSpaceExtras {
+                    parent: Some(SpaceParent {
+                        space: me.id.clone(),
+                        depth,
+                    }),
+                    ..Default::default()
+                },
             )
             .await
             .map_err(failed)?;

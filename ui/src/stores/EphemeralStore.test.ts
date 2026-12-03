@@ -15,7 +15,7 @@ const APP_INFO: AppInfo = {
 };
 
 describe('EphemeralStore config PR', () => {
-  it('a config_pr event becomes a toast that opens the PR', () => {
+  it('a config_pr event becomes an island item that opens the PR', () => {
     const e = new EphemeralStore();
     e.handle({
       type: 'config_pr',
@@ -23,12 +23,12 @@ describe('EphemeralStore config PR', () => {
       number: 7,
       url: 'https://github.com/acme/widget/pull/7',
     });
-    expect(e.toasts).toHaveLength(1);
-    expect(e.toasts[0]).toMatchObject({
-      level: 'info',
-      text: 'Config PR #7 is open',
+    expect(e.island.items).toHaveLength(1);
+    expect(e.island.items[0]).toMatchObject({
+      kind: 'done',
+      title: 'Config PR #7 is open',
     });
-    expect(e.toasts[0]!.action?.label).toBe('Open');
+    expect(e.island.items[0]!.action?.label).toBe('Open');
   });
 });
 
@@ -188,13 +188,14 @@ describe('EphemeralStore code intelligence suggestion', () => {
   it('asks with Download and Not now', () => {
     const e = new EphemeralStore();
     e.handle(suggest);
-    expect(e.toasts).toHaveLength(1);
-    expect(e.toasts[0]).toMatchObject({
-      level: 'info',
-      text: 'C++: download clangd for exact references?',
+    expect(e.island.items).toHaveLength(1);
+    expect(e.island.items[0]).toMatchObject({
+      kind: 'info',
+      sticky: true,
+      title: 'C++: download clangd for exact references?',
     });
-    expect(e.toasts[0]!.action?.label).toBe('Download');
-    expect(e.toasts[0]!.secondary?.label).toBe('Not now');
+    expect(e.island.items[0]!.action?.label).toBe('Download');
+    expect(e.island.items[0]!.secondary?.label).toBe('Not now');
   });
 
   it('Download installs, Not now declines, for that language', async () => {
@@ -204,8 +205,8 @@ describe('EphemeralStore code intelligence suggestion', () => {
     t.onCall('code_intel_decline', () => null);
     const e = new EphemeralStore();
     e.handle(suggest);
-    e.toasts[0]!.action!.onAction();
-    e.toasts[0]!.secondary!.onAction();
+    e.island.items[0]!.action!.onAction();
+    e.island.items[0]!.secondary!.onAction();
     await Promise.resolve();
     expect(t.calls).toEqual([
       { cmd: 'code_intel_install', args: { language: 'cpp' } },
@@ -226,9 +227,10 @@ describe('EphemeralStore code intelligence suggestion', () => {
       server: 'typescript-language-server',
     });
     e.handle({ ...suggest, language: 'cpp' }); // asked again: not twice
-    const last = e.toasts[e.toasts.length - 1]!;
-    expect(last.group).toBe('code_intel_suggest');
-    expect(last.text).toBe(
+    const last = e.island.items[e.island.items.length - 1]!;
+    expect(last.key).toBe('code_intel_suggest');
+    expect(e.island.items).toHaveLength(1);
+    expect(last.title).toBe(
       'TSX and C++: download language servers for exact references?',
     );
     last.action!.onAction();
@@ -239,12 +241,12 @@ describe('EphemeralStore code intelligence suggestion', () => {
     ]);
     // Answered: the next language starts a fresh prompt of its own.
     e.handle({ ...suggest, language: 'rust', server: 'rust-analyzer' });
-    expect(e.toasts[e.toasts.length - 1]!.text).toBe(
+    expect(e.island.items[e.island.items.length - 1]!.title).toBe(
       'Rust: download rust-analyzer for exact references?',
     );
   });
 
-  it('a failed install does not throw out of the toast', async () => {
+  it('a failed install does not throw out of the island', async () => {
     const t = new FakeTransport();
     setTransport(t);
     t.onCall('code_intel_install', () => {
@@ -252,7 +254,7 @@ describe('EphemeralStore code intelligence suggestion', () => {
     });
     const e = new EphemeralStore();
     e.handle(suggest);
-    expect(() => e.toasts[0]!.action!.onAction()).not.toThrow();
+    expect(() => e.island.items[0]!.action!.onAction()).not.toThrow();
     await new Promise((r) => setTimeout(r, 0));
   });
 });

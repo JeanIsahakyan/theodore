@@ -294,6 +294,63 @@ pub struct Space {
     /// cleared when the next launch resumes it.
     #[serde(default)]
     pub restart_pause: Option<SpaceRestartPause>,
+    /// What started the space when automation did (docs/automation.md,
+    /// fleet protocol 15): the issue, PR, thread or schedule it came
+    /// from, shown as a badge, and how its turns ship by themselves.
+    /// `None` for a space a person or an agent started.
+    #[serde(default)]
+    pub source: Option<SpaceSource>,
+    /// The web URL of `pr`, kept with it (`None` while there is no PR,
+    /// or from before it was recorded): the mirrored row carries it, so
+    /// the cloud's automation device and the phone read the PR link from
+    /// the host's own signed row.
+    #[serde(default)]
+    pub pr_url: Option<String>,
+}
+
+/// Where an automation-started space comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum SpaceSourceKind {
+    Github,
+    Linear,
+    Slack,
+    Schedule,
+}
+
+/// What the host does when a turn of an automation-started space ends with
+/// changes (docs/spaces.md "Started by automation").
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum SpaceSourceShip {
+    /// Open a draft PR into `base`; later turns push to it.
+    DraftPr,
+    /// Push to the space's branch; no PR is opened.
+    Push,
+    /// Nothing ships by itself.
+    None,
+}
+
+/// `Space::source`: the fleet's `SpaceSource` (protocol 15) as the host
+/// keeps it, same fields in the same order.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct SpaceSource {
+    pub kind: SpaceSourceKind,
+    /// The issue, PR, Slack thread or schedule page (https).
+    pub url: String,
+    /// "owner/repo#12: Fix login": the badge's tooltip.
+    pub title: String,
+    /// `owner/name` of the repo the space works on.
+    pub repo: String,
+    /// The existing branch the space works on, when it was given one.
+    #[serde(default)]
+    pub branch: Option<String>,
+    /// The base of the branch and the PR; `None`: the project's default.
+    #[serde(default)]
+    pub base: Option<String>,
+    pub ship: SpaceSourceShip,
+    /// The automation run that started it.
+    pub run_id: String,
 }
 
 /// Why Theodore restarted with turns running.

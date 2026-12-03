@@ -69,6 +69,9 @@ pub struct AgentCli {
         std::sync::Arc<tokio::sync::Mutex<std::collections::HashMap<String, CodexModels>>>,
     /// Each CLI's sign-in, as last checked or as a run found it.
     sign_in: std::sync::Arc<std::sync::Mutex<SignInCache>>,
+    /// Each agent's process gets only its own provider's auth vars
+    /// (`env::only_own_provider`): the cloud host, which holds them all.
+    own_provider_env: bool,
 }
 
 /// How long a sign-in check's answer stands: as long as the fleet's
@@ -205,6 +208,14 @@ impl AgentCli {
     /// previous run (see `process::reap_orphans`). The reap itself runs in a
     /// spawned task — `ps`/`kill` are still a process spawn + wait each, and
     /// this must not block whatever runtime is starting Theodore up.
+    /// Every agent process (runs, sign-in checks, model listings) gets
+    /// only its own provider's auth vars, never another agent's token.
+    /// Off by default: on a computer the env is the user's own.
+    pub fn with_own_provider_env(mut self) -> Self {
+        self.own_provider_env = true;
+        self
+    }
+
     pub fn with_pid_dir(mut self, dir: std::path::PathBuf) -> Self {
         let reap_dir = dir.clone();
         tokio::spawn(async move {
@@ -281,6 +292,9 @@ impl AgentCli {
             Some(dir) if id == AgentId::Gemini => Some(!accounts::gemini_keys(dir).is_empty()),
             _ => {
                 let mut run_env = env::filtered_env();
+                if self.own_provider_env {
+                    env::only_own_provider(id, &mut run_env);
+                }
                 accounts::apply_env(id, account, &mut run_env);
                 let home = dirs::home_dir();
                 sign_in::check(id, program, &run_env, home.as_deref()).await
@@ -329,6 +343,9 @@ impl AgentCli {
             detect::locate_binary(req.agent, &cfg).ok_or(AgentError::NotInstalled(req.agent))?;
         let mut child_env = env::filtered_env();
         child_env.extend(req.env.iter().cloned());
+        if self.own_provider_env {
+            env::only_own_provider(req.agent, &mut child_env);
+        }
         // Last: the account decides, whatever the space's env says.
         accounts::apply_env(req.agent, req.account.as_ref(), &mut child_env);
         let mut guards: Vec<Box<dyn std::any::Any + Send>> = Vec::new();
@@ -490,6 +507,9 @@ impl AgentPort for AgentCli {
                 }
                 let cfg = self.configs.get(AgentId::Codex);
                 let mut run_env = env::filtered_env();
+                if self.own_provider_env {
+                    env::only_own_provider(AgentId::Codex, &mut run_env);
+                }
                 accounts::apply_env(agent, account, &mut run_env);
                 let outcome = match detect::locate_binary(AgentId::Codex, &cfg) {
                     None => Err(CodexListError::NotInstalled),

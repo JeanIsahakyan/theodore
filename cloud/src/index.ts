@@ -15,8 +15,15 @@
  * | GET  /v1/fleet/ws | WebSocket to the org's fleet hub (src/fleet/, docs/fleet.md) |
  * | POST /v1/fleet/request | a one-shot signed fleet request, no socket (a push action) |
  * | PUT/GET /v1/fleet/blobs/{blob}/{i}, DELETE /v1/fleet/blobs/{blob} | encrypted file chunks through R2 (src/fleet/blobs.ts) |
+ * | GET /v1/cloud/secrets, PUT/DELETE /v1/cloud/secrets/{agent}, POST/DELETE /v1/cloud/github | the user's agent tokens and proven GitHub account (src/vault/) |
  * | POST /mcp, /oauth/*, /.well-known/oauth-* | MCP for Claude, with OAuth (src/mcp/oauth.ts) |
  * | POST /v1/telemetry/logs | the phone / web app's error log, relayed to New Relic (src/telemetry/relay.ts) |
+ * | GET  /v1/plan | the caller's org plan, limits and usage (src/plans/, docs/plans.md) |
+ * | GET  /v1/plans/catalog | the plan catalog, no auth, cacheable 1 h |
+ * | POST /v1/billing/checkout, /v1/billing/portal | Stripe Checkout / portal URL, org admin (src/billing/) |
+ * | POST /v1/billing/webhook | Stripe events, signed (src/billing/webhook.ts) |
+ * | /v1/team/* | Team: members, invites, repos, assignments, skills, config, policy, audit (src/team/, docs/team.md) |
+ * | /v1/automation/* | automation: status, connections, repos, schedules, runs, webhooks (src/automation/route.ts, docs/automation.md) |
  *
  * Rate limits (Cloudflare's rate-limiting bindings; 429 `cloud.rate_limited`):
  * the unauthenticated routes (org selection, the fleet upgrade) per client
@@ -26,8 +33,14 @@
  * CORS: only for the web app's origins (`WEB_ORIGINS`), only on the routes
  * it calls (`/v1/orgs*`, `/v1/auth/select-organization`,
  * `/v1/fleet/request`, `/v1/fleet/blobs/*`, `/v1/account`,
- * `/v1/telemetry/logs`); no credentials, `Authorization` and
- * `Content-Type` (the blob routes: `x-theodore-chunks` and `PUT` too).
+ * `/v1/telemetry/logs`, `/v1/plan`, `/v1/plans/catalog`, `/v1/cloud/secrets*`,
+ * `/v1/cloud/github`, `/v1/team/*`, `/v1/automation/*` but webhooks and the
+ * callback); no credentials, `Authorization` and `Content-Type` (the blob
+ * routes: `x-theodore-chunks` and `PUT` too; the team routes: `PUT`,
+ * `PATCH`, `If-None-Match`, and `ETag` / `Content-Disposition` exposed;
+ * automation: `PUT` too).
+ *
+ * Cron (`scheduled`, every 5 min): the automation directory's `tick`.
  *
  * Every request is logged (`http request`: route, status, latency, device
  * kind) through src/telemetry; the records go to Workers Logs and, with
@@ -40,8 +53,25 @@
  *      (the app validates the access token itself, as after a code exchange)
  * ```
  */
+import {
+  ALL_FEATURES,
+  featuresOf,
+  type Features,
+  type FeatureEnv,
+} from './features';
 import { deleteAccount } from './account';
+import { directoryClient, type AutomationEnv } from './automation/directory-do';
+import { hubClient } from './automation/org';
+import { plansEntitlements } from './automation/ports';
+import { providerEnv, providersFor } from './automation/providers';
+import {
+  AUTOMATION_PREFIX,
+  automationCorsPath,
+  automationRoute,
+  type AutomationDeps,
+} from './automation/route';
 import { bearer, verifierFor, type Caller } from './auth';
+import type { CloudEnv } from './cloud/ports';
 import { field, readJson } from './body';
 import { CloudError, errorResponse, json } from './errors';
 import {
@@ -56,8 +86,22 @@ import {
   requestCaller,
   type HubFor,
 } from './fleet/route';
+import type { BillingEnv } from './billing/config';
+import { BILLING_CORS_PATHS, billingRoute } from './billing/route';
 import { isMcpPath, mcpFetch, type McpBindings } from './mcp/oauth';
-import { ensurePersonalOrganization, listOrganizations } from './orgs';
+import {
+  ensurePersonalOrganization,
+  listOrganizations,
+  personalExternalId,
+} from './orgs';
+import { plansClient } from './plans/client';
+import type { PlansApi } from './plans/contract';
+import {
+  CATALOG_PATH,
+  catalogRoute,
+  PLAN_PATH,
+  planRoute,
+} from './plans/route';
 import {
   posthogForgetter,
   type ForgetPerson,
@@ -71,13 +115,43 @@ import {
 import { logged, requestRegion } from './telemetry/http';
 import { noopLogger, type Logger } from './telemetry/log';
 import { parseRelay } from './telemetry/relay';
+import {
+  isVaultPath,
+  vaultFor,
+  vaultRoute,
+  type VaultBackend,
+  type VaultEnv,
+} from './vault';
+import { TEAM_PATH, teamRoute, type TeamFor } from './team/route';
 import { upstream, WorkosClient, WorkosError, type Workos } from './workos';
+import type { SpacesEnv } from './cloud/env';
+import { githubAppFor } from './cloud/github-app';
+import { SpaceDirectory, spaceNamespaces } from './cloud/launcher';
+import {
+  containerRoute,
+  isContainerRoute,
+  type ContainerRouteDeps,
+} from './cloud/routes';
 
-export interface Env extends McpBindings, TelemetryEnv, PosthogEnv {
+export interface Env
+  extends
+    McpBindings,
+    TelemetryEnv,
+    PosthogEnv,
+    BillingEnv,
+    SpacesEnv,
+    CloudEnv,
+    VaultEnv,
+    AutomationEnv,
+    FeatureEnv {
   WORKOS_API_KEY: string;
   WORKOS_CLIENT_ID: string;
   WORKOS_API_BASE?: string;
   ORG_HUB?: DurableObjectNamespace;
+  /** The org's plan, ledger and leases (src/plans/plans-do.ts). */
+  PLANS?: DurableObjectNamespace;
+  /** "on": plan limits refuse; anything else: only logged. */
+  PLANS_ENFORCE?: string;
   /** The R2 bucket for file transfer (`/v1/fleet/blobs/*`). */
   BLOBS?: R2Bucket;
   /** Per client IP: routes without a session, and fleet upgrades. */
@@ -90,14 +164,49 @@ export interface Env extends McpBindings, TelemetryEnv, PosthogEnv {
   WEB_ORIGINS?: string;
   /** Expo access token (secret), if the Expo project requires one. */
   EXPO_ACCESS_TOKEN?: string;
+  /** The team store, one Durable Object per org (src/team/). */
+  ORG_TEAM?: DurableObjectNamespace;
+  /** Local dev only: orgs with team features without a subscription (`*`: all). */
+  TEAM_ORGS?: string;
+  /** Automation providers' vars and secrets (docs/automation.md). */
+  GITHUB_APP_ID?: string;
+  GITHUB_APP_SLUG?: string;
+  GITHUB_APP_PRIVATE_KEY?: string;
+  GITHUB_WEBHOOK_SECRET?: string;
+  GITHUB_APP_CLIENT_ID?: string;
+  GITHUB_APP_CLIENT_SECRET?: string;
+  /** The API origin in OAuth redirect URIs (automation providers). */
+  AUTOMATION_PUBLIC_ORIGIN?: string;
+  LINEAR_CLIENT_ID?: string;
+  LINEAR_CLIENT_SECRET?: string;
+  LINEAR_WEBHOOK_SECRET?: string;
+  SLACK_CLIENT_ID?: string;
+  SLACK_CLIENT_SECRET?: string;
+  SLACK_SIGNING_SECRET?: string;
 }
 
 export { OrgHub } from './fleet/org-hub';
+export { Plans } from './plans/plans-do';
+// Cloud spaces (docs/cloud.md "Cloud spaces: containers"): one class per
+// machine size; ContainerProxy carries the containers' egress allowlist.
+export {
+  SpaceContainerLarge,
+  SpaceContainerSmall,
+  SpaceContainerStandard,
+} from './cloud/space-container';
+export { ContainerProxy } from '@cloudflare/containers';
+export { UserVault } from './vault';
+export { OrgTeam } from './team/org-team';
+export { AutomationDirectory } from './automation/directory-do';
 
 /** A rate-limit bucket: which binding counts the key. */
 export type Bucket = 'public' | 'user' | 'telemetry';
 
 export interface Deps {
+  /** The feature flags (src/features.ts); absent (tests): every one on. */
+  features?: Features;
+  /** Stripe billing (src/billing/): a response for a billing path, else null. */
+  billing?: (request: Request, log: Logger) => Promise<Response | null>;
   workos: Workos;
   clientId: string;
   /** WorkOS's API (AuthKit's sign-in page for MCP). */
@@ -105,12 +214,22 @@ export interface Deps {
   verify: (token: string) => Promise<Caller>;
   /** The org's fleet hub; absent: the fleet route answers cloud.config. */
   hub?: HubFor;
+  /** The org's plan (`GET /v1/plan`); absent: Free, nothing used. */
+  plans?: (orgId: string) => PlansApi;
   /** The blob bucket; absent: the blob routes answer cloud.config. */
   blobs?: BlobBucket;
+  /** The cloud spaces' container routes (`/v1/cloud/shard|state|cache/*`); absent: cloud.config. */
+  containers?: Omit<ContainerRouteDeps, 'rateLimit' | 'log'>;
+  /** The org's team store; absent: the team routes answer cloud.config. */
+  team?: TeamFor;
   /** `false`: over the limit for `key` in `bucket`. Absent: no limits. */
   limit?: (bucket: Bucket, key: string) => Promise<boolean>;
   /** Origins of the web app (set by `handle` from its argument). */
   webOrigins?: readonly string[];
+  /** `CLOUD_SHARD_SECRET`: cloud space containers' sockets; absent: none. */
+  shardSecret?: string;
+  /** `CLOUD_STATE`: cloud spaces' state bundles (purged on account deletion); absent: none. */
+  cloudState?: Pick<R2Bucket, 'list' | 'delete'>;
   /** The MCP OAuth store (grants revoked on account deletion); absent: none. */
   oauthKv?: KVNamespace;
   /** The cloud's logger (set by `handle`); absent: nothing is logged. */
@@ -121,6 +240,12 @@ export interface Deps {
   relay?: (batch: RelayBatch) => Promise<void>;
   /** Deletes a PostHog person on account deletion; absent: no key configured. */
   forgetPerson?: ForgetPerson;
+  /** The agent-token vault (`USER_VAULT`); absent: its routes answer cloud.config. */
+  vault?: VaultBackend;
+  /** `fetch` for GitHub's `GET /user` (`POST /v1/cloud/github`); absent: the global one. */
+  fetch?: typeof fetch;
+  /** Automation; absent (no AUTOMATION_KEY_WRAP or binding): its routes 404. */
+  automation?: AutomationDeps;
 }
 
 /** `WEB_ORIGINS` as a list: trimmed, empty entries and trailing `/` gone. */
@@ -139,7 +264,13 @@ const corsPath = (path: string) =>
   path === '/v1/fleet/request' ||
   path.startsWith(BLOBS_PATH) ||
   path === '/v1/account' ||
-  path === '/v1/telemetry/logs';
+  path === '/v1/telemetry/logs' ||
+  BILLING_CORS_PATHS.includes(path) ||
+  path === PLAN_PATH ||
+  path === CATALOG_PATH ||
+  isVaultPath(path) ||
+  path.startsWith(TEAM_PATH) ||
+  automationCorsPath(path);
 
 /** CORS headers for an allowed origin; none for any other. */
 function corsHeaders(
@@ -151,7 +282,14 @@ function corsHeaders(
   if (!corsPath(path) || origin === null || !webOrigins.includes(origin)) {
     return null;
   }
-  return { 'access-control-allow-origin': origin, vary: 'Origin' };
+  const out: Record<string, string> = {
+    'access-control-allow-origin': origin,
+    vary: 'Origin',
+  };
+  if (path.startsWith(TEAM_PATH)) {
+    out['access-control-expose-headers'] = 'ETag, Content-Disposition';
+  }
+  return out;
 }
 
 /** What a preflight may use on `path`: the blob routes PUT with their header. */
@@ -162,11 +300,25 @@ const preflight = (path: string) =>
         'access-control-allow-headers': `Authorization, Content-Type, ${CHUNKS_HEADER}`,
         'access-control-max-age': '600',
       }
-    : {
-        'access-control-allow-methods': 'GET, POST, DELETE, OPTIONS',
-        'access-control-allow-headers': 'Authorization, Content-Type',
-        'access-control-max-age': '600',
-      };
+    : isVaultPath(path) || automationCorsPath(path)
+      ? {
+          'access-control-allow-methods': 'GET, PUT, POST, DELETE, OPTIONS',
+          'access-control-allow-headers': 'Authorization, Content-Type',
+          'access-control-max-age': '600',
+        }
+      : path.startsWith(TEAM_PATH)
+        ? {
+            'access-control-allow-methods':
+              'GET, POST, PUT, PATCH, DELETE, OPTIONS',
+            'access-control-allow-headers':
+              'Authorization, Content-Type, If-None-Match',
+            'access-control-max-age': '600',
+          }
+        : {
+            'access-control-allow-methods': 'GET, POST, DELETE, OPTIONS',
+            'access-control-allow-headers': 'Authorization, Content-Type',
+            'access-control-max-age': '600',
+          };
 
 async function within(deps: Deps, bucket: Bucket, key: string): Promise<void> {
   if (deps.limit && !(await deps.limit(bucket, key))) {
@@ -183,6 +335,19 @@ const clientIp = (request: Request) =>
 /** A declared body over this is refused unread; `readJson` caps the rest. */
 const MAX_BODY_BYTES = 64 * 1024;
 
+/** The container routes' bindings; none while `CLOUD_SPACES` isn't `"1"`. */
+function containerDeps(env: Env): Deps['containers'] {
+  if (env.CLOUD_SPACES !== '1') return undefined;
+  const directory = new SpaceDirectory(spaceNamespaces(env), env);
+  return {
+    shardSecret: env.CLOUD_SHARD_SECRET,
+    bucket: env.CLOUD_STATE,
+    locate: async (space, hint) =>
+      (await directory.locate(space, hint))?.run ?? null,
+    github: githubAppFor(env),
+  };
+}
+
 export function depsFor(
   env: Env,
   ctx?: Pick<ExecutionContext, 'waitUntil'>,
@@ -192,14 +357,33 @@ export function depsFor(
   }
   const apiBase = env.WORKOS_API_BASE ?? 'https://api.workos.com';
   const ns = env.ORG_HUB;
+  const teams = env.ORG_TEAM;
   const telemetry = telemetryFor(env);
   return {
+    features: featuresOf(env),
     workos: new WorkosClient(env.WORKOS_API_KEY, apiBase),
     clientId: env.WORKOS_CLIENT_ID,
     apiBase,
     verify: verifierFor(apiBase, env.WORKOS_CLIENT_ID),
     hub: ns ? (orgId) => ns.get(ns.idFromName(orgId)) : undefined,
+    // Fresh on every GET /v1/plan: the 60 s cache is for the hot paths.
+    plans: (orgId) => plansClient(env, orgId, { cacheMs: 0 }),
+    billing: (request, log) => {
+      const workos = new WorkosClient(env.WORKOS_API_KEY, apiBase);
+      return billingRoute(request, env, {
+        verify: verifierFor(apiBase, env.WORKOS_CLIENT_ID),
+        store: (orgId) => plansClient(env, orgId),
+        personalOrgId: async (userId) =>
+          (await workos.organizationByExternalId(personalExternalId(userId)))
+            ?.id ?? null,
+        log,
+      });
+    },
     blobs: env.BLOBS,
+    containers: containerDeps(env),
+    shardSecret: env.CLOUD_SHARD_SECRET,
+    cloudState: env.CLOUD_STATE,
+    team: teams ? (orgId) => teams.get(teams.idFromName(orgId)) : undefined,
     oauthKv: env.OAUTH_KV,
     limit: async (bucket, key) => {
       const rl =
@@ -215,6 +399,28 @@ export function depsFor(
     defer: ctx ? (work) => ctx.waitUntil(work) : undefined,
     relay: telemetry.remote ? (batch) => telemetry.relay(batch) : undefined,
     forgetPerson: posthogForgetter(env) ?? undefined,
+    vault: vaultFor(env),
+    automation: automationFor(env),
+  };
+}
+
+/** Automation's deps: on only with its secret and both DO bindings. */
+export function automationFor(env: Env): AutomationDeps | undefined {
+  if (!featuresOf(env).automation) return undefined;
+  const secret = env.AUTOMATION_KEY_WRAP;
+  const ns = env.AUTOMATION;
+  const hubs = env.ORG_HUB;
+  if (!secret || !ns || !hubs) return undefined;
+  const raw = env as unknown as Record<string, unknown>;
+  return {
+    secret,
+    directory: directoryClient(ns),
+    hub: hubClient((org) => hubs.get(hubs.idFromName(org))),
+    providers: providersFor(raw),
+    providerEnv: providerEnv(raw),
+    entitlements: plansEntitlements(env),
+    fetch: (input, init) => fetch(input, init),
+    now: () => Date.now(),
   };
 }
 
@@ -222,6 +428,10 @@ type Route = (request: Request, deps: Deps) => Promise<Response>;
 
 const routes: Record<string, Partial<Record<string, Route>>> = {
   '/v1/health': { GET: async () => json({ ok: true }) },
+  // Which features this cloud has on (src/features.ts); public, no token.
+  '/v1/features': {
+    GET: async (_r, d) => json(d.features ?? ALL_FEATURES),
+  },
   '/v1/orgs': {
     GET: async (request, deps) => {
       const caller = await deps.verify(bearer(request));
@@ -252,7 +462,13 @@ const routes: Record<string, Partial<Record<string, Route>>> = {
   '/v1/fleet/ws': {
     GET: async (request, deps) => {
       await within(deps, 'public', clientIp(request));
-      return fleetConnect(request, deps.verify, deps.hub, deps.webOrigins);
+      return fleetConnect(
+        request,
+        deps.verify,
+        deps.hub,
+        deps.webOrigins,
+        deps.shardSecret,
+      );
     },
   },
   '/v1/fleet/request': {
@@ -261,6 +477,21 @@ const routes: Record<string, Partial<Record<string, Route>>> = {
       await within(deps, 'user', caller.userId);
       const body = await readJson(request, MAX_BODY_BYTES);
       return fleetRequest(request.url, caller, body, deps.hub);
+    },
+  },
+  [PLAN_PATH]: {
+    GET: async (request, deps) =>
+      planRoute(request, {
+        verify: deps.verify,
+        plans: deps.plans ?? ((orgId) => plansClient({}, orgId)),
+        rateLimit: (userId) => within(deps, 'user', userId),
+        now: () => Date.now(),
+      }),
+  },
+  [CATALOG_PATH]: {
+    GET: async (request, deps) => {
+      await within(deps, 'public', clientIp(request));
+      return catalogRoute();
     },
   },
   // The app's error log, on to New Relic (src/telemetry/relay.ts). A token
@@ -333,6 +564,36 @@ function withCors(
   return out;
 }
 
+/**
+ * A route of a feature that is off (src/features.ts): 404 as if it didn't
+ * exist; `GET /v1/team/state` answers `{team: false}` (clients poll it
+ * blindly). Null: the route is on.
+ */
+function gated(path: string, features: () => Features): Response | null {
+  let cached: Features | null = null;
+  const f = (): Features => (cached ??= features());
+  const notFound = () =>
+    errorResponse(new CloudError(404, 'cloud.not_found', 'no such route'));
+  if ((isContainerRoute(path) || isVaultPath(path)) && !f().cloud_spaces) {
+    return notFound();
+  }
+  if (path.startsWith(AUTOMATION_PREFIX) && !f().automation) return notFound();
+  if (
+    (path.startsWith('/v1/billing/') ||
+      path === PLAN_PATH ||
+      path === CATALOG_PATH) &&
+    !f().plans_billing
+  ) {
+    return notFound();
+  }
+  if (path.startsWith(TEAM_PATH) && !f().team) {
+    return path === `${TEAM_PATH}state` && !f().team
+      ? json({ team: false })
+      : notFound();
+  }
+  return null;
+}
+
 export async function handle(
   request: Request,
   deps: () => Deps,
@@ -361,6 +622,33 @@ async function dispatch(
   log: Logger,
 ): Promise<Response> {
   try {
+    const off = gated(path, () => deps().features ?? ALL_FEATURES);
+    if (off) return off;
+    if (isContainerRoute(path)) {
+      // A state bundle or clone cache streams to R2 (its own caps), so it
+      // skips MAX_BODY_BYTES; auth is the container's shard token.
+      const d = { ...deps(), log };
+      if (!d.containers) {
+        throw new CloudError(500, 'cloud.config', 'cloud spaces are off');
+      }
+      return await containerRoute(request, path, {
+        ...d.containers,
+        rateLimit: (userId) => within(d, 'user', userId),
+        log,
+      });
+    }
+    if (path.startsWith(AUTOMATION_PREFIX)) {
+      const d = { ...deps(), webOrigins, log };
+      return await automationRoute(request, path, {
+        automation: d.automation,
+        workos: d.workos,
+        verify: d.verify,
+        within: (bucket, key) => within(d, bucket, key),
+        clientIp: clientIp(request),
+        defer: d.defer,
+        log: (event, fields) => log.info(event, fields),
+      });
+    }
     if (path.startsWith(BLOBS_PATH)) {
       // A chunk is far over MAX_BODY_BYTES and never read here: it streams
       // to R2, capped by its own Content-Length check.
@@ -371,6 +659,34 @@ async function dispatch(
         hub: d.hub,
         rateLimit: (userId) => within(d, 'user', userId),
         log,
+      });
+    }
+    if (path.startsWith('/v1/billing/')) {
+      const billed = await deps().billing?.(request, log);
+      if (billed) return billed;
+    }
+    if (isVaultPath(path)) {
+      const d = { ...deps(), log };
+      return await vaultRoute(request, path, {
+        verify: d.verify,
+        vault: d.vault,
+        rateLimit: (userId) => within(d, 'user', userId),
+        fetch: d.fetch,
+        log,
+      });
+    }
+    if (path.startsWith(TEAM_PATH)) {
+      const length = Number(request.headers.get('content-length') ?? 0);
+      if (length > MAX_BODY_BYTES) {
+        throw new CloudError(413, 'cloud.too_large', 'request body too large');
+      }
+      const d = { ...deps(), log };
+      return await teamRoute(request, path, {
+        workos: d.workos,
+        verify: d.verify,
+        team: d.team,
+        rateLimit: (userId) => within(d, 'user', userId),
+        maxBody: MAX_BODY_BYTES,
       });
     }
     const methods = routes[path];
@@ -431,5 +747,20 @@ export default {
     } finally {
       ctx.waitUntil(telemetry.flush());
     }
+  },
+  // Every 5 min (wrangler.toml `[triggers]`): due schedules, old
+  // deliveries, live runs' devices poked (docs/automation.md).
+  scheduled: async (_event, env, ctx) => {
+    if (!featuresOf(env).automation) return;
+    if (!env.AUTOMATION_KEY_WRAP || !env.AUTOMATION || !env.ORG_HUB) return;
+    const telemetry = telemetryFor(env);
+    ctx.waitUntil(
+      directoryClient(env.AUTOMATION)
+        .tick(Date.now())
+        .catch((e: unknown) =>
+          telemetry.log.exception('automation tick failed', e, {}),
+        )
+        .finally(() => telemetry.flush()),
+    );
   },
 } satisfies ExportedHandler<Env>;
