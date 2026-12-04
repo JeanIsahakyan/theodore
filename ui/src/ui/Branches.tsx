@@ -16,7 +16,8 @@ import type {
 import { openBranch } from '../actions';
 import { api } from '../core/api';
 import { useRootStore, useUi } from '../stores/context';
-import { Empty, Hints, K } from './bits';
+import { Empty } from './bits';
+import { CommandHints } from './commands';
 import { ViewHeader, ago } from './List';
 import { RowsSkeleton } from './Loading';
 import { branchPr } from './project/branches';
@@ -315,9 +316,7 @@ export const Branches = observer(function Branches() {
           <BranchList key={project.id} project={project} working={working} />
         )}
       </div>
-      <Hints>
-        <K>⌘K</K> everything
-      </Hints>
+      <CommandHints ids={['palette']} />
     </div>
   );
 });
