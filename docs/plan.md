@@ -1101,6 +1101,22 @@ spawn (cwd = worktree) ─▶ stream ─▶ Done
 - A skill can run on several agents in parallel; findings merge (§4).
 - Chat: questions about the PR, a group, or a line; replies stream as ephemeral
   events and are stored when complete.
+- What a chat question carries (`ask_context.rs`, issue #309): the prompt is a
+  context block, then the question. The block has the PR's title and
+  description (capped), the group asked from, and the lines asked about — a
+  line, a shift-click range, a hunk, or a mouse selection in the diff — as a
+  unified-diff excerpt with path, range and side. A range may span hunks
+  (`@@` between) and start on the old side. Lines outside the hunks come from
+  the head checkout; past 400 lines the rest is cut with a note. The composer
+  quotes the same lines under the line chip, so you see what the AI gets.
+
+  ```
+  line / range / hunk / selection ─▶ Anchor ─▶ ask {question, about}
+                                                 │
+                    PR title + body ─┐           ▼
+                    group ───────────┼─▶ context block ─▶ "Question:\n…" ─▶ agent
+                    diff lines ──────┘
+  ```
 - The AI panel's log is the space chat's virtual list (`VirtualChat`, docs/spaces.md
   "Rows"), so a long thread stays fast: one row per turn (a question of yours
   or a skill run, with the replies under it), keyed by its first message's id,
