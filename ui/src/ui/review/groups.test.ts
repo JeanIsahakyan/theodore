@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { Group } from '../../gen/contract';
 import {
+  groupingMoreText,
+  groupingStartText,
   groupsInRevision,
+  isPreviewGroup,
   groupsProgress,
   nextReviewableGroup,
   nextUnreadGroup,
@@ -220,5 +223,27 @@ describe('stableOrder', () => {
     const once = stableOrder(['a', 'b'], next, new Set(['a']));
     const twice = stableOrder(ids(once), next, new Set(['a']));
     expect(ids(twice)).toEqual(ids(once));
+  });
+});
+
+describe('grouping progress text (issue #162)', () => {
+  it('names the change count before anything is shown', () => {
+    expect(groupingStartText(107)).toBe(
+      'Grouping 107 changes… first groups in a moment',
+    );
+    expect(groupingStartText(1)).toBe(
+      'Grouping 1 change… first groups in a moment',
+    );
+    expect(groupingStartText(0)).toBe('Grouping changes by meaning…');
+  });
+
+  it('counts the changes the agent placed while previews remain', () => {
+    const agent = group({ id: 'g1', hunks: ['a', 'b'] });
+    const preview = group({ id: 'preview:1', hunks: ['c'] });
+    const groups = [agent, preview];
+    expect(isPreviewGroup(preview)).toBe(true);
+    expect(isPreviewGroup(agent)).toBe(false);
+    expect(groupingMoreText(groups, 3)).toBe('Grouping… 2 of 3 changes placed');
+    expect(groupingMoreText([agent], 3)).toBe('Grouping…');
   });
 });

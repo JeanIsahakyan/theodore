@@ -196,7 +196,12 @@ async fn open_and_review(
     let grouping: Grouping = wait_for(recv, watcher, || {
         let core = core.clone();
         let pr = pr.clone();
-        async move { pr_row(&core, &pr, models::GROUPING).await }
+        // The finished row: the run's preview goes out first, in progress.
+        async move {
+            pr_row::<Grouping>(&core, &pr, models::GROUPING)
+                .await
+                .filter(|g| !g.in_progress)
+        }
     })
     .await;
     let revision = core
@@ -399,7 +404,7 @@ async fn core_review_round_trip_through_a_push_and_a_skill_run() {
         async move {
             pr_row::<Grouping>(&core, &pr, models::GROUPING)
                 .await
-                .filter(|g| g.rev == Sha::new(HEAD_2))
+                .filter(|g| g.rev == Sha::new(HEAD_2) && !g.in_progress)
         }
     })
     .await;

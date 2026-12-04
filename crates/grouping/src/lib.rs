@@ -8,6 +8,7 @@ pub mod incremental;
 mod parse;
 pub mod pipeline;
 pub mod prepass;
+mod preview;
 pub mod prompt;
 mod schema;
 pub mod skeleton;
@@ -16,7 +17,7 @@ mod target;
 
 pub mod testing;
 
-pub use incremental::{regroup, regroup_with};
+pub use incremental::{regroup, regroup_progress, regroup_with};
 pub use pipeline::{
     GroupingOptions, GroupingPipelineError, GroupingReport, OnProgress, PrMeta, Progress, Stage,
     StreamTimings, group_revision, group_revision_progress, group_revision_with,
