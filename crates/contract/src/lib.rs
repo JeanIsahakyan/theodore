@@ -1197,6 +1197,7 @@ pub fn types() -> specta::Types {
         .register::<SaveSkillRequest>()
         .register::<InterdiffRequest>()
         .register::<InterdiffEntry>()
+        .register::<theodore_domain::whitespace::WhitespaceHunk>()
         .register::<DeviceLogin>()
         .register::<LoginState>()
         .register::<HostRepo>()

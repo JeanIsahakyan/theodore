@@ -58,6 +58,7 @@ import { ALL } from '../../core/workspaces';
 import { useRootStore, useUi } from '../../stores/context';
 import { Hints, K, Spinner } from '../bits';
 import { DiffPane, type ComposerState } from '../DiffPane';
+import { WhitespaceToggle } from '../review/WhitespaceToggle';
 import { RevisionError } from '../review/RevisionError';
 import { scrollIntoDiff } from '../review/headerClearance';
 import type { ReviewMode } from '../GroupsPane';
@@ -331,6 +332,10 @@ export const SpacePage = observer(function SpacePage({ id }: { id: string }) {
         case 'changes':
           toggleChanges();
           return;
+        case 'whitespace':
+          if (!showChanges) return false;
+          ui.toggleHideWhitespace();
+          return;
         case 'archive':
           if (!running && !archived) archive(ui, space);
           return;
@@ -338,7 +343,7 @@ export const SpacePage = observer(function SpacePage({ id }: { id: string }) {
           return false;
       }
     },
-    [space?.id, space?.status, space?.pr, run?.running, !!run],
+    [space?.id, space?.status, space?.pr, run?.running, !!run, showChanges],
   );
 
   // ⌘. stops the turn — from anywhere on the page, the composer included.
@@ -1532,6 +1537,9 @@ const SpaceChanges = observer(function SpaceChanges({
         {space.status === 'running' && (
           <span>· live, follows the agent's edits</span>
         )}
+        <span className="ms-auto -my-1">
+          <WhitespaceToggle />
+        </span>
       </div>
       {!review || !summary || !revision ? (
         <div className="grid flex-1 place-items-center text-muted">

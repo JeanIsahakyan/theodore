@@ -5,6 +5,7 @@ import type {
   Ephemeral,
   ReportDraft,
   Revision,
+  WhitespaceHunk,
   UpdateInfo,
 } from '../gen/contract';
 import type { Tok } from '../highlight';
@@ -54,6 +55,10 @@ export class RootStore {
 
   /** Revision at `<pr>@<head>`; immutable once fetched. */
   readonly revisions: ResourceCache<Revision> = resourceCache({ limit: 50 });
+  /** A revision's whitespace-only lines ("Hide whitespace"), same keys. */
+  readonly whitespace: ResourceCache<WhitespaceHunk[]> = resourceCache({
+    limit: 50,
+  });
   /** File contents at `<rev>:<path>`; immutable once fetched. */
   readonly files: ResourceCache<string | null> = resourceCache({ limit: 500 });
   /** Those files tokenized whole, by their content; `null` when a file

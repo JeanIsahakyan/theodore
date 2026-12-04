@@ -15,6 +15,7 @@ import type {
 } from '../../gen/contract';
 import type { ReviewMode } from '../GroupsPane';
 import { groupDiff } from './groups';
+import { hideWhitespace, type WhitespaceFilter } from './whitespace';
 
 /** The diff's filters on top of the group/file selection. */
 export interface DiffFilters {
@@ -26,6 +27,9 @@ export interface DiffFilters {
   allEdits: boolean;
   /** The user pressed "Show anyway" on a hidden group. */
   hiddenShown: boolean;
+  /** "Hide whitespace": its whitespace-only changes hidden; absent or
+   *  `null` when it's off. */
+  whitespace?: WhitespaceFilter | null;
 }
 
 type ViewGroup = Pick<Group, 'hunks' | 'outliers' | 'kind'>;
@@ -66,7 +70,7 @@ export function diffFiles(
   rev: Pick<Revision, 'files'>,
   mode: Pick<ReviewMode, 'mode' | 'file'>,
   group: ViewGroup | null,
-  { since, allEdits, hiddenShown }: DiffFilters,
+  { since, allEdits, hiddenShown, whitespace }: DiffFilters,
 ): FileDiff[] {
   if (mode.mode !== 'files' && isCollapsed(group, hiddenShown)) return [];
   let out: FileDiff[] =
@@ -88,6 +92,7 @@ export function diffFiles(
     out = keep((h) => off.has(h.id));
   }
   if (since) out = keep((h) => since.has(h.id));
+  if (whitespace) out = hideWhitespace(out, whitespace.mask, whitespace.pinned);
   return out;
 }
 

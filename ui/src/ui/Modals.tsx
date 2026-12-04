@@ -215,6 +215,7 @@ const KEYS: [string, string][] = [
   ['V', 'Viewed for focused file'],
   ['C', 'comment on focused hunk'],
   ['S', 'unified / side by side'],
+  ['W', 'hide / show whitespace changes'],
   [']', 'hide / show AI panel'],
   [
     '⇧\u00a0click',
@@ -244,6 +245,7 @@ const SPACE_KEYS: [string, string][] = [
   ['⌘.', 'stop the turn'],
   ['R', 'review the changes, grouped'],
   ['D', 'show / hide the changes'],
+  ['W', 'hide / show whitespace in the changes'],
   ['⇧R', "start / stop the space's run command"],
   [
     'P / ⇧P',

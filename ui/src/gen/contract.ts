@@ -4368,6 +4368,19 @@ export type ViewedState = "unviewed" | "viewed" |
 /**  Was viewed, then the file changed. */
 "dismissed";
 
+/**
+ *  One hunk's whitespace-only changes: indexes into its `lines` of the
+ *  added / removed lines `diff -w` drops. A hunk whose every added and
+ *  removed line is listed has nothing left to show once whitespace is
+ *  hidden.
+ */
+export type WhitespaceHunk = {
+	hunk: HunkId,
+	lines: number[],
+	/**  Every changed line of the hunk is whitespace-only. */
+	whole: boolean,
+};
+
 export type WireAction = {
 	id: number,
 	model: string,
