@@ -73,10 +73,11 @@ pub struct EvalArgs {
     /// Write each fixture's grouping and run stats to `<dir>/<fixture>.json`.
     #[arg(long)]
     pub save: Option<PathBuf>,
-    /// Stream groups as the app does for Claude: parse each chunk's answer
-    /// as it is written and record when each group came out
-    /// (docs/eval/streamed-groups.md). Off by default, so runs stay
-    /// comparable with earlier evals; Claude only.
+    /// Stream groups as the app does for Claude: show the preview groups
+    /// at once, parse each chunk's answer as it is written and record when
+    /// each group came out (docs/eval/streamed-groups.md,
+    /// docs/grouping-eval.md "Time to the first group"). Off by default, so
+    /// runs stay comparable with earlier evals; Claude only.
     #[arg(long)]
     pub stream: bool,
     /// No agent calls: report the relatedness graph and the chunks it
@@ -134,9 +135,12 @@ pub struct EvalRow {
     pub valid_first_try: bool,
     pub valid_after_repair: bool,
     pub latency_ms: u64,
-    /// When the first group was shown: the first streamed one, or
-    /// `latency_ms` for a run that didn't stream.
+    /// When the first group was shown: the preview, else the first
+    /// streamed one, or `latency_ms` for a run that didn't stream.
     pub first_group_ms: u64,
+    /// When the agent's first group came out of its answer (streaming
+    /// runs), apart from the preview.
+    pub first_agent_group_ms: Option<u64>,
     pub usd: f64,
     pub groups: usize,
     pub error: Option<String>,
@@ -211,6 +215,7 @@ pub async fn run_eval_with_options(
                     valid_after_repair,
                     latency_ms: report.duration_ms,
                     first_group_ms: report.first_group_ms,
+                    first_agent_group_ms: report.stream.group_ms.first().copied(),
                     usd: report.usage.usd,
                     groups: report.grouping.groups.len(),
                     error: None,
@@ -222,6 +227,7 @@ pub async fn run_eval_with_options(
                 valid_after_repair: false,
                 latency_ms: 0,
                 first_group_ms: 0,
+                first_agent_group_ms: None,
                 usd: 0.0,
                 groups: 0,
                 error: Some(e.to_string()),
@@ -252,7 +258,7 @@ impl Previews {
         }
         let mut seen = self.0.lock().unwrap_or_else(|e| e.into_inner());
         for g in &p.grouping.groups {
-            if g.kind == theodore_domain::GroupKind::Hidden {
+            if g.kind == theodore_domain::GroupKind::Hidden || g.is_preview() {
                 continue;
             }
             let mut hunks = g.hunks.clone();
@@ -304,6 +310,7 @@ fn save_report(
         "valid_after_repair": valid_after_repair,
         "duration_ms": report.duration_ms,
         "first_group_ms": report.first_group_ms,
+        "first_agent_group_ms": report.stream.group_ms.first(),
         "done_ms": report.duration_ms,
         "stream": {
             "group_ms": report.stream.group_ms,
@@ -364,8 +371,8 @@ impl EvalSummary {
 
 pub fn print_table(rows: &[EvalRow]) -> EvalSummary {
     println!(
-        "{:<20} {:>9} {:>10} {:>10} {:>10} {:>8} {:>7}",
-        "fixture", "1st-try", "repaired", "first", "latency", "cost", "groups"
+        "{:<20} {:>9} {:>10} {:>10} {:>10} {:>10} {:>8} {:>7}",
+        "fixture", "1st-try", "repaired", "first", "agent 1st", "latency", "cost", "groups"
     );
     for r in rows {
         if let Some(err) = &r.error {
@@ -373,11 +380,13 @@ pub fn print_table(rows: &[EvalRow]) -> EvalSummary {
             continue;
         }
         println!(
-            "{:<20} {:>9} {:>10} {:>8}ms {:>8}ms {:>8.4} {:>7}",
+            "{:<20} {:>9} {:>10} {:>8}ms {:>10} {:>8}ms {:>8.4} {:>7}",
             r.name,
             if r.valid_first_try { "yes" } else { "no" },
             if r.valid_after_repair { "yes" } else { "no" },
             r.first_group_ms,
+            r.first_agent_group_ms
+                .map_or_else(|| "-".to_string(), |ms| format!("{ms}ms")),
             r.latency_ms,
             r.usd,
             r.groups,
@@ -412,6 +421,7 @@ mod tests {
             valid_after_repair,
             latency_ms: 0,
             first_group_ms: 0,
+            first_agent_group_ms: None,
             usd: 0.0,
             groups: 1,
             error: None,

@@ -71,6 +71,11 @@ pub struct GroupingOptions {
     /// repaired as without it. Only Claude Code streams text: the app
     /// turns this on for Claude runs, the CLI eval with `--stream`.
     pub stream: bool,
+    /// Publish preview groups (`Stage::Preview`) the moment the run
+    /// starts: a first cut by file and relatedness, made without the
+    /// agent, that its groups replace as they arrive (issue #162). The app
+    /// turns this on for every agent, the CLI eval with `--stream`.
+    pub preview: bool,
 }
 
 impl Default for GroupingOptions {
@@ -83,6 +88,7 @@ impl Default for GroupingOptions {
             chunk_concurrency: DEFAULT_CHUNK_CONCURRENCY,
             user_mcp: false,
             stream: false,
+            preview: false,
         }
     }
 }
@@ -90,6 +96,8 @@ impl Default for GroupingOptions {
 /// Where a streaming run is when it publishes a grouping (`OnProgress`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Stage {
+    /// The run just started: preview groups only (`GroupingOptions::preview`).
+    Preview,
     /// Chunk `chunk`'s answer, still being written, has `groups` groups so
     /// far. They are previews: the chunk's final groups replace them when
     /// it lands.
@@ -244,13 +252,17 @@ pub async fn group_revision_progress(
     let hidden = hidden_groups(&prepass, rev);
     let has_hidden_group = !hidden.is_empty();
     let board = Board::new(
-        opts.stream.then_some(on),
+        (opts.stream || opts.preview).then_some(on),
+        opts.stream,
         start,
         rev.head.clone(),
         hidden,
         &chunks,
     );
     let board = &board;
+    if opts.preview {
+        board.preview(crate::preview::preview_groups(rev, &prepass, &graph));
+    }
     let targets: Vec<(usize, usize)> = chunks.iter().map(|c| c.target).collect();
 
     // Run every chunk's agent call concurrently, capped at
@@ -417,7 +429,7 @@ impl Ids {
 /// chunk lands ─▶ finals[chunk] replaces streamed[chunk] ─▶ publish
 /// ```
 struct Board<'a> {
-    /// `None`: not streaming, nothing is published.
+    /// `None`: neither streaming nor previewing, nothing is published.
     on: Option<OnProgress<'a>>,
     start: Instant,
     state: Mutex<BoardState>,
@@ -426,6 +438,9 @@ struct Board<'a> {
 struct BoardState {
     rev: Sha,
     hidden: Vec<Group>,
+    /// Preview groups (`GroupingOptions::preview`): shown after the
+    /// agent's, each with only the hunks no group of the agent's holds yet.
+    preview: Vec<Group>,
     /// Each chunk's streamed groups, as written (ids as shown).
     streamed: Vec<Vec<Group>>,
     /// The agent's own ids of those groups.
@@ -442,6 +457,7 @@ struct BoardState {
 impl<'a> Board<'a> {
     fn new(
         on: Option<OnProgress<'a>>,
+        streaming: bool,
         start: Instant,
         rev: Sha,
         hidden: Vec<Group>,
@@ -452,13 +468,13 @@ impl<'a> Board<'a> {
         for g in &hidden {
             ids.reserve(&g.id);
         }
-        let streaming = on.is_some();
         Self {
             on,
             start,
             state: Mutex::new(BoardState {
                 rev,
                 hidden,
+                preview: Vec::new(),
                 streamed: vec![Vec::new(); n],
                 streamed_raw: vec![Vec::new(); n],
                 finals: vec![None; n],
@@ -474,10 +490,6 @@ impl<'a> Board<'a> {
                 },
             }),
         }
-    }
-
-    fn streaming(&self) -> bool {
-        self.on.is_some()
     }
 
     fn ms(&self) -> u64 {
@@ -505,6 +517,21 @@ impl<'a> Board<'a> {
             grouping: &now,
             elapsed_ms: ms,
         });
+    }
+
+    /// The run's preview groups: published at once, then shown under the
+    /// agent's groups until those hold all of their hunks.
+    fn preview(&self, groups: Vec<Group>) {
+        if groups.is_empty() {
+            return;
+        }
+        let ms = self.ms();
+        let mut st = self.lock();
+        for g in &groups {
+            st.ids.reserve(&g.id);
+        }
+        st.preview = groups;
+        self.publish(&mut st, Stage::Preview, ms);
     }
 
     /// A group chunk `chunk`'s answer just closed.
@@ -593,6 +620,17 @@ impl BoardState {
                 groups.push(g);
             }
         }
+        for p in &self.preview {
+            let hunks: Vec<HunkId> = p
+                .hunks
+                .iter()
+                .filter(|h| !shown.contains(*h))
+                .cloned()
+                .collect();
+            if !hunks.is_empty() {
+                groups.push(Group { hunks, ..p.clone() });
+            }
+        }
         Grouping {
             rev: self.rev.clone(),
             groups,
@@ -602,7 +640,7 @@ impl BoardState {
 }
 
 /// A view of `rev` restricted to the given hunk ids, for per-chunk validation.
-fn sub_revision(rev: &Revision, ids: &[HunkId]) -> Revision {
+pub(crate) fn sub_revision(rev: &Revision, ids: &[HunkId]) -> Revision {
     let wanted: std::collections::BTreeSet<&HunkId> = ids.iter().collect();
     let files = rev
         .files
@@ -678,7 +716,7 @@ async fn run_chunk(
     chunk: usize,
 ) -> Result<(Grouping, u32, bool, Usage), GroupingPipelineError> {
     let mut usage = Usage::default();
-    let (text, u) = if board.streaming() {
+    let (text, u) = if opts.stream {
         let mut parser = crate::stream::GroupStream::new();
         let mut on_delta = |delta: &str| {
             for g in parser.push(delta) {
@@ -812,7 +850,10 @@ async fn call_agent_streaming(
         prompt: prompt.to_string(),
         system: Some(system),
         cwd: cwd.to_path_buf(),
-        mode: AgentMode::ReadOnly,
+        // No tools: the diff is in the prompt. With Read/Grep a run in a
+        // real worktree can explore for minutes before writing its first
+        // group (issue #162).
+        mode: AgentMode::Answer,
         mcp: None,
         // Never the chat's model either: a grouping is a classification of
         // the diff in the prompt, where Sonnet matches Opus (13/13 valid,
@@ -1403,6 +1444,100 @@ mod tests {
         assert_eq!(report.valid_first_try, plain.valid_first_try);
         assert_eq!(plain.stream, StreamTimings::default());
         assert_eq!(plain.first_group_ms, plain.duration_ms);
+    }
+
+    /// Issue #162: preview groups go out before any agent call; each
+    /// streamed group then takes its hunks out of them, and the returned
+    /// grouping is the agent's alone, the same as without previews.
+    #[tokio::test]
+    async fn previews_show_at_once_then_give_way_to_the_agents_groups() {
+        let rev = two_dir_revision();
+        let answer = r#"{"groups": [
+  {"id": "g1", "title": "One", "why": "w", "hunks": ["a1", "a2"]},
+  {"id": "g2", "title": "Two", "why": "w", "hunks": ["b1"]}
+]}"#;
+        let opts = GroupingOptions {
+            preview: true,
+            ..streaming()
+        };
+        let published = Published::default();
+        let agent = FakeAgentPort::new([answer]);
+        let report = run_streamed(&agent, &rev, &opts, &published).await.unwrap();
+        let steps = published.take();
+        assert_provisional(&steps);
+        let stages: Vec<Stage> = steps.iter().map(|(s, _)| *s).collect();
+        assert_eq!(stages[0], Stage::Preview);
+        // The preview: every hunk, in preview groups only.
+        let first = &steps[0].1;
+        assert!(first.groups.iter().all(Group::is_preview), "{first:?}");
+        assert_eq!(first.groups.iter().map(|g| g.hunks.len()).sum::<usize>(), 3);
+        // The first streamed group shows first; what it took is gone from
+        // the previews, the rest still in one.
+        let one = &steps[1].1;
+        assert_eq!(one.groups[0].id.as_str(), "g1");
+        let rest: Vec<&str> = one
+            .groups
+            .iter()
+            .filter(|g| g.is_preview())
+            .flat_map(|g| g.hunks.iter().map(HunkId::as_str))
+            .collect();
+        assert_eq!(rest, ["b1"]);
+        // Once the agent holds every hunk, no preview is left.
+        let two = &steps.last().unwrap().1;
+        assert!(!two.groups.iter().any(Group::is_preview), "{two:?}");
+        assert!(!report.grouping.groups.iter().any(Group::is_preview));
+        assert!(grouping::validate(&rev, &report.grouping).is_ok());
+        // Shown at once; the agent's first group is timed apart.
+        assert!(report.first_group_ms <= report.stream.group_ms[0]);
+        assert_eq!(report.stream.group_ms.len(), 2);
+
+        let plain = group_revision(
+            &FakeAgentPort::new([answer]),
+            &PrMeta::default(),
+            &rev,
+            Path::new("."),
+            &GroupingOptions::default(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(report.grouping, plain.grouping);
+    }
+
+    /// A run that doesn't stream (Codex) still shows the previews at once,
+    /// and a chunk landing replaces the ones it covers.
+    #[tokio::test]
+    async fn previews_show_without_streaming_too() {
+        let rev = two_dir_revision();
+        let opts = GroupingOptions {
+            preview: true,
+            budget: tiny_budget(),
+            chunk_concurrency: 1,
+            ..GroupingOptions::default()
+        };
+        let agent = FakeAgentPort::routed([
+            ("Decide the final reading order", r#"{"order": ["a", "b"]}"#),
+            (
+                "### hunk a1",
+                r#"{"groups": [{"id": "a", "title": "A", "why": "a", "hunks": ["a1", "a2"]}]}"#,
+            ),
+            (
+                "### hunk b1",
+                r#"{"groups": [{"id": "b", "title": "B", "why": "b", "hunks": ["b1"]}]}"#,
+            ),
+        ]);
+        let published = Published::default();
+        let report = run_streamed(&agent, &rev, &opts, &published).await.unwrap();
+        assert!(!agent.requests()[0].stream_text);
+        let steps = published.take();
+        assert_provisional(&steps);
+        assert_eq!(steps[0].0, Stage::Preview);
+        assert_eq!(steps[1].0, Stage::Chunk { done: 1, of: 2 });
+        let after_a = &steps[1].1;
+        assert_eq!(after_a.groups[0].id.as_str(), "a");
+        assert!(after_a.groups[1..].iter().all(Group::is_preview));
+        assert_eq!(ids(&report.grouping), ["a", "b"]);
+        assert!(report.stream.group_ms.is_empty());
+        assert!(report.first_group_ms <= report.duration_ms);
     }
 
     /// A preview shows only hunks its chunk has, each once, under an id
