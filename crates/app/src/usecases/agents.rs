@@ -16,6 +16,7 @@ use tracing::Instrument as _;
 
 use crate::core::{Core, RunHandle};
 use crate::error::{AppError, AppResult};
+use crate::usecases::ask_context::ask_prompt;
 use crate::usecases::attachments::{agent_attachments, with_attachments};
 use crate::usecases::code_intel::code_prompt;
 use crate::usecases::live::LiveRun;
@@ -195,6 +196,12 @@ impl Core {
         theodore_telemetry::product(theodore_telemetry::ProductEvent::ChatAsked {
             scope: scope.into(),
         });
+        // The PR, the selected lines and the group go with the question
+        // (issue #309): the anchor alone is only the message's chip.
+        let context = self
+            .ask_context(&req.pr, req.about.as_ref(), req.group.as_deref())
+            .await;
+        let prompt = ask_prompt(&req.question, &context);
         let core = self.clone();
         let pr = req.pr.clone();
         // Under the command's span; `run_id` tags the run's log lines (a
@@ -204,7 +211,7 @@ impl Core {
             async move {
                 let _lease = lease;
                 let question = Question {
-                    prompt: with_attachments(req.question, &attachments),
+                    prompt: with_attachments(prompt, &attachments),
                     attachments: agent_attachments(&attachments),
                 };
                 drive_ask(&core, run_id, pr, agent, question, cwd, cancel).await;
