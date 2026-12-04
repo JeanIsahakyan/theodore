@@ -78,6 +78,7 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
             "Unified / Split Diff",
             Some("CmdOrCtrl+Shift+S"),
         )?)
+        .item(&i("view-whitespace", "Hide / Show Whitespace", None)?)
         .separator()
         .item(&i(
             "toggle-sidebar",

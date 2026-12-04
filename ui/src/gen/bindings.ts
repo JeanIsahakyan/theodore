@@ -9,6 +9,8 @@ export const commands = {
 	transact: (tx: Transaction) => typedError<TransactionResult, CommandError>(__TAURI_INVOKE("transact", { tx })),
 	openPr: (req: OpenPrRequest) => typedError<OpenPrResponse, CommandError>(__TAURI_INVOKE("open_pr", { req })),
 	getRevision: (req: RevisionRequest) => typedError<Revision, CommandError>(__TAURI_INVOKE("get_revision", { req })),
+	/**  "Hide whitespace": the revision's whitespace-only lines (plan §4). */
+	whitespaceChanges: (req: RevisionRequest) => typedError<WhitespaceHunk[], CommandError>(__TAURI_INVOKE("whitespace_changes", { req })),
 	getFile: (req: FileRequest) => typedError<string | null, CommandError>(__TAURI_INVOKE("get_file", { req })),
 	regroup: (pr: PrId) => typedError<null, CommandError>(__TAURI_INVOKE("regroup", { pr })),
 	runSkill: (req: RunSkillRequest) => typedError<string, CommandError>(__TAURI_INVOKE("run_skill", { req })),
@@ -4235,6 +4237,19 @@ export type UpdateInfo = {
 	version: string,
 	notes: string,
 	downloaded: boolean,
+};
+
+/**
+ *  One hunk's whitespace-only changes: indexes into its `lines` of the
+ *  added / removed lines `diff -w` drops. A hunk whose every added and
+ *  removed line is listed has nothing left to show once whitespace is
+ *  hidden.
+ */
+export type WhitespaceHunk = {
+	hunk: HunkId,
+	lines: number[],
+	/**  Every changed line of the hunk is whitespace-only. */
+	whole: boolean,
 };
 
 export type WireAction = {

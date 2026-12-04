@@ -41,6 +41,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::transact,
             commands::open_pr,
             commands::get_revision,
+            commands::whitespace_changes,
             commands::get_file,
             commands::regroup,
             commands::run_skill,

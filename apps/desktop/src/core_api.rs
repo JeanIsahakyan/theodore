@@ -45,6 +45,10 @@ pub trait CoreApi: Send + Sync {
     async fn transact(&self, tx: Transaction) -> Result<TransactionResult, CommandError>;
     async fn open_pr(&self, req: OpenPrRequest) -> Result<OpenPrResponse, CommandError>;
     async fn get_revision(&self, req: RevisionRequest) -> Result<Revision, CommandError>;
+    async fn whitespace_changes(
+        &self,
+        req: RevisionRequest,
+    ) -> Result<Vec<theodore_domain::whitespace::WhitespaceHunk>, CommandError>;
     async fn get_file(&self, req: FileRequest) -> Result<Option<String>, CommandError>;
     async fn regroup(&self, pr: PrId) -> Result<(), CommandError>;
     async fn run_skill(&self, req: RunSkillRequest) -> Result<String, CommandError>;
@@ -1072,6 +1076,12 @@ impl CoreApi for NotReadyCoreApi {
         Err(not_ready())
     }
     async fn get_revision(&self, _req: RevisionRequest) -> Result<Revision, CommandError> {
+        Err(not_ready())
+    }
+    async fn whitespace_changes(
+        &self,
+        _req: RevisionRequest,
+    ) -> Result<Vec<theodore_domain::whitespace::WhitespaceHunk>, CommandError> {
         Err(not_ready())
     }
     async fn get_file(&self, _req: FileRequest) -> Result<Option<String>, CommandError> {

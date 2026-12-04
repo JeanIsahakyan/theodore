@@ -42,6 +42,8 @@ export function runMenu(store: RootStore, id: string): void {
       return ui.toggleAside();
     case 'toggle-theme':
       return toggleTheme();
+    case 'view-whitespace':
+      return ui.toggleHideWhitespace();
     case 'palette':
       return ui.openModal('cmdk');
     case 'go-inbox':

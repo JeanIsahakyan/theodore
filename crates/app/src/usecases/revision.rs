@@ -73,6 +73,46 @@ impl Core {
         Ok(revision)
     }
 
+    /// "Hide whitespace" (plan §4): the lines of `get_revision`'s diff that
+    /// differ only in whitespace, from the same range diffed with
+    /// `--ignore-all-space`. The revision itself is never re-diffed, so its
+    /// hunk ids, groups and comment anchors stay as they are; the UI hides
+    /// what this marks.
+    pub async fn whitespace_changes(
+        &self,
+        req: RevisionRequest,
+    ) -> AppResult<Vec<theodore_domain::whitespace::WhitespaceHunk>> {
+        let revision = self.get_revision(req.clone()).await?;
+        let repo_path = self
+            .0
+            .revisions
+            .read()
+            .await
+            .get(&(req.pr.clone(), req.head.clone()))
+            .map(|e| e.repo_path.clone());
+        let Some(repo_path) = repo_path else {
+            return Ok(Vec::new());
+        };
+        let ignoring = self
+            .0
+            .deps
+            .git
+            .diff(
+                &repo_path,
+                &revision.base,
+                &revision.head,
+                &DiffOptions {
+                    ignore_whitespace: true,
+                    ..DiffOptions::default()
+                },
+            )
+            .await?;
+        Ok(theodore_domain::whitespace::whitespace_only(
+            &revision.files,
+            &ignoring.files,
+        ))
+    }
+
     /// The PR's one worktree, checked out at `req.head` only when that is
     /// the PR's current head. Agents, grouping, skills and the repo config
     /// all read that worktree as "the head": an older revision (the

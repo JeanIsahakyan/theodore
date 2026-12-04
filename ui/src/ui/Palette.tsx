@@ -34,6 +34,7 @@ import {
   Gear,
   Keyboard,
   LayoutColumns,
+  TextIndent,
   LayoutSideContentLeft,
   ListCheck,
   Moon,
@@ -385,6 +386,13 @@ export const CommandMenu = observer(function CommandMenu() {
             icon: <LayoutColumns />,
             keys: 'S',
             run: press('s'),
+          },
+          {
+            group: 'This PR',
+            label: ui.hideWhitespace ? 'Show whitespace' : 'Hide whitespace',
+            icon: <TextIndent />,
+            keys: 'W',
+            run: () => ui.toggleHideWhitespace(),
           },
           {
             group: 'This PR',
