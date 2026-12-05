@@ -126,16 +126,18 @@ describe('fleet mirrors', () => {
     ]);
     expect(count(h, 'events')).toBe(1);
     expect(count(h, 'mirrors')).toBe(0);
-    expect(space(h).last_seq).toBe(3);
-    // A replay of it is dropped like any other.
+    // Not written either: the space's row stays at the last stored event.
+    expect(space(h).last_seq).toBe(1);
+    // A resend of it is dropped like any replay.
     await emit(3, mirror('turn_step', 'run_1:1'));
     expect(events(mac1)).toEqual([]);
     // History: no step, no gap where it was.
     await mac1.send({ type: 'subscribe', space: 'rs_1', since: 0 });
     expect(events(mac1)).toEqual(['1 status']);
-    // The host resumes after it.
+    // The host resumes after the last stored one (its journal has no step
+    // to replay).
     await mac2.disconnect();
-    expect((await mac2.connect()).resume).toEqual({ rs_1: 3 });
+    expect((await mac2.connect()).resume).toEqual({ rs_1: 1 });
   });
 
   it('reports no gap for holes left by compaction or steps', async () => {

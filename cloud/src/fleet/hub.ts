@@ -92,6 +92,7 @@ import {
   GONE_USER_MS,
   GRACE_MS,
   HELLO_TIMEOUT_MS,
+  SEEN_FLUSH_MS,
   FORGOTTEN_SPACE_MS,
   HOST_OFFLINE_PRUNE_MS,
   MAX_ASKS_PER_SPACE,
@@ -153,6 +154,7 @@ import {
   type Sql,
   type SpaceRow,
 } from './store';
+import { WriteMeter } from './meter';
 import {
   type Domain,
   type ReplyRouting,
@@ -237,6 +239,12 @@ export interface ConnState {
    * not `fleet.unauthorized` (4001, fatal).
    */
   authUnavailable?: boolean;
+  /**
+   * Unix ms the hello is due by (phase `challenged`). Past it, or past
+   * `expMs` + REAUTH_LEEWAY_MS once ready, the alarm closes the socket
+   * (`deadlineOf`): kept here, not in a table, so a connect writes no row.
+   */
+  helloBy?: number;
 }
 
 export interface Conn {
@@ -338,12 +346,31 @@ export class Hub {
   >();
   /** Per connection: its `draft_put` / `drafts_sync` bucket. */
   private draftBuckets = new Map<string, { tokens: number; at: number }>();
+  /**
+   * Per connection, the spaces it subscribed to since its hello. `subs`
+   * rows outlive a connection (a reconnect writes none); a connection
+   * gets a space's live events only once it subscribed again. In memory:
+   * after a wake from hibernation, a connection with no entry gets all its
+   * device's (it subscribed long before).
+   */
+  private live = new Map<string, Set<string>>();
+  /**
+   * Per space, the seq of the last live-only event (`turn_step`) relayed:
+   * never written, so a resend isn't relayed twice. In memory: the host
+   * never replays them anyway.
+   */
+  private liveSeq = new Map<string, number>();
+  /** Rows written per op per hour (src/fleet/meter.ts). */
+  readonly meter: WriteMeter;
+  /** The op the running step's writes count under (a message's type). */
+  private opNow = 'other';
   /** When the alarm last swept the drafts (in memory: a wake sweeps once). */
   private draftsSweptAt: number | null = null;
 
   constructor(private env: HubEnv) {
     this.store = new Store(env.sql);
     this.log = env.log ?? noopLogger;
+    this.meter = new WriteMeter(() => env.now(), this.log);
     this.plans =
       env.plans ?? new PlanGate({ enforce: false, now: () => env.now() });
     this.cloud = new CloudDevice(
@@ -361,6 +388,7 @@ export class Hub {
    */
   open(conn: Conn, caller: FleetCaller, internal = false): Promise<void> {
     return this.run(() => {
+      this.opNow = 'open';
       // One challenge per connection: a device signs one nonce per socket.
       if (stateOf(conn)) return;
       // A shard (a cloud space's container) only for one space, never in
@@ -399,6 +427,7 @@ export class Hub {
         expMs: caller.expMs,
         phase: 'challenged',
         nonce: b64(nonce),
+        helloBy: this.env.now() + HELLO_TIMEOUT_MS,
         ...(internal ? { internal: true } : {}),
         ...shard,
       };
@@ -413,11 +442,6 @@ export class Hub {
         );
       }
       conn.save(state);
-      this.store.setDeadline(
-        state.id,
-        state.user,
-        this.env.now() + HELLO_TIMEOUT_MS,
-      );
       this.send(conn, { type: 'challenge', nonce: state.nonce! });
     });
   }
@@ -462,6 +486,7 @@ export class Hub {
         if (s.phase === 'challenged') return this.fail(conn, e.code, e.message);
         return this.error(conn, e.code, e.message);
       }
+      this.opNow = msg.type;
       if (s.phase === 'challenged') {
         if (msg.type !== 'hello') {
           // A protocol slip, not an auth failure: the device may redial.
@@ -492,6 +517,7 @@ export class Hub {
         case 'subscribe':
           return this.subscribe(r, msg);
         case 'unsubscribe':
+          this.live.get(r.state.id)?.delete(msg.space);
           this.store.run(
             'DELETE FROM subs WHERE device_id = ? AND space = ?',
             r.state.device,
@@ -529,11 +555,12 @@ export class Hub {
   /** The device closed (or lost) the socket; `code` as the runtime saw it. */
   closed(conn: Conn, code?: number): Promise<void> {
     return this.run(async () => {
+      this.opNow = 'closed';
       const s = stateOf(conn);
       if (!s) return; // never opened: nothing of it anywhere
       this.buckets.delete(s.id);
       this.draftBuckets.delete(s.id);
-      this.store.run('DELETE FROM conns WHERE conn_id = ?', s.id);
+      this.live.delete(s.id);
       // `closed`: replaced, or failed (cleaned up then: logged there).
       if (s.phase !== 'closed') {
         this.log.info('fleet disconnected', {
@@ -572,17 +599,13 @@ export class Hub {
    */
   extend(conn: Conn, expMs: number): Promise<void> {
     return this.run(() => {
+      this.opNow = 'extend';
       if (!conn.open) return;
       const s = conn.state();
       if (!s?.internal || s.phase !== 'ready') return;
       s.expMs = expMs;
       conn.save(s);
-      this.store.setDeadline(s.id, s.user, expMs + REAUTH_LEEWAY_MS);
-      this.store.run(
-        'UPDATE devices SET last_seen_ms = ? WHERE device_id = ?',
-        this.env.now(),
-        s.device ?? null,
-      );
+      this.seen(s.device);
     });
   }
 
@@ -645,9 +668,8 @@ export class Hub {
         );
       }
       this.store.run('DELETE FROM delegations WHERE user_id = ?', user);
-      this.store.run('DELETE FROM conns WHERE user_id = ?', user);
       this.store.run('DELETE FROM devices WHERE user_id = ?', user);
-    });
+    }, 'purge_user');
     await this.stopContainers(containers);
   }
 
@@ -665,7 +687,7 @@ export class Hub {
       for (const t of [...DATA_TABLES, ...CLOUD_TABLES]) {
         this.store.run(`DELETE FROM ${t}`);
       }
-    });
+    }, 'purge_all');
     await this.stopContainers(containers);
   }
 
@@ -704,7 +726,7 @@ export class Hub {
       if (s) {
         this.buckets.delete(s.id);
         this.draftBuckets.delete(s.id);
-        this.store.run('DELETE FROM conns WHERE conn_id = ?', s.id);
+        this.live.delete(s.id);
         // `closed`: its close handler then cleans nothing up (no `gone`).
         s.phase = 'closed';
         conn.save(s);
@@ -844,19 +866,31 @@ export class Hub {
     if (push) this.pushDevices(user);
   }
 
-  /** A device's current connection ended: offline, subs dropped. */
+  /**
+   * `device` seen now: written only when the row is SEEN_FLUSH_MS behind
+   * (or `now` is a disconnect), so a busy connection doesn't write a row
+   * per message; the 30-day prune and "last seen" don't need better.
+   */
+  private seen(device: string | undefined, now = false) {
+    if (!device) return;
+    const t = this.env.now();
+    this.store.run(
+      'UPDATE devices SET last_seen_ms = ? WHERE device_id = ? AND last_seen_ms < ?',
+      t,
+      device,
+      now ? t : t - SEEN_FLUSH_MS,
+    );
+  }
+
+  /** A device's current connection ended: offline (its subs stay). */
   private gone(s: ConnState) {
     if (!s.device) return;
     const dev = this.store.device(s.device);
     // A replaced connection: the newer one owns the device now.
     if (!dev || dev.generation !== s.generation) return;
     const now = this.env.now();
-    this.store.run(
-      'UPDATE devices SET last_seen_ms = ? WHERE device_id = ?',
-      now,
-      s.device,
-    );
-    this.store.run('DELETE FROM subs WHERE device_id = ?', s.device);
+    this.seen(s.device, true);
+    // Its `subs` stay: its next connection subscribes again without a write.
     this.store.run(
       `UPDATE pending SET grace_until = ?
        WHERE target_device = ? AND claimed = 0 AND grace_until IS NULL`,
@@ -878,18 +912,16 @@ export class Hub {
    */
   alarm(): Promise<void> {
     return this.run(async () => {
+      this.opNow = 'alarm';
       // Before `now`: the plan's history days, for `pruneHistory`.
       const org = this.orgNow();
       const plan = org ? await this.plans.get(org) : null;
       const now = this.env.now();
-      for (const row of this.store.rows<{ conn_id: string; user_id: string }>(
-        'SELECT conn_id, user_id FROM conns WHERE deadline_ms <= ?',
-        now,
-      )) {
-        this.store.run('DELETE FROM conns WHERE conn_id = ?', row.conn_id);
-        this.attempt('close expired connection', () =>
-          this.closeExpired(row.user_id, row.conn_id),
-        );
+      for (const conn of this.env.conns()) {
+        const st = conn.open ? stateOf(conn) : null;
+        const at = st ? deadlineOf(st) : null;
+        if (at === null || at > now) continue;
+        this.attempt('close expired connection', () => this.closeExpired(conn));
       }
       for (const p of this.store.rows<PendingRow>(
         `SELECT * FROM pending
@@ -972,13 +1004,8 @@ export class Hub {
     }
   }
 
-  /** The socket of a connection past its deadline (its row already gone). */
-  private closeExpired(user: string, connId: string) {
-    // A socket with no state yet (never saved, or lost) is not this one.
-    const conn = this.env
-      .conns(user)
-      .find((c) => c.open && stateOf(c)?.id === connId);
-    if (!conn) return;
+  /** A socket past its deadline (`deadlineOf`). */
+  private closeExpired(conn: Conn) {
     const st = conn.state();
     if (st.phase === 'challenged') {
       // Slow, not unauthorized: the device may redial.
@@ -1086,9 +1113,11 @@ export class Hub {
     s.device = deviceId;
     s.generation = generation;
     s.protocol = msg.protocol;
+    s.helloBy = undefined;
     conn.save(s);
-    this.store.setDeadline(s.id, s.user, s.expMs + REAUTH_LEEWAY_MS);
-    this.store.run('DELETE FROM subs WHERE device_id = ?', deviceId);
+    // Its subscriptions stay (no write per reconnect): only those it makes
+    // on this connection reach it (`live`).
+    this.live.set(s.id, new Set());
     this.log.info('fleet connected', {
       ...this.connAttrs(s),
       device_kind: msg.info.kind,
@@ -1102,13 +1131,6 @@ export class Hub {
     // replay.
     if (msg.protocol >= V13 && hosts(msg.info.kind)) {
       this.reannounce(s.user, deviceId, msg.spaces);
-      // What its pushes call each space it hosts, as the host shows it.
-      for (const c of msg.spaces) {
-        if (!c.title && !c.project) continue;
-        const sp = this.store.space(c.space);
-        if (sp?.host_device !== deviceId || sp.user_id !== s.user) continue;
-        this.setTitle(sp, c.title ?? null, c.project ?? null);
-      }
       // What its pushes call each space it hosts, as the host shows it.
       for (const c of msg.spaces) {
         if (!c.title && !c.project) continue;
@@ -1251,8 +1273,8 @@ export class Hub {
     s.device = cd.device_id;
     s.generation = generation;
     s.protocol = msg.protocol;
+    s.helloBy = undefined;
     conn.save(s);
-    this.store.setDeadline(s.id, s.user, s.expMs + REAUTH_LEEWAY_MS);
     this.log.info('fleet connected', {
       ...this.connAttrs(s),
       device_kind: 'cloud',
@@ -1400,7 +1422,6 @@ export class Hub {
     }
     s.expMs = claims.exp_ms;
     r.conn.save(s);
-    this.store.setDeadline(s.id, s.user, s.expMs + REAUTH_LEEWAY_MS);
   }
 
   /**
@@ -1433,13 +1454,8 @@ export class Hub {
     s.expMs = (t.expiresAt ?? 0) * 1000;
     s.authUnavailable = undefined;
     r.conn.save(s);
-    this.store.setDeadline(s.id, s.user, s.expMs + REAUTH_LEEWAY_MS);
     // A long-lived connection stays fresh for the 30-day prune.
-    this.store.run(
-      'UPDATE devices SET last_seen_ms = ? WHERE device_id = ?',
-      this.env.now(),
-      r.state.device,
-    );
+    this.seen(s.device);
   }
 
   private async announce(r: Ready, info: DeviceInfo) {
@@ -1491,6 +1507,7 @@ export class Hub {
       refused: { code: codes.INTERNAL, message: 'internal error' },
     };
     return this.run(async () => {
+      this.opNow = 'http_request';
       const dev = this.store.device(deviceId);
       // The MCP device's key lives in the cloud: it sends only in process;
       // so does the cloud device's (and it sends no requests at all).
@@ -2405,7 +2422,10 @@ export class Hub {
         body.space,
       );
     }
-    if (body.seq <= sp.last_seq) return; // a replay: already have it
+    // A replay: already have it (or relayed it live: `liveSeq`).
+    if (body.seq <= Math.max(sp.last_seq, this.liveSeq.get(sp.space) ?? 0)) {
+      return;
+    }
     if (!(await this.signedBySender(r, envelope, 'event'))) {
       return this.error(
         r.conn,
@@ -2424,18 +2444,11 @@ export class Hub {
       protocolOf(r.state) < V4 && body.seq > sp.last_seq + 1
         ? { from: sp.last_seq + 1, to: body.seq - 1 }
         : null;
-    const seen = () =>
-      this.store.run(
-        `UPDATE spaces SET last_seq = ?, last_ms = ?,
-           lost_to = MAX(lost_to, ?) WHERE space = ?`,
-        body.seq,
-        this.env.now(),
-        gap ? gap.to : 0,
-        sp.space,
-      );
     if (mirror && !isKept(mirror.model)) {
       // Live only: a finished turn's steps are in its reply's `activity`.
-      seen();
+      // Nothing written: the host never journals them, so a `last_seq`
+      // behind them replays nothing (the next stored event moves it).
+      this.liveSeq.set(sp.space, body.seq);
       return this.fanOut(sp.user_id, sp.space, gap, forward, true);
     }
     const bytes = new TextEncoder().encode(envelope.body).byteLength;
@@ -2471,29 +2484,16 @@ export class Hub {
     } else {
       this.store.addEvent(sp.space, body.seq, text, bytes, ring.upTo);
     }
-    seen();
-    this.store.run(
-      `UPDATE spaces SET status = COALESCE(?, status),
-         started = COALESCE(?, started),
-         started_seq = COALESCE(?, started_seq),
-         started_bytes = COALESCE(?, started_bytes)
-       WHERE space = ?`,
-      ev.kind === 'status' ? ev.status : null,
-      started ? text : null,
-      started ? body.seq : null,
-      started ? bytes : null,
-      sp.space,
-    );
+    // The space's row once per event: seq, activity, what was lost, its
+    // bytes recounted, status and `started`.
+    this.store.recordEvent(sp.space, {
+      seq: body.seq,
+      atMs: this.env.now(),
+      lostTo: Math.max(gap ? gap.to : 0, ring.upTo ?? 0),
+      status: ev.kind === 'status' ? ev.status : null,
+      started: started ? { envelope: text, bytes } : null,
+    });
     this.fanOut(sp.user_id, sp.space, gap, forward, !!mirror);
-    if (started) {
-      this.setTitle(
-        sp,
-        null,
-        typeof ev.project_name === 'string' ? ev.project_name : null,
-      );
-    } else if (mirror?.model === 'space' && mirror.id === sp.space) {
-      this.setTitle(sp, mirrorTitle(mirror.data), null);
-    }
     // Archived on its host: the user's draft for it goes (docs/fleet.md
     // "Drafts").
     if (
@@ -2552,6 +2552,8 @@ export class Hub {
     if (subs.size === 0) return;
     for (const c of this.ready(user)) {
       if (!subs.has(c.state.device) || c.state.shard !== undefined) continue;
+      // Not subscribed again on this connection yet: its history comes then.
+      if (this.live.get(c.state.id)?.has(space) === false) continue;
       if (gap) this.send(c.conn, { type: 'space_gap', space, ...gap });
       if (mirror && protocolOf(c.state) < V4) continue;
       this.send(c.conn, { type: 'space_event', envelope });
@@ -2573,11 +2575,13 @@ export class Hub {
     ) {
       return this.error(r.conn, codes.NOT_YOURS, 'no such space', msg.space);
     }
+    // Kept across connections: a resubscribe writes nothing.
     this.store.run(
       'INSERT OR IGNORE INTO subs (device_id, space) VALUES (?, ?)',
       d,
       sp.space,
     );
+    this.live.get(r.state.id)?.add(sp.space);
     if (msg.since >= sp.last_seq) return;
     const history = this.store.rows<{ seq: number; envelope: string }>(
       `SELECT seq, envelope FROM events WHERE space = ? AND seq > ?
@@ -3644,6 +3648,18 @@ export class Hub {
     const t = title?.trim() ? clip(title.trim(), 200) : null;
     const p = project?.trim() ? clip(project.trim(), 200) : null;
     if (!t && !p) return;
+    // Unchanged (every hello repeats them): no write.
+    const kept = this.store.one<{
+      title: string | null;
+      project: string | null;
+    }>('SELECT title, project FROM space_titles WHERE space = ?', sp.space);
+    if (
+      kept &&
+      (t === null || t === kept.title) &&
+      (p === null || p === kept.project)
+    ) {
+      return;
+    }
     this.store.run(
       `INSERT INTO space_titles (space, user_id, title, project)
        VALUES (?, ?, ?, ?)
@@ -3721,6 +3737,7 @@ export class Hub {
   private forgetSpaces(spaces: string[]) {
     const until = this.env.now() + FORGOTTEN_SPACE_MS;
     for (const sp of spaces) {
+      this.liveSeq.delete(sp);
       // Forgotten on purpose: its host's next hello doesn't make it again.
       this.store.run(
         `INSERT OR REPLACE INTO forgotten (space, user_id, until_ms)
@@ -3970,9 +3987,16 @@ export class Hub {
 
   // ── plumbing ───────────────────────────────────────────────────────────
 
-  private run(fn: () => void | Promise<void>): Promise<void> {
+  /** `op`: what the meter counts the rows it writes under. */
+  private run(fn: () => void | Promise<void>, op = 'other'): Promise<void> {
+    const sql = this.env.sql;
+    let before = 0;
     const next = this.chain
-      .then(fn)
+      .then(() => {
+        before = sql.written?.() ?? 0;
+        this.opNow = op;
+        return fn();
+      })
       .catch((e: unknown) => {
         // The error only: a message may carry a token or a signed body.
         this.log.exception('fleet internal error', e, {
@@ -3980,13 +4004,16 @@ export class Hub {
         });
       })
       .then(() => this.reschedule())
-      .catch(() => {});
+      .catch(() => {})
+      .then(() => {
+        if (sql.written) this.meter.add(this.opNow, sql.written() - before);
+      });
     this.chain = next;
     return next;
   }
 
   /** `run`, but a failure reaches the caller (after it is logged). */
-  private async runOrThrow(fn: () => void): Promise<void> {
+  private async runOrThrow(fn: () => void, op: string): Promise<void> {
     let failed: { e: unknown } | undefined;
     await this.run(() => {
       try {
@@ -3995,7 +4022,7 @@ export class Hub {
         failed = { e };
         throw e;
       }
-    });
+    }, op);
     if (failed) throw failed.e;
   }
 
@@ -4017,7 +4044,7 @@ export class Hub {
   private dueTerms(): { term: string; at: number }[] {
     const s = this.store;
     const terms: [string, number | null, number][] = [
-      ['conns', s.num('SELECT MIN(deadline_ms) FROM conns'), 0],
+      ['conns', this.nextDeadline(), 0],
       [
         'pending_grace',
         s.num('SELECT MIN(grace_until) FROM pending WHERE claimed = 0'),
@@ -4044,6 +4071,17 @@ export class Hub {
     return terms.flatMap(([term, v, ttl]) =>
       v === null ? [] : [{ term, at: v + ttl }],
     );
+  }
+
+  /** The soonest connection deadline (`deadlineOf`); null: none. */
+  private nextDeadline(): number | null {
+    let min: number | null = null;
+    for (const conn of this.env.conns()) {
+      const st = conn.open ? stateOf(conn) : null;
+      const at = st ? deadlineOf(st) : null;
+      if (at !== null && (min === null || at < min)) min = at;
+    }
+    return min;
   }
 
   /** Token bucket; over it, the frame is dropped with one error a second. */
@@ -4262,6 +4300,17 @@ function quotaWords(reason: string): string {
 }
 
 /** A `mirror` model the cloud keeps (the latest per id), not just relays. */
+/**
+ * When a connection must have said hello (`challenged`) or reauthed
+ * (`ready`: its token's expiry + REAUTH_LEEWAY_MS); null once closed.
+ */
+function deadlineOf(s: ConnState): number | null {
+  if (s.phase === 'closed') return null;
+  // An attachment saved before `helloBy`: its token's term.
+  if (s.phase === 'challenged') return s.helloBy ?? s.expMs + REAUTH_LEEWAY_MS;
+  return s.expMs + REAUTH_LEEWAY_MS;
+}
+
 function isKept(model: string): boolean {
   return (MIRROR_KEPT as readonly string[]).includes(model);
 }

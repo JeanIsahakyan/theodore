@@ -30,6 +30,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use theodore_contract::{
     ChatMessage, CreateSpaceRequest, Ephemeral, FleetQuestion, FleetQuestionItem, FleetRemoteSpace,
     FleetSpaceStatus, FleetTrustNeeded, Space, SpaceAnswerItem, SpaceAnswerRequest, SpaceMode,
@@ -37,9 +38,10 @@ use theodore_contract::{
 };
 use theodore_domain::Author;
 use theodore_fleet_protocol::{
-    ClientMessage, DEVICE_JOURNAL, Domain, FleetMode, MAX_CHILDREN, MAX_DEPTH, RemoteAsk, RemoteOp,
-    RemoteQuestion, RemoteRequest, RemoteSpaceEvent, RemoteSpaceStatus, ReplyBody, ReplyOutcome,
-    SignedEnvelope, SpaceEventBody, StartedSpace, TurnOutcome, codes, fingerprint, fresh,
+    CLOUD_RING, ClientMessage, DEVICE_JOURNAL, Domain, FleetMode, MAX_CHILDREN, MAX_DEPTH,
+    RemoteAsk, RemoteOp, RemoteQuestion, RemoteRequest, RemoteSpaceEvent, RemoteSpaceStatus,
+    ReplyBody, ReplyOutcome, SignedEnvelope, SpaceEventBody, StartedSpace, TurnOutcome, codes,
+    fingerprint, fresh,
 };
 use theodore_ports::{FleetHostedRow, ShipToolAction, SpaceToolError};
 use tokio::sync::{broadcast, mpsc};
@@ -90,11 +92,42 @@ pub(crate) struct Track {
     pub gone_told: bool,
 }
 
-/// Events a replay sends before it pauses ([`REPLAY_PAUSE`]): the cloud
-/// takes a burst of 500 frames, then 50 a second; a hub that lost its
-/// storage has every hosted space replayed from 0.
-const REPLAY_BURST: usize = 200;
-const REPLAY_PAUSE: std::time::Duration = std::time::Duration::from_secs(5);
+/// Events a replay sends before it pauses ([`REPLAY_PAUSE`]): at most 300
+/// a minute. The cloud stores every one (rows it is billed for, docs/cloud.md
+/// "Write budget"); a hub that lost its storage has every hosted space
+/// replayed from 0, and that must not land in one burst.
+const REPLAY_BURST: usize = 100;
+const REPLAY_PAUSE: std::time::Duration = std::time::Duration::from_secs(20);
+
+/// What a replay of `events` (a space's journal after the cloud's seq, in
+/// order) sends: `started`, every mirrored row (the journal keeps only the
+/// latest of each), and the newest [`CLOUD_RING`] of the rest. The cloud
+/// keeps no more than that ring: older ones would be stored only to be
+/// dropped again, two writes for nothing.
+pub(crate) fn replay_set(events: Vec<(u64, Value)>) -> Vec<(u64, Value)> {
+    let ringed = |v: &Value| {
+        !matches!(
+            v.get("kind").and_then(Value::as_str),
+            Some("mirror" | "started")
+        )
+    };
+    let skip = events
+        .iter()
+        .filter(|(_, v)| ringed(v))
+        .count()
+        .saturating_sub(CLOUD_RING);
+    let mut skipped = 0;
+    events
+        .into_iter()
+        .filter(|(_, v)| {
+            if skipped < skip && ringed(v) {
+                skipped += 1;
+                return false;
+            }
+            true
+        })
+        .collect()
+}
 
 impl Track {
     /// Archived here: reported `stopped` (only an archived space is).
@@ -1820,7 +1853,7 @@ impl Core {
                 .ok()
                 .and_then(Result::ok)
                 .unwrap_or_default();
-                for (seq, value) in events {
+                for (seq, value) in replay_set(events) {
                     let Ok(event) = serde_json::from_value::<RemoteSpaceEvent>(value) else {
                         continue;
                     };
@@ -1884,4 +1917,38 @@ pub(crate) fn space_label(space: &theodore_contract::Space) -> &str {
         .as_deref()
         .filter(|t| !t.trim().is_empty())
         .unwrap_or(&space.name)
+}
+
+#[cfg(test)]
+mod replay_tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn a_replay_sends_started_every_mirror_and_only_the_newest_ring() {
+        let mut events = vec![(1, json!({"kind": "started"}))];
+        for seq in 2..=(CLOUD_RING as u64 + 101) {
+            let kind = if seq % 10 == 0 { "mirror" } else { "status" };
+            events.push((seq, json!({ "kind": kind })));
+        }
+        let mirrors = events.iter().filter(|(_, v)| v["kind"] == "mirror").count();
+        let out = replay_set(events.clone());
+        let ringed: Vec<u64> = out
+            .iter()
+            .filter(|(_, v)| v["kind"] == "status")
+            .map(|(s, _)| *s)
+            .collect();
+        assert_eq!(ringed.len(), CLOUD_RING);
+        // The newest ones, in order.
+        assert_eq!(*ringed.last().unwrap(), CLOUD_RING as u64 + 101);
+        assert!(ringed.windows(2).all(|w| w[0] < w[1]));
+        assert_eq!(out[0].0, 1);
+        assert_eq!(
+            out.iter().filter(|(_, v)| v["kind"] == "mirror").count(),
+            mirrors
+        );
+        // A short journal goes whole.
+        assert_eq!(replay_set(events[..20].to_vec()).len(), 20);
+    }
 }
