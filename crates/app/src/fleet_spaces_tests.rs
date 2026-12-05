@@ -5,6 +5,7 @@
 //! device's rights, mirrored to it. A child of `fleet_tests`, for its
 //! harness.
 
+use crate::usecases::fleet_mirror::KEPT_EVERY_MS;
 use theodore_contract::{
     AskedBy, CreateSpaceRequest, FleetAuto, FleetAutoRequest, FleetConfirm, FleetConfirmAction,
     FleetConfirmAnswer, FleetSettingsRequest, Project, Space, SpaceMode, SpaceNote, SpaceStatus,
@@ -858,7 +859,7 @@ async fn an_archived_sub_space_leaves_the_followers_tree_and_comes_back_unarchiv
     let before = events(&f, "rs_h").len();
 
     // Archived on this computer: followers forget it.
-    f.clock.advance(1000);
+    f.clock.advance(KEPT_EVERY_MS);
     h.core.archive_space(&child).await.unwrap();
     assert_eq!(space(&f, &child).status, SpaceStatus::Archived);
     wait_until("deleted", || {
@@ -867,7 +868,7 @@ async fn an_archived_sub_space_leaves_the_followers_tree_and_comes_back_unarchiv
     .await;
 
     // Back: a row again, as it is now.
-    f.clock.advance(1000);
+    f.clock.advance(KEPT_EVERY_MS);
     h.core.unarchive_space(&child).await.unwrap();
     wait_until("mirrored again", || latest(&f).is_some_and(|d| d.is_some())).await;
     let m: MirroredSubSpace = serde_json::from_value(latest(&f).unwrap().unwrap()).unwrap();

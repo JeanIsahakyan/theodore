@@ -21,8 +21,8 @@
  * confirms confirm_id ─ a request from Claude via the cloud waiting on its
  *          host (the host's envelope): when it lapses, the host's delegates
  *          it shows on, which were pushed about it
- * subs     (device, space) ─ who gets a space's live events
- * conns    conn_id ─ a deadline: hello due, or access token expiry + 60 s
+ * subs     (device, space) ─ who gets a space's live events; kept across
+ *          the device's connections (no write per reconnect)
  * push_tokens  device_id ─ its Expo push token, this minute's push count
  * delegations  (origin, delegate) ─ the origin's latest signed delegation;
  *          a revocation stays as a tombstone for the 5 min freshness window
@@ -48,7 +48,7 @@
  *          generation and live connection, and how long a launch may take
  *          to connect (`launching_until`)
  * meta     schema ─ SCHEMA_VERSION (7: pending.ttl_ms); on any other, every table but devices,
- *          conns, push_tokens, delegations, gone_users and the cloud tables
+ *          push_tokens, delegations, gone_users and the cloud tables
  *          is dropped (older
  *          rows carry older signatures). A new table needs no bump (`IF NOT
  *          EXISTS`): confirms came at 7, gone_users and forgotten after
@@ -66,6 +66,12 @@ export type SqlValue = string | number | null;
 /** The part of `SqlStorage` the hub uses: run a statement, get the rows. */
 export interface Sql {
   exec(query: string, ...binds: SqlValue[]): Record<string, unknown>[];
+  /**
+   * Rows written so far by this handle, as the platform counts them (each
+   * index entry a row too): the cursor's `rowsWritten`, summed. Absent: not
+   * metered.
+   */
+  written?(): number;
 }
 
 export const SCHEMA_VERSION = 7;
@@ -111,7 +117,10 @@ const SCHEMA = [
     lost_to INTEGER NOT NULL DEFAULT 0,
     req_id TEXT)`,
   `CREATE INDEX IF NOT EXISTS spaces_host ON spaces (host_device)`,
-  `CREATE INDEX IF NOT EXISTS spaces_user ON spaces (user_id, last_ms)`,
+  // On `user_id` alone: an index over `last_ms` would be one more row
+  // written on every event (docs/cloud.md "Write budget").
+  `DROP INDEX IF EXISTS spaces_user`,
+  `CREATE INDEX IF NOT EXISTS spaces_of_user ON spaces (user_id)`,
   `CREATE INDEX IF NOT EXISTS spaces_parent ON spaces (parent)`,
   `CREATE TABLE IF NOT EXISTS events (
     space TEXT NOT NULL,
@@ -127,7 +136,9 @@ const SCHEMA = [
     envelope TEXT NOT NULL,
     bytes INTEGER NOT NULL,
     PRIMARY KEY (space, model, id))`,
-  `CREATE INDEX IF NOT EXISTS mirrors_seq ON mirrors (space, seq)`,
+  // History reads a space's mirrors by its primary key's prefix; an index
+  // on seq would be one more row written per mirror.
+  `DROP INDEX IF EXISTS mirrors_seq`,
   `CREATE TABLE IF NOT EXISTS pending (
     req_id TEXT PRIMARY KEY,
     user_id TEXT NOT NULL,
@@ -180,10 +191,6 @@ const SCHEMA = [
     space TEXT NOT NULL,
     PRIMARY KEY (device_id, space))`,
   `CREATE INDEX IF NOT EXISTS subs_space ON subs (space)`,
-  `CREATE TABLE IF NOT EXISTS conns (
-    conn_id TEXT PRIMARY KEY,
-    user_id TEXT NOT NULL,
-    deadline_ms INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS push_tokens (
     device_id TEXT PRIMARY KEY,
     user_id TEXT NOT NULL,
@@ -216,11 +223,6 @@ const SCHEMA = [
     device_id TEXT NOT NULL,
     envelope TEXT NOT NULL,
     PRIMARY KEY (user_id, space))`,
-  `CREATE TABLE IF NOT EXISTS space_titles (
-    space TEXT PRIMARY KEY,
-    user_id TEXT NOT NULL,
-    title TEXT,
-    project TEXT)`,
   `CREATE TABLE IF NOT EXISTS forgotten (
     space TEXT PRIMARY KEY,
     user_id TEXT NOT NULL,
@@ -244,6 +246,8 @@ const SCHEMA = [
     launching_until INTEGER,
     created_ms INTEGER NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS cloud_spaces_user ON cloud_spaces (user_id)`,
+  // Connection deadlines live in each socket's attachment now.
+  `DROP TABLE IF EXISTS conns`,
   `CREATE TABLE IF NOT EXISTS cloud_automation (
     user_id TEXT PRIMARY KEY,
     device_id TEXT NOT NULL,
@@ -262,7 +266,6 @@ export const DATA_TABLES = [
   'asks',
   'confirms',
   'subs',
-  'conns',
   'push_tokens',
   'delegations',
   'forgotten',
@@ -625,6 +628,48 @@ export class Store {
   }
 
   /**
+   * One stored event's change to its space's row, in one statement (one
+   * row written): `last_seq`, `last_ms`, `lost_to` raised to `lostTo`, its
+   * bytes recounted from the rows themselves (so they never drift), and
+   * the status and `started` envelope when the event carries them.
+   */
+  recordEvent(
+    space: string,
+    e: {
+      seq: number;
+      atMs: number;
+      lostTo: number;
+      status: string | null;
+      started: { envelope: string; bytes: number } | null;
+    },
+  ): void {
+    this.run(
+      `UPDATE spaces SET
+         last_seq = MAX(last_seq, ?),
+         last_ms = ?,
+         lost_to = MAX(lost_to, ?),
+         bytes = (SELECT COALESCE(SUM(bytes), 0) FROM events WHERE space = ?),
+         mirror_bytes =
+           (SELECT COALESCE(SUM(bytes), 0) FROM mirrors WHERE space = ?),
+         status = COALESCE(?, status),
+         started = COALESCE(?, started),
+         started_seq = COALESCE(?, started_seq),
+         started_bytes = COALESCE(?, started_bytes)
+       WHERE space = ?`,
+      e.seq,
+      e.atMs,
+      e.lostTo,
+      space,
+      space,
+      e.status,
+      e.started?.envelope ?? null,
+      e.started ? e.seq : null,
+      e.started?.bytes ?? null,
+      space,
+    );
+  }
+
+  /**
    * Keeps `envelope` as the latest mirror of `(model, id)` in `space`,
    * replacing the one before it, after dropping the ring up to `upTo`.
    */
@@ -653,11 +698,13 @@ export class Store {
     this.trim(space, upTo);
   }
 
-  /** Drops the ring up to `upTo` (that's lost), then recounts. */
+  /**
+   * Drops the ring up to `upTo` (that's lost); the caller's `recordEvent`
+   * then raises `lost_to` and recounts.
+   */
   private trim(space: string, upTo: number | null) {
-    if (upTo === null) return this.lost(space, 0);
+    if (upTo === null) return;
     this.run('DELETE FROM events WHERE space = ? AND seq <= ?', space, upTo);
-    this.lost(space, upTo);
   }
 
   /**
@@ -761,15 +808,5 @@ export class Store {
         u.n - MAX_DRAFTS_PER_USER,
       );
     }
-  }
-
-  setDeadline(connId: string, userId: string, at: number): void {
-    this.run(
-      `INSERT INTO conns (conn_id, user_id, deadline_ms) VALUES (?, ?, ?)
-       ON CONFLICT (conn_id) DO UPDATE SET deadline_ms = excluded.deadline_ms`,
-      connId,
-      userId,
-      at,
-    );
   }
 }

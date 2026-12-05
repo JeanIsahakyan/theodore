@@ -42,6 +42,76 @@ import type {
 import { pkcs8Of } from '../src/fleet/cloud-device';
 
 export const T0 = 1_800_000_000_000;
+
+/**
+ * node:sqlite as the hub's `Sql`, counting rows written the way Durable
+ * Objects bill them: each row a statement changes, plus one per index
+ * entry it touches (an INSERT or DELETE every index of the table, an
+ * UPDATE those over a column it sets). An upper bound where SQLite's
+ * `changes` can't tell (an upsert that updated counts as an insert).
+ */
+export function meteredSql(db: DatabaseSync) {
+  let written = 0;
+  const indexes = new Map<string, string[][]>();
+  const indexesOf = (table: string): string[][] => {
+    let got = indexes.get(table);
+    if (!got) {
+      got = (
+        db.prepare(`PRAGMA index_list(${table})`).all() as { name: string }[]
+      ).map((ix) =>
+        (
+          db.prepare(`PRAGMA index_info(${ix.name})`).all() as {
+            name: string;
+          }[]
+        ).map((c) => c.name),
+      );
+      indexes.set(table, got);
+    }
+    return got;
+  };
+  const out = {
+    /** Every write throws, as a Durable Object past its daily rows does. */
+    failWrites: false,
+    exec: (q: string, ...b: (string | number | null)[]) => exec(q, ...b),
+    written: () => written,
+  };
+  const WRITE =
+    /^\s*(INSERT(?:\s+OR\s+\w+)?\s+INTO|REPLACE\s+INTO|DELETE\s+FROM|UPDATE)\s+(\w+)/i;
+  const exec = (q: string, ...b: (string | number | null)[]) => {
+    const m = WRITE.exec(q);
+    if (!m || /^\s*CREATE/i.test(q)) return db.prepare(q).all(...b);
+    if (out.failWrites) {
+      throw new Error(
+        'Exceeded allowed rows written in Durable Objects free tier.',
+      );
+    }
+    const before = Number(
+      (db.prepare('SELECT total_changes() AS n').all()[0] as { n: number }).n,
+    );
+    const rows = db.prepare(q).all(...b);
+    const changed =
+      Number(
+        (db.prepare('SELECT total_changes() AS n').all()[0] as { n: number }).n,
+      ) - before;
+    if (changed > 0) {
+      const verb = m[1]!.toUpperCase();
+      const idx = indexesOf(m[2]!);
+      let per = 1 + idx.length;
+      if (verb === 'UPDATE') {
+        const set = /\bSET\b([\s\S]*?)(?:\bWHERE\b|$)/i.exec(q)?.[1] ?? '';
+        const cols = new Set(
+          [...set.matchAll(/(\w+)\s*=/g)].map((x) => x[1]!.toLowerCase()),
+        );
+        per =
+          1 +
+          idx.filter((c) => c.some((n) => cols.has(n.toLowerCase()))).length;
+      }
+      written += changed * per;
+    }
+    return rows;
+  };
+  return out;
+}
 /** Tests only: wraps MCP device keys (production: the MCP_KEY_WRAP secret). */
 export const MCP_TEST_SECRET = 'test-only-mcp-key-wrap-0123456789abcdef';
 /** Tests only: wraps cloud device keys (production: CLOUD_KEY_WRAP). */
@@ -435,6 +505,10 @@ export class Harness {
   readonly vault = new FakeVault();
 
   readonly db: DatabaseSync;
+  /** The hub's storage handle (`failWrites`: the daily limit reached). */
+  readonly sql: ReturnType<typeof meteredSql>;
+  /** Rows written so far, as Durable Objects count them (`meteredSql`). */
+  readonly written: () => number;
   /** The cloud's MCP devices, on the same hub (`{ mcp: true }`). */
   readonly mcp?: McpFleet;
 
@@ -453,10 +527,9 @@ export class Harness {
     } = {},
   ) {
     this.db = db;
-    const sql = {
-      exec: (q: string, ...b: (string | number | null)[]) =>
-        db.prepare(q).all(...b),
-    };
+    const sql = meteredSql(db);
+    this.sql = sql;
+    this.written = sql.written;
     if (o.mcp) {
       this.mcp = new McpFleet({
         sql,
