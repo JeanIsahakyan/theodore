@@ -1,18 +1,22 @@
 /**
- * The notification island: one pill at the top centre of the window for
- * every in-app notice (`IslandStore`), the installed update included.
+ * The notification island: one pill at the bottom centre of the window for
+ * every in-app notice (`IslandStore`), the update included (downloading,
+ * then "Restart to update").
  *
  * ```text
+ * card       hover (150 ms) / focus / click; floats above the pill
+ *            ╭────────────────────────────────────────╮   click / Enter pins
+ *            │ ? Docs site needs an answer [Answer] × │   until click outside
+ *            │ ✓ Mobile picker · PR #312   [Open]   × │   or Esc
+ *            │ ↻ Theodore 0.1.8 is installed [Restart]│
+ *            │                             Clear all  │
+ *            ╰────────────┬───────────────────────────╯
+ *                         ▼                 hover leaves: 300 ms grace
  * collapsed  ╭──────────────────────────────────╮
  *            │ ● Mobile picker · changes ready ›│   the most important item,
  *            ╰──────────────────────────────────╯   or a count per kind
- * card       hover (150 ms) / focus / click; floats under the pill
- *                         ▲                 hover leaves: 300 ms grace
- *            ╭────────────┴─────────────────────────╮   click / Enter pins
- *            │ ? Docs site needs an answer [Answer] × │ until click outside
- *            │ ✓ Mobile picker · PR #312   [Open]   × │ or Esc
- *            │                             Clear all  │
- *            ╰────────────────────────────────────────╯
+ *            ── composer / hints bar / status strip ──  never covered:
+ *                                                      the pill sits above
  * ```
  */
 import {
@@ -25,8 +29,9 @@ import {
   Xmark,
 } from '@gravity-ui/icons';
 import { observer } from 'mobx-react-lite';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { useRootStore } from '../../stores/context';
+import { hintsShown } from '../commands';
 import {
   summary,
   type Notice,
@@ -228,10 +233,76 @@ function useHoverIntent(openMs: number, closeMs: number) {
   };
 }
 
+/** Room kept between the pill and what it sits above, px. */
+export const AVOID_GAP = 8;
+/** Only what is docked this close to the window's bottom pushes the pill
+ *  up (a composer in the middle of a page doesn't), px. */
+const AVOID_REACH = 240;
+
+/** How far above the window's bottom the pill sits so it covers none of
+ *  `avoid`: the composer, the hints bar, the status strip under the page —
+ *  those under its column (`band`, its left and right edge). `0` with none. */
+export function liftOver(
+  avoid: readonly Pick<DOMRect, 'top' | 'bottom' | 'left' | 'right'>[],
+  band: { left: number; right: number },
+  viewport: number,
+): number {
+  let lift = 0;
+  for (const r of avoid) {
+    if (r.bottom - r.top <= 0) continue;
+    if (r.right <= band.left || r.left >= band.right) continue;
+    if (r.bottom < viewport - AVOID_REACH) continue;
+    lift = Math.max(lift, viewport - r.top + AVOID_GAP);
+  }
+  return lift;
+}
+
+/** Keeps the pill clear of the composer and the bars under the page: it
+ *  re-measures when they resize, when the window does, and on `deps`. */
+function useLift(
+  root: React.RefObject<HTMLDivElement | null>,
+  deps: unknown[],
+) {
+  const [lift, setLift] = useState(0);
+  useLayoutEffect(() => {
+    const measure = () => {
+      const el = root.current;
+      if (!el) return;
+      const avoid = [
+        ...document.querySelectorAll('[data-island-avoid], .hints'),
+      ].filter((a) => !el.contains(a));
+      const w = el.getBoundingClientRect().width || 320;
+      const mid = window.innerWidth / 2;
+      setLift(
+        liftOver(
+          avoid.map((a) => a.getBoundingClientRect()),
+          { left: mid - w / 2, right: mid + w / 2 },
+          window.innerHeight,
+        ),
+      );
+    };
+    measure();
+    const avoid = document.querySelectorAll('[data-island-avoid], .hints');
+    const ro =
+      typeof ResizeObserver === 'undefined'
+        ? null
+        : new ResizeObserver(measure);
+    for (const a of avoid) ro?.observe(a);
+    window.addEventListener('resize', measure);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener('resize', measure);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, deps);
+  return lift;
+}
+
 export const Island = observer(function Island() {
   const store = useRootStore();
   const island = store.island;
-  const update = store.ephemeral.readyUpdate;
+  // Found (downloading) or installed (restart): one item either way.
+  const update = store.ephemeral.appInfo?.update ?? null;
   const running = runningAgents(store.models.spaces.all());
   const restart = useRestart();
   const listId = useId();
@@ -243,7 +314,15 @@ export const Island = observer(function Island() {
   const items = island.ordered;
   // The update is an info that stays; it sorts last among its kind.
   const entries: SummaryEntry[] = update
-    ? [...items, { kind: 'info', title: updateTitle(update), at: 0 }]
+    ? [
+        ...items,
+        {
+          kind: 'info',
+          title: updateTitle(update),
+          at: 0,
+          busy: !update.downloaded,
+        },
+      ]
     : items;
   const sum = summary(entries);
   const onlyUpdate = !!update && items.length === 0;
@@ -272,6 +351,13 @@ export const Island = observer(function Island() {
     return () => document.removeEventListener('pointerdown', onDown);
   }, [pinned, pointer]);
   const rows = useLeaving(items);
+  // Re-measured when the page under it changes: a route, the hints bar.
+  const lift = useLift(root, [
+    store.ui.route,
+    hintsShown(store),
+    sum?.text,
+    rows.length,
+  ]);
 
   if (!sum && rows.length === 0) return null;
 
@@ -289,6 +375,7 @@ export const Island = observer(function Island() {
       ref={root}
       className="island"
       data-open={open || undefined}
+      style={{ '--island-lift': `${lift}px` } as React.CSSProperties}
       role="region"
       aria-label="Notifications"
       onMouseEnter={pointer.enter}
@@ -308,8 +395,11 @@ export const Island = observer(function Island() {
     >
       <div className="island-card">
         {onlyUpdate && update ? (
-          <div className="island-pill update-ready" role="status">
-            <KindIcon kind="info" />
+          <div
+            className={`island-pill ${update.downloaded ? 'update-ready' : 'update-downloading'}`}
+            role="status"
+          >
+            <KindIcon kind="info" busy={!update.downloaded} />
             <UpdateBody update={update} running={running} restart={restart} />
           </div>
         ) : (
@@ -353,7 +443,7 @@ export const Island = observer(function Island() {
         )}
       </div>
       {!onlyUpdate && (
-        // Floats under the pill, over the page: nothing moves when it opens.
+        // Floats above the pill, over the page: nothing moves when it opens.
         <div
           className="island-pop"
           id={listId}
@@ -369,8 +459,11 @@ export const Island = observer(function Island() {
                 <Row key={item.id} item={item} leaving={leaving} />
               ))}
               {update && (
-                <li className="island-row update-ready" data-kind="info">
-                  <KindIcon kind="info" />
+                <li
+                  className={`island-row ${update.downloaded ? 'update-ready' : 'update-downloading'}`}
+                  data-kind="info"
+                >
+                  <KindIcon kind="info" busy={!update.downloaded} />
                   <UpdateBody
                     update={update}
                     running={running}

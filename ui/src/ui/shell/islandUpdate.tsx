@@ -1,7 +1,7 @@
-/** The installed update as one item of the notification island: what the
- *  "Restart to update" pill did, unchanged (docs/releasing.md). The running
- *  app is still the old build until it restarts; `install_update` pauses
- *  the running agents (they resume after the restart) and restarts; a host
+/** The update as one item of the notification island: found and
+ *  downloading, then installed with "Restart to update" (docs/releasing.md).
+ *  The running app is still the old build until it restarts;
+ *  `install_update` pauses the running agents (they resume after the restart) and restarts; a host
  *  write still queued holds it off, so the item says why and asks again
  *  every few seconds until it goes (or the user cancels). With agents
  *  running it says so before the click. */
@@ -35,9 +35,12 @@ export function waitingText(running: number): string {
     : 'Restarts once pending GitHub actions finish';
 }
 
-/** The update's title in the island's summary and list. */
+/** The update's title in the island's summary and list: found and
+ *  downloading, or installed and waiting for a restart. */
 export function updateTitle(update: UpdateInfo): string {
-  return `Theodore ${update.version} is installed`;
+  return update.downloaded
+    ? `Theodore ${update.version} is installed`
+    : `Downloading Theodore ${update.version}…`;
 }
 
 /** Restart / waiting state, shared by the collapsed pill and the list row. */
@@ -80,6 +83,18 @@ export function UpdateBody({
   restart: ReturnType<typeof useRestart>;
 }) {
   const warning = pauseWarning(running);
+  if (!update.downloaded) {
+    // Found: the shell is downloading it; the restart comes once it's in.
+    return (
+      <span className="update-downloading flex min-w-0 flex-1 flex-col leading-tight">
+        <span className="truncate">
+          Theodore <span className="font-medium">{update.version}</span> is
+          available
+        </span>
+        <span className="truncate text-xs text-muted">Downloading…</span>
+      </span>
+    );
+  }
   return (
     <>
       <span className="flex min-w-0 flex-1 flex-col leading-tight">

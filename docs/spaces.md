@@ -877,26 +877,36 @@ Tracking each item as a `task` assigned to the space's agent is planned.
 
 ### Notifications
 
-Every in-app notice goes to one **notification island**: a pill at the top
-centre of the window (`ui/src/ui/shell/Island.tsx`, `IslandStore`). There
+Every in-app notice goes to one **notification island**: a pill at the
+bottom centre of the window (`ui/src/ui/shell/Island.tsx`, `IslandStore`),
+where the update prompt used to be — the update is one of its items. There
 is no other toast or snackbar; callers use
 `store.notify({ kind, space?, title, detail?, action? })`.
 
 ```text
-one item   ╭──────────────────────────────────╮
-           │ ✓ Mobile picker · changes ready ›│
-           ╰──────────────────────────────────╯
-several    ╭──────────────────────────────────────────╮
-           │ ? 1 needs an answer · 3 spaces finished ⌄ │
-           ╰────────────────────┬─────────────────────╯
-card                            ▲  floats over the page, no layout shift
-           ╭────────────────────┴─────────────────────╮
+card                                floats over the page, no layout shift
+           ╭──────────────────────────────────────────╮
            │ ? Docs site needs an answer   [Answer] × │
            │   Should the changelog live under /docs?  │
            │ ✓ Mobile picker · changes ready [Open] × │
+           │ ↻ Theodore 0.1.8 is installed  [Restart] │
            │                               Clear all  │
+           ╰────────────────────┬─────────────────────╯
+                                ▼  opens upward, anchored above the pill
+several    ╭──────────────────────────────────────────╮
+           │ ? 1 needs an answer · 3 spaces finished ⌄ │
            ╰──────────────────────────────────────────╯
+one item   ╭──────────────────────────────────╮
+           │ ✓ Mobile picker · changes ready ›│
+           ╰──────────────────────────────────╯
+           ── composer / hints bar / status strip ──   never covered
+           ── window bottom (safe area) ─────────────
 ```
+
+The pill keeps 12 px above the window's bottom safe area, and sits above
+whatever is docked under its column — the composer, the hints bar, the
+status strip (elements marked `data-island-avoid`, re-measured when they
+resize, the window resizes or the route changes).
 
 | Opens | Closes |
 | --- | --- |
@@ -905,8 +915,8 @@ card                            ▲  floats over the page, no layout shift
 | click / Enter on the pill: pinned | click outside, Esc, or another click on the pill |
 
 The pill truncates; the card shows each item in full (title and detail),
-with its action and a ×. It grows out of the pill (scale and fade, off
-under `prefers-reduced-motion`).
+with its action and a ×. It grows upward out of the pill (scale and fade,
+off under `prefers-reduced-motion`).
 
 | Rule | Behaviour |
 | --- | --- |
@@ -915,7 +925,7 @@ under `prefers-reduced-motion`).
 | Lifetime | info and done go after 5 s, paused while the island is hovered or focused; same-kind items within 30 s leave together; questions and errors stay until answered, opened or dismissed (× per item, Clear all) |
 | Actions | one primary action per item (Answer / Open / Retry / Undo…); a click on an item about a space opens it |
 | Quiet | nothing for the space on screen while the window has focus (its page shows it); opening a space, or answering its question, clears its items |
-| Update | the installed update is an item of the island: "Restart to update", the "N agents will pause" warning, the wait for pending GitHub actions — alone it is the pill itself |
+| Update | one item of the island, counted as a note: found ("Theodore X is available · Downloading…", a spinner), then installed ("Restart to update", the "N agents will pause" warning, the wait for pending GitHub actions) — alone it is the pill itself. "Check for Updates…" says checking / up to date / why it failed, and hands over to this item once an update is found |
 | Access | a focusable region "Notifications"; the summary is a live status; motion is off under `prefers-reduced-motion` |
 
 Connection problems (offline, sign-in rejected, rate limit, host trouble)
@@ -964,6 +974,23 @@ spaces whose agent waits on your answer; a space only counts as seen while
 the window has focus.
 
 ---
+
+### Keyboard hints
+
+Every keyboard command lives in one table (`ui/src/ui/commands.tsx`). The
+shortcuts sheet lists all of it; each page's hints bar picks its rows from
+it by id, so the two never drift.
+
+```text
+COMMANDS ──┬──▶ shortcuts sheet   every command   ⌘/, ?, Help → Keyboard Shortcuts,
+           │                                      ⌘K "Keyboard shortcuts",
+           │                                      Settings → Appearance "Shortcuts ⌘/"
+           └──▶ hints bar         the page's ids  "C message the agent  M mode  D changes…"
+```
+
+| Setting | Default | Off | On |
+| --- | --- | --- | --- |
+| Settings → Appearance → "Show keyboard hints" (`ui.keyboard_hints`, user scope) | off | no bar; the page takes its room | the strip under the space page, inbox, PR list, review, tasks, branches |
 
 ### Setup, run, check, archive
 

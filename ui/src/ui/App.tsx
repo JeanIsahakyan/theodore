@@ -222,7 +222,10 @@ export const App = observer(function App() {
             store.ephemeral.hostStatus,
             Date.now(),
           ) !== null && (
-            <div className="status-strip flex shrink-0 justify-center border-t border-separator px-4 py-1.5">
+            <div
+              data-island-avoid
+              className="status-strip flex shrink-0 justify-center border-t border-separator px-4 py-1.5"
+            >
               <StatusBanners />
             </div>
           )}
@@ -233,7 +236,7 @@ export const App = observer(function App() {
       <SharingPrompt />
       <ContextMenuHost />
       <ColorPreviewHost />
-      {/* Every notice, the update included: one pill, top centre. */}
+      {/* Every notice, the update included: one pill, bottom centre. */}
       <Island />
       {welcome && <Welcome />}
     </div>
