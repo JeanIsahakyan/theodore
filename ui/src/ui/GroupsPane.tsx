@@ -38,8 +38,11 @@ import { contextMenuHandler, type ContextMenuItem } from './ContextMenu';
 import type { SinceKind } from './diff';
 import {
   groupFileOrder,
+  groupingMoreText,
+  groupingStartText,
   groupsInRevision,
   groupsProgress,
+  isPreviewGroup,
 } from './review/groups';
 import {
   useCheckboxRange,
@@ -146,6 +149,7 @@ export const GroupsPane = observer(function GroupsPane({
   const local =
     summary?.pr.repo.host === 'local' || (!!summary && isBranchReview(summary));
   const groups = groupsForRevision(store, pr, rev);
+  const changes = rev.files.reduce((n, f) => n + f.hunks.length, 0);
   const numberOf = new Map(groups.map((g, i) => [g.id, i + 1]));
   const hunkReads = store.models.hunkReads.byPr(pr);
   const readSet = new Set(hunkReads.map((r) => r.hunk));
@@ -248,7 +252,10 @@ export const GroupsPane = observer(function GroupsPane({
 
       <div className="min-h-0 flex-1 overflow-auto px-2 pb-4">
         {mode.mode === 'groups' && groups.length === 0 && (
-          <GroupingStatus status={store.ephemeral.grouping.get(pr)} />
+          <GroupingStatus
+            status={store.ephemeral.grouping.get(pr)}
+            changes={changes}
+          />
         )}
         {mode.mode === 'groups' ? (
           <Accordion
@@ -375,6 +382,19 @@ export const GroupsPane = observer(function GroupsPane({
                             <span className="text-success">+{add}</span>{' '}
                             <span className="text-danger">−{del}</span>
                           </span>
+                          {isPreviewGroup(g) && (
+                            <Tooltip>
+                              <Tooltip.Trigger>
+                                <span className="grp-preview text-accent">
+                                  first cut
+                                </span>
+                              </Tooltip.Trigger>
+                              <Tooltip.Content>
+                                Grouped by file while the agent works; its
+                                groups replace this one as they arrive
+                              </Tooltip.Content>
+                            </Tooltip>
+                          )}
                           {g.kind === 'skim' && <span>skim</span>}
                           {g.kind === 'hidden' && <span>hidden</span>}
                           <span className="ml-auto tabular-nums">
@@ -495,7 +515,7 @@ export const GroupsPane = observer(function GroupsPane({
           />
         )}
         {mode.mode === 'groups' && groups.length > 0 && inProgress && (
-          <GroupingMore pr={pr} />
+          <GroupingMore pr={pr} text={groupingMoreText(groups, changes)} />
         )}
       </div>
 
@@ -827,13 +847,19 @@ const RegroupButton = observer(function RegroupButton({ pr }: { pr: PrId }) {
  *  still going, or a note that it stopped before finishing (failed, or the
  *  app quit mid-run) — same padding either way, so the list doesn't jump
  *  when the row is replaced. */
-const GroupingMore = observer(function GroupingMore({ pr }: { pr: PrId }) {
+const GroupingMore = observer(function GroupingMore({
+  pr,
+  text,
+}: {
+  pr: PrId;
+  text: string;
+}) {
   const store = useRootStore();
   const status = store.ephemeral.grouping.get(pr);
   if (status?.running) {
     return (
       <div className="grouping-more px-3 pb-1 pt-2" role="status">
-        <AgentWorking text="Grouping…" />
+        <AgentWorking text={text} />
       </div>
     );
   }
@@ -851,8 +877,10 @@ const GroupingMore = observer(function GroupingMore({ pr }: { pr: PrId }) {
 /** Shown while a PR has no grouping yet: running, failed, or not started. */
 function GroupingStatus({
   status,
+  changes,
 }: {
   status: { running: boolean; error: string | null } | undefined;
+  changes: number;
 }) {
   if (status?.error)
     return (
@@ -863,7 +891,7 @@ function GroupingStatus({
   return (
     <div className="flex flex-col gap-1 pt-2">
       <div className="px-3">
-        <AgentWorking text="Grouping changes by meaning… a few minutes on large PRs" />
+        <AgentWorking text={groupingStartText(changes)} />
       </div>
       <GroupsSkeleton />
     </div>

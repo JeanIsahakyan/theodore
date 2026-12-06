@@ -194,9 +194,11 @@ Failures are logged with a stable dotted `error.code`, plus context: `agent` and
 | Other | `skill.failed`, `app.not_found`, `app.invalid`, `app.internal`, `app.start_failed`, `app.offline_not_cached`, `app.offline` (offline and the project was never cloned), `panic` |
 | UI | `ui.uncaught`, `ui.unhandled_rejection`, `ui.render_crash` |
 
-A grouping run also logs `grouping done` (local file) with `duration_ms` and `first_group_ms`,
-when its first group was shown; the same `first_group_ms` is recorded on the run's `grouping`
-span. Without streaming (Codex, Gemini) it equals `duration_ms`.
+A grouping run also logs `grouping done` (local file) with `duration_ms`, `first_group_ms`
+(when its first group was shown: the preview groups, at once, on every run and regroup) and
+`first_agent_group_ms` (when the agent's own first group came out of a streamed answer; absent
+for a run that doesn't stream, as Codex). The same `first_group_ms` is recorded on the run's
+`grouping` span. See docs/grouping-eval.md "Time to the first group".
 
 `AppError::code()` maps every app error; command failures are logged once, at the command
 boundary, inside the command's span.

@@ -80,7 +80,7 @@ fn hunk_areas(rev: &Revision) -> BTreeMap<HunkId, String> {
 /// still matches by directory.
 const INFRA_AREA: &str = "\0infra";
 
-fn merge_area(path: &str) -> String {
+pub(crate) fn merge_area(path: &str) -> String {
     if is_infra_file(path) {
         INFRA_AREA.to_string()
     } else {

@@ -6133,6 +6133,40 @@ async fn a_push_during_grouping_runs_one_follow_up_on_the_new_head() {
     assert_eq!(grouping_events, vec![(false, None)]);
 }
 
+/// Issue #162: a regroup after a push shows what it expects (its preview,
+/// from the grouper) as an in-progress row before the agent answers, then
+/// the finished grouping.
+#[tokio::test]
+async fn a_regroup_after_a_push_shows_its_preview_first() {
+    let f = fixtures();
+    let (core, mut recv, pr, _head) = open_fixture_pr(&f).await;
+    wait_grouping_idle(&f, &core, &pr).await;
+
+    let rev = testkit::two_hunk_revision(&Sha::new("base000"), &Sha::new("head222"), "src/lib.rs");
+    let ids = testkit::hunk_ids(&rev);
+    let preview = theodore_domain::Grouping {
+        rev: Sha::new("head222"),
+        groups: vec![group_of("preview:1", ids.clone())],
+        in_progress: true,
+    };
+    f.grouper.set_partials(vec![preview.clone()]);
+    f.grouper.hold();
+    let new_head = push_head(&f, &mut recv, "head222").await;
+    wait_until(|| f.grouper.calls() == 2).await;
+    wait_until(|| stored_grouping_of(&f, &pr).in_progress).await;
+    let shown = stored_grouping_of(&f, &pr);
+    assert_eq!(shown.rev, new_head);
+    assert!(shown.groups.iter().all(|g| g.is_preview()), "{shown:?}");
+
+    f.grouper.release();
+    wait_until(|| core.0.grouping_inflight.lock().unwrap().is_empty()).await;
+    assert_eq!(f.grouper.runs().last(), Some(&(new_head.clone(), true)));
+    let row = stored_grouping(&f, &pr).unwrap();
+    assert!(crate::usecases::grouping::row_is_current(
+        &row, &new_head, None
+    ));
+}
+
 /// Several pushes during one run queue one more run, not one each: it
 /// groups the latest head.
 #[tokio::test]

@@ -552,6 +552,13 @@ pub enum GroupKind {
     Hidden,
 }
 
+/// Ids of preview groups start with this: a first cut by file and
+/// relatedness, shown the moment a grouping run starts and replaced as the
+/// agent's groups arrive (docs/grouping-eval.md "Time to the first group").
+/// Only ever in an `in_progress` grouping; the `:` keeps it apart from the
+/// agent's kebab-case slugs.
+pub const PREVIEW_GROUP_PREFIX: &str = "preview:";
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 pub struct Group {
@@ -564,6 +571,13 @@ pub struct Group {
     pub hunks: Vec<HunkId>,
     /// Hunks that break a mechanical group's pattern; shown first.
     pub outliers: Vec<HunkId>,
+}
+
+impl Group {
+    /// A preview group ([`PREVIEW_GROUP_PREFIX`]), not one the agent wrote.
+    pub fn is_preview(&self) -> bool {
+        self.id.0.starts_with(PREVIEW_GROUP_PREFIX)
+    }
 }
 
 /// A full grouping of one revision. `groups` are in reading order.

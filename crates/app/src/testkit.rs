@@ -3005,12 +3005,17 @@ impl Grouper for FakeGrouper {
         ctx: &theodore_domain::grouping::RepoContext,
         _worktree: &Path,
         agent: crate::deps::GroupingAgent,
+        on_partial: crate::deps::OnPartial<'_>,
     ) -> Result<Grouping, GrouperError> {
         let _ = prev;
         let _active = ActiveRun::start(self, rev, true);
         *self.last_agent.lock().unwrap() = Some(agent.id);
         *self.last_user_mcp.lock().unwrap() = Some(agent.user_mcp);
         *self.last_ctx.lock().unwrap() = Some(ctx.clone());
+        let partials = std::mem::take(&mut *self.partials.lock().unwrap());
+        for p in partials {
+            on_partial(p);
+        }
         self.wait_gate().await;
         if let Some(message) = self.fail.lock().unwrap().take() {
             return Err(GrouperError::Agent(message));
