@@ -4820,13 +4820,15 @@ async fn ask_stores_its_attachments_and_hands_them_to_the_agent() {
     assert_eq!(question.attachments, vec![att.clone()]);
     assert_eq!(att.mime, "application/pdf");
     let req = f.agents.last_request().unwrap();
-    assert_eq!(
-        req.prompt,
-        format!(
-            "why does this trace loop?\n\nAttached files (read them; images and PDFs too):\n\
+    // After the PR context (`ask_context`): the question, then its files.
+    assert!(
+        req.prompt.ends_with(&format!(
+            "Question:\nwhy does this trace loop?\n\nAttached files (read them; images and PDFs too):\n\
              - {} (application/pdf, trace.pdf)",
             att.path
-        )
+        )),
+        "{}",
+        req.prompt
     );
     assert_eq!(req.attachments.len(), 1);
     assert_eq!(req.attachments[0].path.display().to_string(), att.path);
@@ -5039,10 +5041,69 @@ async fn ask_points_the_agent_at_the_review_tools_for_the_diff() {
 
     wait_until(|| f.agents.last_request().is_some()).await;
     let req = f.agents.last_request().unwrap();
-    assert_eq!(req.prompt, "why?");
+    // The PR's title leads the prompt; the question closes it.
+    let title = core.snapshot(&pr).await.unwrap().detail.summary.title;
+    assert!(
+        req.prompt.contains(&format!("Pull request: {title}")),
+        "{}",
+        req.prompt
+    );
+    assert!(req.prompt.ends_with("Question:\nwhy?"), "{}", req.prompt);
     let system = req.system.expect("a system prompt");
     assert!(system.contains("get_pr_context"));
     assert!(system.contains("get_base_file"));
+}
+
+#[tokio::test]
+async fn ask_about_selected_lines_sends_those_lines_to_the_agent() {
+    // Issue #309: "Ask AI" on a selection reached the agent as the typed
+    // question alone; the anchor was only the chip on the stored message.
+    let f = fixtures();
+    let (core, _recv, pr, head) = open_fixture_pr(&f).await;
+    let rev = core.snapshot(&pr).await.unwrap().revision;
+    let file = &rev.files[0];
+    let lines: Vec<_> = file.hunks.iter().flat_map(|h| h.lines.iter()).collect();
+    let first = lines
+        .iter()
+        .find_map(|l| l.new_no)
+        .expect("a new-side line");
+    let last = lines.iter().rev().find_map(|l| l.new_no).unwrap();
+    core.ask(theodore_contract::AskRequest {
+        pr: pr.clone(),
+        question: "what does this do?".into(),
+        about: Some(theodore_domain::Anchor {
+            rev: head,
+            path: file.path.clone(),
+            side: theodore_domain::Side::New,
+            line: last,
+            start_line: Some(first),
+            start_side: Some(theodore_domain::Side::New),
+        }),
+        group: None,
+        agent: Some(AgentId::Claude),
+        attachments: None,
+    })
+    .await
+    .expect("ask");
+
+    wait_until(|| f.agents.last_request().is_some()).await;
+    let prompt = f.agents.last_request().unwrap().prompt;
+    let range = if first == last {
+        format!("L{first}")
+    } else {
+        format!("L{first}-L{last}")
+    };
+    assert!(
+        prompt.contains(&format!("{}:{range} (new side)", file.path)),
+        "{prompt}"
+    );
+    for l in lines.iter().filter(|l| l.new_no.is_some()) {
+        assert!(prompt.contains(&l.text), "missing {:?} in {prompt}", l.text);
+    }
+    assert!(
+        prompt.ends_with("Question:\nwhat does this do?"),
+        "{prompt}"
+    );
 }
 
 #[tokio::test]
