@@ -623,10 +623,8 @@ describe('shards', () => {
       access_token: await mintShardToken(SHARD_TEST_SECRET, claims),
     });
     expect(shard.take('error')).toEqual([]);
-    const deadline = h.db
-      .prepare('SELECT deadline_ms FROM conns WHERE conn_id = ?')
-      .all(shard.conn.state().id)[0] as { deadline_ms: number };
-    expect(deadline.deadline_ms).toBe(claims.exp_ms + 60_000);
+    // Its deadline: the new token's expiry + 60 s (`deadlineOf`).
+    expect(shard.conn.state().expMs).toBe(claims.exp_ms);
     await shard.send({
       type: 'reauth',
       access_token: await mintShardToken(SHARD_TEST_SECRET, {

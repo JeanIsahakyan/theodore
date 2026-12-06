@@ -204,6 +204,8 @@ fn timing() -> FleetTiming {
     FleetTiming {
         backoff_min: Duration::from_millis(20),
         backoff_max: Duration::from_millis(100),
+        unavailable_backoff_min: Duration::from_millis(40),
+        unavailable_backoff_max: Duration::from_millis(200),
         ping_every: Duration::from_secs(30),
         silence: Duration::from_secs(30),
     }
@@ -751,7 +753,17 @@ async fn http_503_on_upgrade_redials() {
     let cloud = Cloud::new().await;
     let (mut link, _key) = start(&cloud, timing());
     cloud.refuse(StatusCode::SERVICE_UNAVAILABLE).await;
-    assert!(disconnected(&mut link).await.contains("503"));
+    // The cloud down: the slower backoff (40 ms ± 25 %, not 20).
+    match next(&mut link).await {
+        FleetInbound::Disconnected {
+            reason,
+            retry_in_ms,
+        } => {
+            assert!(reason.contains("503"), "{reason}");
+            assert!((30..=50).contains(&retry_in_ms), "{retry_in_ms}");
+        }
+        other => panic!("expected Disconnected, got {other:?}"),
+    }
     let mut conn = cloud.accept().await;
     conn.handshake("dev_1", 1, BTreeMap::new()).await;
     connected(&mut link).await;

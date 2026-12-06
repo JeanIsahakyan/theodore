@@ -64,7 +64,10 @@ core  ─▶ adapter flushes its outbox (replies, ask_resolved), core replays it
 every access-token refresh ─▶ reauth{access_token}; none by exp + 60 s ─▶ cloud closes
 ```
 
-Reconnect: backoff 0.5 s doubling to 30 s, jitter ±25 %. Heartbeat: the
+Reconnect: backoff 0.5 s doubling to 30 s, jitter ±25 %; after the cloud
+answered the upgrade 5xx or 429 (overloaded, out of its daily quota) 5 s
+doubling to 5 min instead, so a fleet whose hub is down doesn't redial it
+twice a minute per device. Heartbeat: the
 device pings every 15 s (WebSocket ping frames; the cloud runtime answers
 them without waking the hub); no traffic, pongs included, for 45 s ─▶ drop
 and redial.
@@ -734,7 +737,15 @@ space row / agent reply / run step of a hosted space
   ─▶ fleet_events (last 2000 per space) ─▶ space_event, signed (Event)
 welcome{resume} ─▶ journal after the cloud's seq ─▶ open questions asked again
   (a space not in `resume`, which the cloud forgot, isn't replayed)
+  replayed: `started`, every mirrored row (latest each), the newest 500
+  (the cloud's ring) of the rest; ≤ 300 a minute (100, then 20 s)
 ```
+
+`resume` is the cloud's `last_seq` per space: what it has stored. A
+reconnect therefore replays only what the cloud never got (sent while it
+was down, refused while it was out of its quota); the whole journal goes
+again only to a cloud that lost its storage ("Hub reset"), and then no
+more than the cloud would keep.
 
 | Space | Event |
 | --- | --- |
@@ -815,10 +826,15 @@ run step (live)                  ─▶ mirror{turn_step}     ─▶ relay only 
 
 | Model | `id` | `data` | Host sends | Cloud keeps |
 | --- | --- | --- | --- | --- |
-| `space` | `rs_…` (the fleet id) | `Space`, local-only fields blanked | on change, ≤ 1 per second | latest |
-| `chat_message` | the message id | `ChatMessage`, `pr = "space:rs_…"` | on change, ≤ 1 per second per row | latest |
-| `turn_step` | `<run>:<n>` | `TurnStep`, `run = "space:rs_…:<message>"` | as it happens | relayed, not kept |
-| `sub_space` | the child's local id | `MirroredSubSpace`, `parent` the `rs_` id or another child's id; `null` once archived or gone | on change | latest |
+| `space` | `rs_…` (the fleet id) | `Space`, local-only fields blanked | on change, ≤ 1 per 5 s (its latest state) | latest |
+| `chat_message` | the message id | `ChatMessage`, `pr = "space:rs_…"` | on change, ≤ 1 per 5 s per row | latest |
+| `turn_step` | `<run>:<n>` | `TurnStep`, `run = "space:rs_…:<message>"` | as it happens, ≤ 1 per second per row | relayed, not kept, nothing written |
+| `sub_space` | the child's local id | `MirroredSubSpace`, `parent` the `rs_` id or another child's id; `null` once archived or gone | on change, ≤ 1 per 5 s | latest |
+
+Kept rows go at most every 5 s because the cloud writes each one it gets
+(docs/cloud.md "Write budget"): a row that changes all through a turn goes
+as its latest state, not every step of the way. Live steps stay at 1 s and
+cost the cloud no write.
 
 A follower drops a model it doesn't know (a protocol-6 one, `sub_space`);
 a desktop follower keeps a `sub_space` row as a `remote_sub_space` row,
@@ -1103,8 +1119,9 @@ host hello cursors also carry the space's title and project (unsigned,
 host welcome{resume}: a space archived here that the cloud still lists
   (0.1.45 announced archived ones too) ─▶ no replay, a fresh signed
   `status: stopped` (the next seq) once ─▶ the cloud's row is `stopped`
-host replay: a pause of 5 s after every 200 events (the cloud takes a
-  burst of 500, then 50 a second; 0.1.45's burst lost titles)
+host replay: a pause of 20 s after every 100 events (≤ 300 a minute; the
+  cloud takes a burst of 500, then 50 a second; 0.1.45's burst lost
+  titles), and only `started`, the mirrors and the newest 500 of the rest
 my_spaces never lists a `stopped` (archived) space
 phone: a space archived on its host (`stopped`, or its mirrored row
   archived) that never got a title ─▶ dropped (unsubscribed), not shown as

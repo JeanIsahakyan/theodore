@@ -27,8 +27,14 @@ use theodore_fleet_protocol::{
 use crate::core::Core;
 use crate::usecases::spaces::space_chat_key;
 
-/// A row goes out at most this often; the latest value goes when it's due.
+/// A live row (`turn_step`) goes out at most this often; the latest value
+/// goes when it's due.
 pub(crate) const MIRROR_EVERY_MS: i64 = 1000;
+/// A kept row (`space`, `chat_message`, `sub_space`) goes out at most this
+/// often: the cloud stores each one it gets (docs/cloud.md "Write budget"),
+/// so a row that changes all through a turn goes as its latest state, not
+/// every step of the way.
+pub(crate) const KEPT_EVERY_MS: i64 = 5000;
 pub(crate) const TURN_STEP: &str = "turn_step";
 
 /// `(remote space, model, id)`.
@@ -69,12 +75,18 @@ impl Mirror {
         self.due.values().min().copied()
     }
 
-    /// `true`: `key` may go now. Else it's held until a second after it
-    /// last went (and goes then with whatever it is by then).
+    /// `true`: `key` may go now. Else it's held until its interval after it
+    /// last went (a second live, [`KEPT_EVERY_MS`] kept), and goes then with
+    /// whatever it is by then.
     fn may_send(&mut self, key: &Key, now: i64) -> bool {
+        let every = if key.1 == TURN_STEP {
+            MIRROR_EVERY_MS
+        } else {
+            KEPT_EVERY_MS
+        };
         match self.sent_at.get(key) {
-            Some(&at) if now - at < MIRROR_EVERY_MS => {
-                self.due.entry(key.clone()).or_insert(at + MIRROR_EVERY_MS);
+            Some(&at) if now - at < every => {
+                self.due.entry(key.clone()).or_insert(at + every);
                 false
             }
             _ => true,
@@ -872,9 +884,10 @@ mod tests {
     }
 
     #[test]
-    fn a_row_goes_at_most_once_a_second_and_the_latest_when_due() {
+    fn a_row_goes_at_most_once_an_interval_and_the_latest_when_due() {
         let mut m = Mirror::default();
-        let k: Key = ("rs_1".into(), "space".into(), "rs_1".into());
+        // Live: once a second.
+        let k: Key = ("rs_1".into(), TURN_STEP.into(), "rs_1:r:0".into());
         assert!(m.may_send(&k, 1000));
         m.sent_at.insert(k.clone(), 1000);
         assert!(!m.may_send(&k, 1200));
@@ -885,6 +898,14 @@ mod tests {
         assert_eq!(m.take_due(2000), vec![k.clone()]);
         assert_eq!(m.next_due(), None);
         assert!(m.may_send(&k, 2000));
+        // Kept (stored by the cloud): once every KEPT_EVERY_MS.
+        let s: Key = ("rs_1".into(), "space".into(), "rs_1".into());
+        assert!(m.may_send(&s, 1000));
+        m.sent_at.insert(s.clone(), 1000);
+        assert!(!m.may_send(&s, 2000));
+        assert_eq!(m.next_due(), Some(1000 + KEPT_EVERY_MS));
+        assert!(m.take_due(1000 + KEPT_EVERY_MS - 1).is_empty());
+        assert_eq!(m.take_due(1000 + KEPT_EVERY_MS), vec![s]);
     }
 
     #[test]

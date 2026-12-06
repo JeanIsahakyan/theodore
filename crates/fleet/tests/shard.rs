@@ -83,6 +83,8 @@ async fn a_shard_link_says_its_space_kind_and_token_and_reauths() {
     let timing = FleetTiming {
         backoff_min: Duration::from_millis(20),
         backoff_max: Duration::from_millis(100),
+        unavailable_backoff_min: Duration::from_millis(40),
+        unavailable_backoff_max: Duration::from_millis(200),
         ping_every: Duration::from_secs(30),
         silence: Duration::from_secs(30),
     };
