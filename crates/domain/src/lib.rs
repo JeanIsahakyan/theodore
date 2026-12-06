@@ -15,5 +15,6 @@ pub mod snooze;
 pub mod stack;
 pub mod tasks;
 pub mod team;
+pub mod whitespace;
 
 pub use model::*;

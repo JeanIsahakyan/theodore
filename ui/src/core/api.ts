@@ -92,6 +92,7 @@ import type {
   ResizeTerminalRequest,
   Revision,
   RevisionRequest,
+  WhitespaceHunk,
   ResolveRequest,
   ReviewersRequest,
   RunSkillRequest,
@@ -266,6 +267,9 @@ export const api = {
   /** `quiet`: the caller handles a failure itself (a baseline that's gone). */
   getRevision: (req: RevisionRequest, quiet = false) =>
     call<Revision>('get_revision', { req }, quiet),
+  /** "Hide whitespace": the revision's whitespace-only lines (`diff -w`). */
+  whitespaceChanges: (req: RevisionRequest) =>
+    call<WhitespaceHunk[]>('whitespace_changes', { req }, true),
   getFile: (req: FileRequest, quiet = false) =>
     call<string | null>('get_file', { req }, quiet),
   regroup: (pr: PrId) => call<null>('regroup', { pr }),
