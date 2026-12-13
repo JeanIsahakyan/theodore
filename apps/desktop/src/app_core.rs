@@ -465,6 +465,12 @@ impl CoreApi for AppCore {
     async fn get_revision(&self, req: RevisionRequest) -> Result<Revision, CommandError> {
         self.core.get_revision(req).await.map_err(err)
     }
+    async fn whitespace_changes(
+        &self,
+        req: RevisionRequest,
+    ) -> Result<Vec<theodore_domain::whitespace::WhitespaceHunk>, CommandError> {
+        self.core.whitespace_changes(req).await.map_err(err)
+    }
     async fn get_file(&self, req: FileRequest) -> Result<Option<String>, CommandError> {
         self.core.get_file(req).await.map_err(err)
     }

@@ -24,6 +24,7 @@ const CHATTY: &[&str] = &[
     "catch_up",
     "transact",
     "get_revision",
+    "whitespace_changes",
     "get_file",
     "get_blob",
     "file_preview",

@@ -175,6 +175,11 @@ export const COMMANDS: CommandSection[] = [
         does: 'unified / side by side',
         hint: 'split',
       },
+      {
+        id: 'review.whitespace',
+        keys: 'W',
+        does: 'hide / show whitespace changes',
+      },
       { id: 'review.ask', keys: '/', does: 'ask AI', hint: 'ask AI' },
       {
         id: 'review.panel',
@@ -226,6 +231,11 @@ export const COMMANDS: CommandSection[] = [
         keys: 'D',
         does: 'show / hide the changes',
         hint: 'changes',
+      },
+      {
+        id: 'space.whitespace',
+        keys: 'W',
+        does: 'hide / show whitespace in the changes',
       },
       {
         id: 'space.terminal',
