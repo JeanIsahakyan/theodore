@@ -293,7 +293,7 @@ gone_users ◀─ user, refused for 24 h (GONE_USER_MS): any socket, one-shot
   token can't bring rows back. The alarm drops the row after.
 connections (sockets, the MCP device's) ─▶ error + close 4001 fleet.unauthorized (no redial)
 rows ─▶ devices, spaces (+ events, mirrors, subs), asks, confirms, pending,
-        push_tokens, delegations, conns, forgotten, drafts where user_id = user
+        push_tokens, delegations, forgotten, drafts where user_id = user
         replies, subs, push_tokens, delegations   keyed by one of its devices
         mcp_devices, mcp_pins, mcp_inbox, mcp_requests, mcp_spaces
         (+ their mcp_lines, mcp_sub_spaces)       where user_id = user
@@ -1219,6 +1219,47 @@ drafts_sync{since_ms} ─▶ the user's rows with updated_ms > since_ms, within
 | Dropped | 30 days after `updated_ms` and past 500 per user (oldest first): swept by the alarm at most once an hour, never on a put; an `rs_` key when its space turns `stopped` (archived) or its row goes (pruned, evicted, host removed); every row of a deleted account |
 | Never | a `drafts` frame to another user's socket or one below 14; the ciphertext opened (the cloud has no key) |
 
+### Write budget
+
+Durable Objects bill the rows each statement writes, every index entry it
+touches counted as one more; the free plan stops at 100k a day for the
+whole account, and past it every write throws (the hub answered 500
+"Exceeded allowed rows written in Durable Objects free tier." to every
+connect for 17 h on 2026-12-03). The hub writes only what it must keep:
+
+| Op | Rows written |
+| --- | --- |
+| connect (open, hello, close) | the device's row (its generation fences old claims; `last_seen_ms` on close); no connection row: deadlines (hello due, token expiry + 60 s) live in the socket's attachment |
+| `subscribe` | none once the (device, space) row exists: `subs` outlive connections |
+| a stored event | its row (+ its key), the space's row once (seq, activity, bytes, status, `started` in one `UPDATE`) |
+| a kept mirror | the upserted row (+ its key), the space's row once |
+| a `turn_step` | none: relayed live, its seq kept in memory |
+| a titled cursor on hello | none when the title and project are unchanged |
+| last seen while connected | at most once per 10 min (`SEEN_FLUSH_MS`), and on disconnect |
+
+No index over a column that changes on every event (`spaces` by user only,
+mirrors by primary key only). The host's side: kept mirrored rows at most
+every 5 s, replays only what `welcome.resume` says the hub lacks (≤ 300 a
+minute, never more than the ring keeps), 5 s → 5 min backoff on 5xx
+(docs/fleet.md "Connect", "Hosted spaces: events and journal").
+
+Measured (`test/fleet-write-budget.test.ts`, `meteredSql` counting rows the
+way Cloudflare does):
+
+| Scenario | Before | After |
+| --- | --- | --- |
+| a day: 10 spaces, 96 turns of 200 live steps, a Mac and a phone reconnecting hourly, one hub error | 47,785 | 3,262 (test bound 20k) |
+| 100 reconnects of a Mac (20 spaces) and a phone following them | 21,600 | 400 |
+| the daily limit resets: 60 events journaled meanwhile, then one connect each | — | 184 |
+
+Telemetry: the hub counts rows written per op (a client frame's type,
+`open`, `closed`, `alarm`, `http_request`, …) from each statement's
+`rowsWritten` and logs `fleet rows written {hour, rows, ops, top_op}` once
+the hour is over (info, sent to New Relic), and `fleet rows written high`
+(warn) once an hour passes 3,000 rows (`WRITE_WARN_PER_HOUR`, ~72k a day).
+In memory: an eviction loses the hour so far; Cloudflare's analytics
+(`durableObjectsPeriodicGroups.rowsWritten`) keep the exact count.
+
 ### Plan limits
 
 The relay enforces the org's plan (the catalog: `src/plans/contract.ts`,
@@ -1298,8 +1339,7 @@ Storage (DO SQLite):
 | `replies` | a signed reply or a `refused` held for an origin that's offline (2 min), as the frame to send |
 | `asks` | an open question (the host's envelope): where it shows, via, escalated, which devices were pushed about it |
 | `confirms` | an open confirm (the host's envelope): when it lapses, where it shows, which devices were pushed about it |
-| `subs` | (device, space) live subscriptions, dropped with the connection |
-| `conns` | per-connection deadline (hello, token expiry) |
+| `subs` | (device, space) subscriptions; kept across the device's connections (a resubscribe writes nothing), a connection gets a space's live events only once it subscribed again on it (in memory, `live`) |
 | `push_tokens` | device ─ its Expo token, this minute's push count |
 | `delegations` | (origin, delegate) ─ the latest signed delegation, issued/expiry, revoked (tombstone) |
 | `gone_users` | a deleted account's user id, refused until `until_ms` (24 h) ("Account deletion") |
@@ -1310,7 +1350,7 @@ Storage (DO SQLite):
 | `blob_chunks` | (blob, chunk) ─ uploader, sealed bytes, when: a blob's size counted chunk by chunk for the plan's file size ("Plan limits"); rows older than 2 days dropped on the next count; not part of a schema reset |
 | `cloud_devices` | user ─ org, the cloud device's id, public key, private key wrapped under `CLOUD_KEY_WRAP`; not part of a schema reset |
 | `cloud_spaces` | space ─ user, origin, project, machine, agent (a relaunch's spec, no secret), its shard's generation and connection, `launching_until`; not part of a schema reset |
-| `meta` | `schema` = 7; on any other value every table but `devices`, `conns`, `push_tokens`, `delegations` and `gone_users` is dropped (older rows carry older signatures); a new table (`confirms`) needs no bump. `mcp_schema` = 2 for the MCP device's own tables ("MCP" below) |
+| `meta` | `schema` = 7; on any other value every table but `devices`, `push_tokens`, `delegations` and `gone_users` is dropped (older rows carry older signatures); a new table (`confirms`) needs no bump. `mcp_schema` = 2 for the MCP device's own tables ("MCP" below) |
 
 Limits:
 

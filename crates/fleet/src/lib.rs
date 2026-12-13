@@ -52,6 +52,12 @@ pub struct FleetTiming {
     /// First redial delay; doubles per failed attempt.
     pub backoff_min: Duration,
     pub backoff_max: Duration,
+    /// After the cloud answered the upgrade 5xx or 429 (overloaded, out of
+    /// its quota): the first redial delay, doubling to
+    /// `unavailable_backoff_max`. Every redial costs the cloud a request,
+    /// so a fleet whose hub is down must not dial it twice a minute each.
+    pub unavailable_backoff_min: Duration,
+    pub unavailable_backoff_max: Duration,
     /// How often the device pings the cloud.
     pub ping_every: Duration,
     /// No frame at all for this long ─▶ drop the socket and redial. Also
@@ -64,6 +70,8 @@ impl Default for FleetTiming {
         FleetTiming {
             backoff_min: Duration::from_millis(500),
             backoff_max: Duration::from_secs(30),
+            unavailable_backoff_min: Duration::from_secs(5),
+            unavailable_backoff_max: Duration::from_secs(300),
             ping_every: Duration::from_secs(15),
             silence: Duration::from_secs(45),
         }
@@ -74,10 +82,23 @@ impl FleetTiming {
     /// The delay before redial number `attempt` (0-based): `backoff_min ·
     /// 2^attempt`, capped at `backoff_max`, then ±25 % jitter.
     pub fn backoff(&self, attempt: u32) -> Duration {
-        let base = self
-            .backoff_min
+        Self::doubled(self.backoff_min, self.backoff_max, attempt)
+    }
+
+    /// [`FleetTiming::backoff`] after the cloud answered 5xx or 429: from
+    /// `unavailable_backoff_min` to `unavailable_backoff_max`.
+    pub fn unavailable_backoff(&self, attempt: u32) -> Duration {
+        Self::doubled(
+            self.unavailable_backoff_min,
+            self.unavailable_backoff_max,
+            attempt,
+        )
+    }
+
+    fn doubled(min: Duration, max: Duration, attempt: u32) -> Duration {
+        let base = min
             .saturating_mul(2u32.saturating_pow(attempt.min(31)))
-            .min(self.backoff_max);
+            .min(max);
         base.mul_f64(0.75 + fastrand::f64() * 0.5)
     }
 }
@@ -278,5 +299,10 @@ mod tests {
             }
         }
         assert!(t.backoff(u32::MAX) <= Duration::from_millis(37_501));
+        // The cloud down: from 5 s to 5 min.
+        let first = t.unavailable_backoff(0).as_secs_f64();
+        assert!((3.75..=6.25).contains(&first), "{first}");
+        assert!(t.unavailable_backoff(u32::MAX) <= Duration::from_secs(375));
+        assert!(t.unavailable_backoff(10) >= Duration::from_secs(225));
     }
 }

@@ -69,6 +69,9 @@ pub(crate) struct Link {
     shard: Option<String>,
     /// Failed dials since the last welcome.
     attempt: u32,
+    /// The last dial was answered 5xx or 429: redials use
+    /// [`FleetTiming::unavailable_backoff`].
+    unavailable: bool,
     commands: mpsc::UnboundedReceiver<FleetCommand>,
     events: mpsc::UnboundedSender<FleetInbound>,
 }
@@ -103,6 +106,7 @@ impl Link {
             outbox: VecDeque::new(),
             shard: None,
             attempt: 0,
+            unavailable: false,
             commands,
             events,
         }
@@ -123,7 +127,11 @@ impl Link {
                     return;
                 }
                 End::Lost(reason) => {
-                    let delay = self.timing.backoff(self.attempt);
+                    let delay = if self.unavailable {
+                        self.timing.unavailable_backoff(self.attempt)
+                    } else {
+                        self.timing.backoff(self.attempt)
+                    };
                     self.attempt = self.attempt.saturating_add(1);
                     debug!(%reason, retry_in_ms = delay.as_millis() as u64, "fleet: lost");
                     let gone = self
@@ -253,9 +261,15 @@ impl Link {
         };
         match result {
             Err(_) => Err(End::Lost("connect timed out".into())),
-            Ok(Ok((ws, _))) => Ok(ws),
+            Ok(Ok((ws, _))) => {
+                self.unavailable = false;
+                Ok(ws)
+            }
             Ok(Err(WsError::Http(resp))) => {
                 let status = resp.status();
+                // Overloaded or out of its quota: redial slowly.
+                self.unavailable =
+                    status.is_server_error() || status == StatusCode::TOO_MANY_REQUESTS;
                 if status == StatusCode::UNAUTHORIZED || status == StatusCode::FORBIDDEN {
                     Err(End::Fatal {
                         code: codes::UNAUTHORIZED.into(),
