@@ -440,6 +440,7 @@ export type SpaceKeyAction =
   | 'ship-alt'
   | 'open-pr'
   | 'changes'
+  | 'whitespace'
   | 'archive';
 
 /** `key` is the layout-independent letter (`latinKey`). Archive needs ⇧ —
@@ -457,6 +458,9 @@ export function spaceKeyAction(
     case 'd':
       // D shows / hides the changes: the conversation takes the page.
       return shift ? null : 'changes';
+    case 'w':
+      // W hides / shows whitespace-only changes in the diff.
+      return shift ? null : 'whitespace';
     case 'r':
       // ⇧R starts / stops the space's `run` command.
       return shift ? 'run' : 'review';

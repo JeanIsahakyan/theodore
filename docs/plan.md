@@ -227,6 +227,25 @@ Hunk identity across revisions: `(path, normalized content hash)`, with a
 fallback match by overlapping new-side range. Needed for read state, groups and
 anchors to survive pushes.
 
+**Hide whitespace** (GitHub's `?w=1`, issue #265). One setting for every diff
+— a PR's review, a space's changes, the re-review panel inside them —
+remembered across launches (`ui.hideWhitespace`, localStorage), switched by
+the toolbar's ¶ button, `W`, ⌘K or View ▸ Hide / Show Whitespace. The
+revision is never re-diffed: `whitespace_changes` runs the same range with
+`--ignore-all-space` and marks the lines of the normal diff it no longer
+calls changed (`domain::whitespace`), so hunk ids, groups, reads and comment
+anchors stay the revision's own.
+
+```text
+diff      hunk h: -a  +a·  -b  +c         diff -w: a/a· is context, -b +c stays
+marked    { h: lines [0, 1] }
+shown     a· (context)  -b  +c            "2 whitespace-only changes hidden · Show"
+hunk of only whitespace ──▶ gone (J/K skips it); file left with none ──▶ gone
+```
+
+A whitespace-only line that has a comment or a draft stays shown, so a
+comment never disappears with the whitespace under it.
+
 ---
 
 ## 5. Grouping (core risk)
@@ -973,7 +992,9 @@ layer: docs/config.md; policy: docs/spaces.md "Org policy"; code:
 - All via `git` CLI under `tokio::process`, with `GIT_TERMINAL_PROMPT=0` and a
   credential helper that reads the token from core (`git -c credential.helper=…`).
 - `diff --no-color --find-renames -U<n> base...head` parsed into files and hunks;
-  binary, LFS, submodule and generated files flagged, not dropped.
+  binary, LFS, submodule and generated files flagged, not dropped. With
+  `DiffOptions::ignore_whitespace` the same diff adds `--ignore-all-space`
+  ("Hide whitespace", §4).
 - Size limits per file and per PR; oversize files collapsed with a reason.
 - Never: hard reset of user branches, deleting unmerged branches, writing tokens
   to disk.

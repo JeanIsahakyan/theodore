@@ -729,7 +729,7 @@ happens here; "PR" still opens the normal review.
 
 | Tab | Shows | Reuses |
 | --- | --- | --- |
-| Changes | the live diff, as while drafting | `DiffPane` |
+| Changes | the live diff, as while drafting; ¶ / `W` hides whitespace-only changes, the same setting as the review's (docs/plan.md §4) | `DiffPane` |
 | Threads | the PR's threads and drafts: Reply · Resolve · Send to agent; unresolved count on the tab | the review side panel's `Threads` |
 | Checks | review decision + approvals, mergeable state (`merge_info`), conflicting files (`conflicts`) with Update branch, then every check with Re-run (`rerun_check`) | `Checks`, `ReviewerStrip` |
 

@@ -106,6 +106,9 @@ pub struct DiffOptions {
     pub find_renames: bool,
     /// Files over this many changed lines get `FileFlag::Oversize` and no hunks.
     pub max_file_lines: u32,
+    /// `--ignore-all-space` (GitHub's `?w=1`): lines that differ only in
+    /// whitespace are context, and a hunk of nothing else is gone.
+    pub ignore_whitespace: bool,
 }
 
 impl Default for DiffOptions {
@@ -114,6 +117,7 @@ impl Default for DiffOptions {
             context: 3,
             find_renames: true,
             max_file_lines: 5_000,
+            ignore_whitespace: false,
         }
     }
 }

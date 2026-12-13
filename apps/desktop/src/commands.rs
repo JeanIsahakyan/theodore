@@ -17,6 +17,7 @@ use theodore_contract::{
     SkillBody, SkillInfo, SubmitReviewRequest, SymbolHit, SyncFrame, TaskDecision, Transaction,
     TransactionResult, TriageRequest, UpdateInfo,
 };
+use theodore_domain::whitespace::WhitespaceHunk;
 use theodore_domain::{AgentId, HostKind, HostRepo, Person, PrId, Revision};
 
 use crate::core_api::CoreApi;
@@ -70,6 +71,18 @@ pub async fn get_revision(
     core: State<'_, Arc<dyn CoreApi>>,
 ) -> Result<Revision, CommandError> {
     op.run(async move { core.get_revision(req).await }).await
+}
+
+/// "Hide whitespace": the revision's whitespace-only lines (plan §4).
+#[tauri::command]
+#[specta::specta]
+pub async fn whitespace_changes(
+    op: crate::op::Op,
+    req: RevisionRequest,
+    core: State<'_, Arc<dyn CoreApi>>,
+) -> Result<Vec<WhitespaceHunk>, CommandError> {
+    op.run(async move { core.whitespace_changes(req).await })
+        .await
 }
 
 #[tauri::command]
