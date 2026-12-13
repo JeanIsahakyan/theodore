@@ -124,7 +124,12 @@ async fn review_reply_and_merge_land_on_the_host_and_move_git() {
     let grouping: Grouping = wait_for(20, "grouping", || {
         let core = core.clone();
         let pr = pr.clone();
-        async move { row(&core, &pr, models::GROUPING).await }
+        // The finished row: the run's preview goes out first, in progress.
+        async move {
+            row::<Grouping>(&core, &pr, models::GROUPING)
+                .await
+                .filter(|g| !g.in_progress)
+        }
     })
     .await;
     let revision = core

@@ -5,7 +5,6 @@
 //! device's rights, mirrored to it. A child of `fleet_tests`, for its
 //! harness.
 
-use crate::usecases::fleet_mirror::KEPT_EVERY_MS;
 use theodore_contract::{
     AskedBy, CreateSpaceRequest, FleetAuto, FleetAutoRequest, FleetConfirm, FleetConfirmAction,
     FleetConfirmAnswer, FleetSettingsRequest, Project, Space, SpaceMode, SpaceNote, SpaceStatus,
@@ -16,15 +15,16 @@ use theodore_fleet_protocol::{
     DeviceKey, DeviceKind, FleetMode, MirroredSubSpace, QueuedMessageAction, RemoteOp,
     RemoteSpaceEvent, ReplyOutcome, SUB_SPACE_MODEL, codes,
 };
-use theodore_ports::{AgentEvent, LocalSpaceStart, SpaceToolError, Store};
+use theodore_ports::{AgentEvent, Clock, LocalSpaceStart, SpaceToolError, Store};
 
 use super::{
-    ORIGIN, STRANGER, claim_result, claimed, client, connect, deliver, done, events, local_of,
-    project, refusal, reply_of, run, sealed, sealed_from, space, start, start_with, summary, trust,
-    wait_until, which_store,
+    ORIGIN, STRANGER, claim_result, claimed, client, connect, deliver, done, events, last_mirror,
+    local_of, mirrored, observed, project, refusal, reply_of, retitle, run, sealed, sealed_from,
+    space, start, start_with, summary, trust, wait_until, which_store,
 };
 use crate::testkit::{Fixtures, fixtures};
 use crate::usecases::fleet_host::HostedTool;
+use crate::usecases::fleet_mirror::KEPT_EVERY_MS;
 use crate::{Core, Receivers};
 
 struct Host {
@@ -842,37 +842,66 @@ async fn an_archived_sub_space_leaves_the_followers_tree_and_comes_back_unarchiv
     settled(&f, &child).await;
 
     // The latest `sub_space` mirror of the child: `Some(None)` a delete.
-    let latest = |f: &Fixtures| {
-        events(f, "rs_h")
-            .into_iter()
-            .rev()
-            .find_map(|(_, e)| match e {
-                RemoteSpaceEvent::Mirror { model, id, data }
-                    if model == SUB_SPACE_MODEL && id == child =>
-                {
-                    Some(data)
-                }
-                _ => None,
-            })
-    };
-    wait_until("mirrored", || latest(&f).is_some_and(|d| d.is_some())).await;
-    let before = events(&f, "rs_h").len();
+    let latest = || last_mirror(&f, "rs_h", SUB_SPACE_MODEL, &child);
+    mirrored(&f, &h.core).await;
+    assert!(latest().flatten().is_some());
 
     // Archived on this computer: followers forget it.
-    f.clock.advance(KEPT_EVERY_MS);
     h.core.archive_space(&child).await.unwrap();
     assert_eq!(space(&f, &child).status, SpaceStatus::Archived);
-    wait_until("deleted", || {
-        events(&f, "rs_h").len() > before && latest(&f) == Some(None)
-    })
-    .await;
+    mirrored(&f, &h.core).await;
+    assert_eq!(latest(), Some(None));
 
     // Back: a row again, as it is now.
-    f.clock.advance(KEPT_EVERY_MS);
     h.core.unarchive_space(&child).await.unwrap();
-    wait_until("mirrored again", || latest(&f).is_some_and(|d| d.is_some())).await;
-    let m: MirroredSubSpace = serde_json::from_value(latest(&f).unwrap().unwrap()).unwrap();
+    mirrored(&f, &h.core).await;
+    let m: MirroredSubSpace = serde_json::from_value(latest().unwrap().unwrap()).unwrap();
     assert_eq!((m.parent.as_str(), m.status.as_str()), ("rs_h", "idle"));
+}
+
+/// A change of a row sent less than its interval ago is held, then sent by
+/// the observer's timer alone: no other frame is needed to push it out, and
+/// a delete is no different.
+#[tokio::test]
+async fn a_held_delete_goes_when_due_on_the_timer_alone() {
+    let f = fixtures();
+    let h = host(&f, DeviceKind::Desktop, SpaceMode::Edit).await;
+    f.agents.push_script(done("ok"));
+    run(
+        &f,
+        &h.key,
+        start_with(&h.project.id, "rs_h", FleetMode::Edit, None, 0),
+    )
+    .await;
+    let local = local_of(&f, "rs_h");
+    settled(&f, &local).await;
+    f.agents.push_script(done("child"));
+    let child = h
+        .core
+        .sub_space_start(&local, SpaceMode::Edit, goal("Port it"))
+        .await
+        .unwrap()
+        .space;
+    settled(&f, &child).await;
+    mirrored(&f, &h.core).await;
+    let latest = || last_mirror(&f, "rs_h", SUB_SPACE_MODEL, &child);
+
+    // The interval is over, and the child changes first: that goes at once,
+    // so the archive right after it has to wait.
+    f.clock.advance(KEPT_EVERY_MS);
+    retitle(&h.core, &child, "Ported").await;
+    observed(&h.core).await;
+    assert_eq!(latest().flatten().unwrap()["title"], "Ported");
+    let sent_at = f.clock.now();
+    h.core.archive_space(&child).await.unwrap();
+    assert_eq!(observed(&h.core).await, Some(sent_at + KEPT_EVERY_MS));
+    assert!(latest().flatten().is_some(), "held");
+    // Not a moment early; then on its own.
+    f.clock.advance(KEPT_EVERY_MS - 1);
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    assert!(latest().flatten().is_some(), "still held");
+    f.clock.advance(1);
+    wait_until("the held delete", || latest() == Some(None)).await;
 }
 
 #[tokio::test]

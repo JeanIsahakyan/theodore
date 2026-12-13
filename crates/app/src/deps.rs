@@ -35,8 +35,9 @@ pub type OnPartial<'a> = &'a (dyn Fn(Grouping) + Send + Sync);
 /// grouper never has to know about settings (plan §8.5). `ctx` is what the
 /// app could read from the worktree and history (`Core::grouping_context`)
 /// to help tell related files apart; possibly empty. `on_partial` gets the
-/// groupings a streaming run publishes while the agent is still writing
-/// (each `in_progress`); the run's result is still what `group` returns.
+/// groupings a run publishes before it is done (each `in_progress`): its
+/// preview groups at once, then what a streaming agent has written so far.
+/// The run's result is still what `group` / `regroup` returns.
 #[async_trait]
 pub trait Grouper: Send + Sync {
     async fn group(
@@ -50,6 +51,7 @@ pub trait Grouper: Send + Sync {
     ) -> Result<Grouping, GrouperError>;
 
     /// Re-group after a push: unchanged hunks keep their group (plan §5.3).
+    #[allow(clippy::too_many_arguments)]
     async fn regroup(
         &self,
         prev: &Grouping,
@@ -58,6 +60,7 @@ pub trait Grouper: Send + Sync {
         ctx: &RepoContext,
         worktree: &Path,
         agent: GroupingAgent,
+        on_partial: OnPartial<'_>,
     ) -> Result<Grouping, GrouperError>;
 }
 

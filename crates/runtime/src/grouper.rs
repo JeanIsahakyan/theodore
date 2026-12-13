@@ -70,7 +70,12 @@ fn progress(on_partial: OnPartial<'_>) -> impl Fn(Progress<'_>) + Send + Sync + 
     move |p: Progress<'_>| {
         let groups = p.grouping.groups.len();
         if first.swap(false, std::sync::atomic::Ordering::Relaxed) {
-            tracing::info!(elapsed_ms = p.elapsed_ms, groups, "grouping first group");
+            tracing::info!(
+                elapsed_ms = p.elapsed_ms,
+                stage = ?p.stage,
+                groups,
+                "grouping first group"
+            );
         } else if let Stage::Chunk { done, of } = p.stage {
             tracing::info!(
                 elapsed_ms = p.elapsed_ms,
@@ -96,6 +101,7 @@ fn done(report: theodore_grouping::GroupingReport, agent: AgentId, rev: &Revisio
         agent = agent.as_str(),
         duration_ms = report.duration_ms,
         first_group_ms = report.first_group_ms,
+        first_agent_group_ms = report.stream.group_ms.first().copied(),
         attempts = report.attempts,
         valid_first_try = report.valid_first_try,
         chunks = report.chunks,
@@ -138,6 +144,7 @@ impl Grouper for GroupingGrouper {
         opts.agent = agent;
         opts.user_mcp = run.user_mcp;
         opts.stream = streams(agent);
+        opts.preview = true;
         let on = progress(on_partial);
         theodore_grouping::group_revision_progress(
             &*self.agents,
@@ -163,11 +170,15 @@ impl Grouper for GroupingGrouper {
         ctx: &RepoContext,
         worktree: &Path,
         run: GroupingAgent,
+        on_partial: OnPartial<'_>,
     ) -> Result<Grouping, GrouperError> {
         let agent = run.id;
         let mut opts = self.opts.clone();
         opts.agent = agent;
         opts.user_mcp = run.user_mcp;
+        // The regroup it expects shows at once (issue #162).
+        opts.preview = true;
+        let on = progress(on_partial);
         // The previous grouping's hunk ids stand in for the old revision:
         // unchanged hunks keep their ids, so anything not in `prev` is new.
         let known: std::collections::BTreeSet<_> = prev
@@ -186,7 +197,7 @@ impl Grouper for GroupingGrouper {
                 (h.id.clone(), c)
             })
             .collect();
-        theodore_grouping::regroup_with(
+        theodore_grouping::regroup_progress(
             &*self.agents,
             &meta(pr),
             prev,
@@ -195,6 +206,7 @@ impl Grouper for GroupingGrouper {
             ctx,
             worktree,
             &opts,
+            &on,
         )
         .await
         .map(|r| done(r, agent, rev))
@@ -235,11 +247,11 @@ mod tests {
         assert_eq!(e.code(), "agent.signed_out");
     }
 
-    /// The app streams Claude and Gemini groupings (each group handed on
-    /// as it is written, marked in progress); a Codex run publishes nothing
-    /// and asks for no deltas.
+    /// Every run hands on its preview groups first; the app then streams
+    /// Claude and Gemini groupings (each group handed on as it is written,
+    /// marked in progress). A Codex run asks for no deltas.
     #[tokio::test]
-    async fn claude_and_gemini_runs_stream_their_groups_and_codex_does_not() {
+    async fn every_run_previews_and_claude_and_gemini_runs_stream_their_groups() {
         use theodore_domain::{PrRef, RepoRef, Sha};
         use theodore_grouping::testing::FakeAgentPort;
         let (base, head) = (Sha::new("base000"), Sha::new("head111"));
@@ -284,7 +296,10 @@ mod tests {
                 .await
                 .unwrap();
             let seen = seen.into_inner().unwrap();
-            assert_eq!(seen.len(), streamed, "{agent:?}");
+            // Every agent's run shows its preview groups first (issue
+            // #162); Claude and Gemini then each group as it is written.
+            assert_eq!(seen.len(), 1 + streamed, "{agent:?}");
+            assert!(seen[0].groups.iter().all(|g| g.is_preview()), "{agent:?}");
             assert!(seen.iter().all(|g| g.in_progress), "{agent:?}");
             assert!(!out.in_progress);
             assert_eq!(out.groups.len(), 2);

@@ -311,6 +311,99 @@ suite is too noisy to credit cleanly to the prompt trimming.
 - `prompt::tests::system_prompt_states_the_scaled_target_and_logical_step_rule`,
   `prompt::tests::skim_candidate_hunks_get_a_shorter_excerpt`.
 
+## Time to the first group (issue #162)
+
+Trigger: [#162](https://github.com/JeanIsahakyan/theodore/issues/162),
+"grouping takes quite a while before groups start coming in; once the first
+group comes in it goes by quick". That user's logs (app 0.1.17):
+
+| run | hunks | first group | done |
+| --- | ---: | ---: | ---: |
+| full grouping | 55–165 | **159–485 s** | 20–420 s after the first group |
+| regroup after a push | 38–180 | = done (never streamed) | 4–133 s (77 s for 107 hunks) |
+
+Our own eval on the same code never got near that: the agent's first group
+comes 3–4 s in, also when run inside a real checkout of the fixture's repo
+(rust-analyzer, tokio), not only from this repo. So minutes before the first
+group come from the user's setup, not from the model's writing speed. Most
+likely the agent reads the repo with Read/Grep before it answers (the
+grouping runs had those tools; at high effort that alone took over 11 min on
+a large PR, see `call_agent`). It could also be thinking or API retries. The
+logs can't tell which. What changed, so the wait no longer depends on that:
+
+```
+run starts ─▶ preview groups (no agent): every visible hunk, by relatedness
+   │          community, lone files by area, capped at the size target
+   │          ─▶ shown at once, "first cut" in the pane
+   ├─▶ agent (no tools, `--tools ""`) streams its groups
+   │     each group ─▶ shown first, its hunks taken out of the previews
+   └─▶ done ─▶ the agent's grouping only; no preview survives
+
+regroup after a push ─▶ at once: the carried groups, each new hunk in its
+                        suggested group, previews for the rest
+                     ─▶ agent's answer ─▶ final, as before
+```
+
+- `GroupingOptions::preview` (`crates/grouping/src/preview.rs`): the app
+  sets it on every run and regroup, any agent (Codex too, which doesn't
+  stream). The CLI eval sets it with `--stream`.
+- Preview ids start with `preview:` (`theodore_domain::PREVIEW_GROUP_PREFIX`);
+  the UI labels them "first cut". They only ever appear in an `in_progress`
+  grouping, so they are never reused as the previous grouping of a regroup.
+- `AgentMode::Answer`: grouping, regroup and merge runs get no tools. On
+  Claude this also drops the tool definitions from the request: ~21k fewer
+  input tokens per call. Codex and Gemini have no "no tools" switch; they run
+  read-only as before.
+- The pane says what it is doing while nothing is shown ("Grouping 107
+  changes… first groups in a moment") and, while previews remain, how far
+  the agent is ("Grouping… 40 of 107 changes placed").
+- The `grouping done` log line adds `first_agent_group_ms`;
+  `first_group_ms` is now when the previews showed.
+
+### Result: 13 fixtures (10 real + 3 shipped), `--stream`, same machine, same day
+
+`theodore eval apps/cli/fixtures/real --stream` and `… apps/cli/fixtures
+--stream`, staging (94878869) vs this change. Claude Code 2.1.330, `sonnet`
+at low effort.
+
+| | staging | this change |
+| --- | ---: | ---: |
+| first group shown, median (range) | 3.15 s (2.3–4.3) | **1 ms (0–2 ms)** |
+| agent's first group, median (range) | 3.15 s (2.3–4.3) | 3.37 s (2.3–4.0) |
+| done, median | 7.1 s | 7.5 s |
+| input tokens per fixture, median | 35.5k | **14.2k** |
+| cost, all 13 | $1.43 | **$0.89** |
+| valid first try / after repair | 13/13 / 13/13 | 13/13 / 13/13 |
+| groups, all 13 | 54 | 52 |
+
+Inside a real checkout (`cwd` = the repo, as the app runs it), ~50 and
+~100+ hunks:
+
+| fixture | hunks | staging: first / done | this change: shown / agent's first / done |
+| --- | ---: | ---: | ---: |
+| tokio_8587 | 49 | 4.1 s / 9.5 s | 4 ms / 4.1 s / 9.4 s |
+| ra_23173 | 112 | 3.2 s / 17.2 s | 5 ms / 4.2 s / 19.2 s |
+
+- The final groupings are the agent's: validity and group counts are within
+  run-to-run noise. Latency to done is unchanged; no tools didn't make the
+  model faster here, because in this eval it never used them.
+- Not verified: the user's own setup. If their minutes came from tool use,
+  no tools removes them; if from thinking or API retries, the agent's groups
+  still come late, but the preview is up at once and the pane says so.
+
+### New tests
+
+- `preview::tests::*`: every visible hunk in exactly one preview, in diff
+  order, hidden files left out, within the size target, titles.
+- `pipeline::tests::previews_show_at_once_then_give_way_to_the_agents_groups`,
+  `pipeline::tests::previews_show_without_streaming_too`.
+- `incremental::tests::a_regroup_shows_its_expected_grouping_before_the_agent_answers`.
+- `claude::model_and_effort_tests::answer_mode_turns_every_tool_off`.
+- `tests::a_regroup_after_a_push_shows_its_preview_first` (app: the regroup's
+  preview is stored as an in-progress row before the final one).
+- UI: `GroupsPane.streamed.test.tsx` (change count, "first cut" label,
+  placed count), `review/groups.test.ts`.
+
 ## Later evals
 
 - [Grouping by relatedness](eval/graph-grouping.md)

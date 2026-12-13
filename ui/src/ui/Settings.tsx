@@ -85,6 +85,7 @@ import { isHostOn, isLinearOn } from './settings/labs';
 import { LabsPage } from './settings/LabsPage';
 import { SpacesSettingsPage } from './settings/SpacesSettingsPage';
 import { pauseWarning, runningAgents } from './shell/islandUpdate';
+import { HINTS_KEY, hintsShown } from './commands';
 
 const AGENTS: AgentId[] = ['claude', 'codex', 'gemini'];
 export const AI_KEYS = [
@@ -881,6 +882,49 @@ const AgentModelRow = observer(function AgentModelRow({
   );
 });
 
+/** Appearance → "Show keyboard hints": the key strip under each page, off
+ *  by default; the sheet (⌘/) lists every shortcut either way. */
+const KeyboardHintsSetting = observer(function KeyboardHintsSetting() {
+  const store = useRootStore();
+  const ui = useUi();
+  return (
+    <section className="flex flex-col gap-2">
+      <Typography.Heading level={6}>Keyboard</Typography.Heading>
+      <Card
+        variant="secondary"
+        className="keyboard-hints-setting flex flex-row items-center gap-3 p-4"
+      >
+        <Switch
+          size="sm"
+          aria-label="Show keyboard hints"
+          isSelected={hintsShown(store)}
+          onChange={(v) => setSetting(store, 'user', HINTS_KEY, v)}
+        >
+          <Switch.Content>
+            <Switch.Control>
+              <Switch.Thumb />
+            </Switch.Control>
+          </Switch.Content>
+        </Switch>
+        <span className="flex flex-1 flex-col">
+          <span className="text-sm">Show keyboard hints</span>
+          <span className="text-xs text-muted">
+            A strip of the page’s keys under each page.
+          </span>
+        </span>
+        <Button
+          size="sm"
+          variant="ghost"
+          className="open-shortcuts"
+          onPress={() => ui.openModal('help')}
+        >
+          Shortcuts <K>⌘/</K>
+        </Button>
+      </Card>
+    </section>
+  );
+});
+
 const UpdatesPage = observer(function UpdatesPage() {
   const store = useRootStore();
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
@@ -1156,10 +1200,13 @@ export const SettingsPage = observer(function SettingsPage({
             <OrganizationPage />
           ) : null
         ) : page === 'appearance' ? (
-          <section className="flex flex-col gap-2">
-            <Typography.Heading level={6}>Theme</Typography.Heading>
-            <ThemePicker />
-          </section>
+          <>
+            <section className="flex flex-col gap-2">
+              <Typography.Heading level={6}>Theme</Typography.Heading>
+              <ThemePicker />
+            </section>
+            <KeyboardHintsSetting />
+          </>
         ) : page === 'agents' ? (
           <AgentsPage />
         ) : page === 'devices' ? (

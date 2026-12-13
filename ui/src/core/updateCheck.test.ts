@@ -72,7 +72,7 @@ describe('checkForUpdates', () => {
     );
   });
 
-  it('says downloading while the shell downloads, then leaves it to the update item', async () => {
+  it('hands over to the update item once the shell found an update', async () => {
     transport.onCall('check_update', async () => {
       // The shell's `update` event before the download starts.
       store.ephemeral.setUpdate(update({ downloaded: false }));
@@ -80,10 +80,8 @@ describe('checkForUpdates', () => {
       return update();
     });
     await checkForUpdates(store);
-    expect(toaster.texts()).toEqual([
-      'Checking for updates…',
-      'Downloading Theodore 0.1.7…',
-    ]);
+    // Downloading is the update item's to say, not a second line.
+    expect(toaster.texts()).toEqual(['Checking for updates…']);
     expect(toaster.open()).toBe(false);
   });
 

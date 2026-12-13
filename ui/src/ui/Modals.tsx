@@ -12,9 +12,9 @@ import {
 import { observer } from 'mobx-react-lite';
 import type { ReviewEvent } from '../gen/contract';
 import { submitReview } from '../actions';
-import { FEATURES } from '../features';
 import { useRootStore, useUi } from '../stores/context';
-import { AgentTag, K, Shell } from './bits';
+import { AgentTag, Shell } from './bits';
+import { Keys, sheetSections } from './commands';
 import { AssignMenu, CommandMenu, SnoozeMenu } from './Palette';
 import { AddProjectModal } from './Projects';
 import { ManageProjectsModal } from './project/ManageProjects';
@@ -183,113 +183,38 @@ const SubmitReviewModal = observer(function SubmitReviewModal() {
   );
 });
 
-const KEYS: [string, string][] = [
-  ['Everywhere', ''],
-  ['⌘K', 'command palette: any action, any PR'],
-  [
-    `G I${FEATURES.currentUser ? ' / G M' : ''} / G T / G S`,
-    `Inbox${FEATURES.currentUser ? ' / my pull requests' : ''} / Tasks / Settings`,
-  ],
-  ['[', 'collapse sidebar'],
-  ['⌥1…9 / ⌥W', 'switch / close tab'],
-  ['⌃1…9 / ⌃0', 'switch project / All projects'],
-  ['⌘Z / ⌘⇧Z', 'undo / redo'],
-  ['PR lists', ''],
-  ['J / K', 'move through list'],
-  ['⏎', 'open PR'],
-  ['Space', 'preview without opening'],
-  ['X', 'select (bulk actions)'],
-  ['E', 'done: leaves Inbox until new activity'],
-  ['H', 'snooze: an hour, until next push, until checks pass'],
-  [
-    '⌘F',
-    'search this list (or the sidebar’s Spaces section, elsewhere) — ↑↓⏎ to open, Esc to clear',
-  ],
-  ['Tasks', ''],
-  ['Y', 'accept fix'],
-  ['A', 'assign to a person or agent'],
-  ['Review', ''],
-  ['J / K', 'next / previous hunk'],
-  ['N', 'next group'],
-  ['R', 'mark group as read, go to the next one'],
-  ['V', 'Viewed for focused file'],
-  ['C', 'comment on focused hunk'],
-  ['S', 'unified / side by side'],
-  [']', 'hide / show AI panel'],
-  [
-    '⇧\u00a0click',
-    'comment on a line range: click the first line, ⇧ click the last',
-  ],
-  [
-    '⌘\u00a0click',
-    FEATURES.symbolPeek
-      ? 'definition and usages of a symbol'
-      : 'definition and usages of a symbol (not available yet)',
-  ],
-  ['/', 'ask AI'],
-  ['Esc', 'close / back'],
-];
-
-/** Spaces' keys — listed only with build mode on. */
-const SPACE_KEYS: [string, string][] = [
-  ['Spaces', ''],
-  ['G N', 'new space'],
-  [
-    'right-click',
-    'pin / unpin, mark as unread (sidebar row, or type "pin"/"unread" in ⌘K)',
-  ],
-  ['C or /', 'message the agent (Esc leaves the box)'],
-  ['⏎ / ⇧⏎', 'send / new line'],
-  ['M', 'mode: Ask → Edit → Run'],
-  ['⌘.', 'stop the turn'],
-  ['R', 'review the changes, grouped'],
-  ['D', 'show / hide the changes'],
-  ['⇧R', "start / stop the space's run command"],
-  [
-    'P / ⇧P',
-    'open PR / as draft (local folder: merge / keep as branch); push once a PR exists',
-  ],
-  ['O', "open the space's PR"],
-  ['⇧E', 'archive'],
-];
-
+/** The keyboard shortcuts sheet (⌘/, ?, Help → Keyboard Shortcuts): every
+ *  command of the table the hints bars read (`commands.tsx`). */
 function HelpModalInner() {
   const ui = useUi();
   const store = useRootStore();
-  const rows = isBuildMode(store) ? [...KEYS, ...SPACE_KEYS] : KEYS;
+  const sections = sheetSections(isBuildMode(store));
   return (
-    <Shell title="Shortcuts" onClose={() => ui.closeModal()}>
+    <Shell title="Keyboard shortcuts" onClose={() => ui.closeModal()}>
       <Table variant="secondary">
         <Table.ScrollContainer>
-          <Table.Content aria-label="Shortcuts">
+          <Table.Content aria-label="Keyboard shortcuts">
             <Table.Header>
               <Table.Column isRowHeader>shortcut</Table.Column>
               <Table.Column>action</Table.Column>
             </Table.Header>
             <Table.Body>
-              {rows.map(([k, v], i) => (
-                <Table.Row key={i} id={i}>
+              {sections.flatMap((s) => [
+                <Table.Row key={s.title} id={s.title}>
                   <Table.Cell>
-                    {v ? (
-                      // One keycap per key or chord: "G I / G T" reads as
-                      // two sequences, not one squashed "GI/GT".
-                      <span className="flex flex-wrap items-center gap-1">
-                        {k.split(' / ').map((chord, i) => (
-                          <span key={i} className="flex items-center gap-1">
-                            {i > 0 && <span className="text-muted">/</span>}
-                            {chord.split(' ').map((key, j) => (
-                              <K key={j}>{key}</K>
-                            ))}
-                          </span>
-                        ))}
-                      </span>
-                    ) : (
-                      <b className="text-sm font-medium">{k}</b>
-                    )}
+                    <b className="text-sm font-medium">{s.title}</b>
                   </Table.Cell>
-                  <Table.Cell>{v}</Table.Cell>
-                </Table.Row>
-              ))}
+                  <Table.Cell>{''}</Table.Cell>
+                </Table.Row>,
+                ...s.commands.map((c) => (
+                  <Table.Row key={c.id} id={c.id} data-command={c.id}>
+                    <Table.Cell>
+                      <Keys keys={c.keys} />
+                    </Table.Cell>
+                    <Table.Cell>{c.does}</Table.Cell>
+                  </Table.Row>
+                )),
+              ])}
             </Table.Body>
           </Table.Content>
         </Table.ScrollContainer>

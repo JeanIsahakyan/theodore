@@ -30,7 +30,8 @@ import { markGroupRead, setDraft, setFileViewed } from '../actions';
 import { scrollIntoDiff, scrollToHunk } from './review/headerClearance';
 import { FEATURES } from '../features';
 import { useRootStore, useUi } from '../stores/context';
-import { Btn, CheckIcon, Hints, K } from './bits';
+import { Btn, CheckIcon, K } from './bits';
+import { CommandHints } from './commands';
 import { Checks, Commits, ReviewerPicker } from './Checks';
 import {
   DiffPane,
@@ -954,13 +955,20 @@ export const Review = observer(function Review({ pr }: { pr: PrId }) {
       )}
       {mySpace && <SendAllToAgentFooter pr={pr} />}
       {tab === 'diff' && (
-        <Hints>
-          <K>J</K>
-          <K>K</K> hunk <K>N</K>
-          <K>P</K> group <K>R</K> mark read <K>V</K> viewed <K>C</K> comment{' '}
-          <K>E</K> context <K>S</K> split <K>/</K> ask AI <K>]</K> AI panel{' '}
-          <K>Esc</K> back
-        </Hints>
+        <CommandHints
+          ids={[
+            'review.hunk',
+            'review.group',
+            'review.read',
+            'review.viewed',
+            'review.comment',
+            'review.context',
+            'review.split',
+            'review.ask',
+            'review.panel',
+            'back',
+          ]}
+        />
       )}
       {mergeOpen && (
         <MergeDialog

@@ -84,6 +84,7 @@ import {
   setFileViewed,
 } from '../actions';
 import { useRootStore, useUi } from '../stores/context';
+import { hunkAnchor } from './diffSelection';
 import { lineAskKey, type LineAsk } from '../stores/EphemeralStore';
 import type { ModelRows } from '../sync/types';
 import { Btn, Spinner } from './bits';
@@ -1905,8 +1906,11 @@ function lineSlice(
 function openHunkMenu(
   e: React.MouseEvent,
   store: ReturnType<typeof useRootStore>,
-  { pr, path, h, actions }: HunkProps,
+  { pr, rev, path, h, actions }: HunkProps,
 ) {
+  // The whole hunk goes with the question as `about`, so the agent gets
+  // its lines (issue #309: "about the hunk at …" used to reach it alone).
+  const anchor = hunkAnchor(rev, path, h);
   contextMenuHandler(store.ui, (): ContextMenuItem[] => [
     {
       id: 'mark-read',
@@ -1924,7 +1928,7 @@ function openHunkMenu(
               void askPending(store, {
                 pr,
                 question: `about the hunk at ${path}:${h.new_start}`,
-                about: null,
+                about: anchor,
                 group: null,
                 agent: null,
               }).catch(() => {
@@ -2224,6 +2228,10 @@ const Line = memo(function Line(props: LineProps) {
         // For the hover (`CodeHoverHost`): head-side lines only.
         data-path={l.new_no != null ? path : undefined}
         data-line={l.new_no ?? undefined}
+        // For "Ask agent about selection" (`selectionAnchor`): both sides.
+        data-file={path}
+        data-old={l.old_no ?? undefined}
+        data-new={l.new_no ?? undefined}
         onClick={(e) => {
           if (!(e.metaKey || e.ctrlKey)) return;
           const at = symbolAt(e);

@@ -1973,7 +1973,7 @@ async fn stream_run(
                 model: req.model.clone(),
                 effort: req.effort.clone(),
                 mode: match req.mode {
-                    AgentMode::ReadOnly => SpaceMode::Ask,
+                    AgentMode::ReadOnly | AgentMode::Answer => SpaceMode::Ask,
                     AgentMode::Edit => SpaceMode::Edit,
                     AgentMode::Run => SpaceMode::Run,
                     AgentMode::Plan => SpaceMode::Plan,

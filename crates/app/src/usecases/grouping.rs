@@ -301,6 +301,7 @@ impl Core {
                         &ctx,
                         &entry.worktree_path,
                         agent,
+                        on_partial,
                     )
                     .await?
             }

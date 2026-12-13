@@ -95,6 +95,7 @@ import { SkillsManagerModal } from './Skills';
 import { TaskRow } from './Tasks';
 import { SendToAgent } from './space/SendToAgent';
 import { useFileHover } from './FileHoverPreview';
+import { selectedLines, snippetText } from './diffSelection';
 import { ToolCalls } from './ToolCalls';
 
 export type SideTab = 'ai' | 'tasks' | 'threads';
@@ -230,6 +231,41 @@ const lineRange = (a: Anchor): string =>
   a.start_line != null && a.start_line !== a.line
     ? `${a.start_line}-${a.line}`
     : `${a.line}`;
+
+/** Lines of a snippet shown before "+N more"; the AI gets them all. */
+const SNIPPET_LINES = 8;
+
+/** The lines a question is about, quoted under its chip: what the AI gets
+ *  with the question (issue #309). Nothing while the revision isn't
+ *  loaded or the lines aren't in the diff. */
+const LineSnippet = observer(function LineSnippet({
+  pr,
+  a,
+}: {
+  pr: PrId;
+  a: Anchor;
+}) {
+  const store = useRootStore();
+  const rev = store.revisions.peek(`${pr}@${a.rev}`);
+  const lines = rev ? selectedLines(rev, a) : null;
+  if (!lines?.length) return null;
+  const more = lines.length - SNIPPET_LINES;
+  return (
+    <blockquote
+      className="line-snippet max-h-40 overflow-hidden rounded-lg border-s-2 border-separator bg-default/40 px-2 py-1 font-mono text-[11px] leading-4 text-muted"
+      aria-label="lines sent with the question"
+    >
+      <pre className="m-0 overflow-hidden text-ellipsis whitespace-pre">
+        {snippetText(lines.slice(0, SNIPPET_LINES))}
+      </pre>
+      {more > 0 && (
+        <div className="pt-0.5 font-sans">
+          +{more} more line{more === 1 ? '' : 's'}
+        </div>
+      )}
+    </blockquote>
+  );
+});
 
 /** An anchor as a file:line chip. With `pr` (the chat's chips) a click
  *  shows the line in the diff; elsewhere it only orients. With `onRemove`
@@ -1263,7 +1299,7 @@ const AiComposer = observer(function AiComposer({
         attachments={files}
         strip={
           lineRef && (
-            <div className="line-ref flex w-full px-3 pb-1">
+            <div className="line-ref flex w-full flex-col gap-1 px-3 pb-1">
               <Ref
                 a={lineRef}
                 pr={pr}
@@ -1272,6 +1308,7 @@ const AiComposer = observer(function AiComposer({
                   inputRef.current?.focus();
                 }}
               />
+              <LineSnippet pr={pr} a={lineRef} />
             </div>
           )
         }

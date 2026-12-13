@@ -35,6 +35,10 @@ pub enum AgentMode {
     /// Plan mode, docs/spaces.md §5). Claude Code's own plan mode; the
     /// others run read-only and are told to answer with a numbered plan.
     Plan,
+    /// answer from the prompt alone: no tools at all (a grouping run). The
+    /// model can't wander off reading the repository before it answers.
+    /// Claude Code gets `--tools ""`; the other CLIs run read-only.
+    Answer,
 }
 
 /// The MCP server name a PR run's tools go under (`mcp__review-tools__*`).

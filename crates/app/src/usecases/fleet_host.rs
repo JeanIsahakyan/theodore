@@ -159,6 +159,10 @@ pub(crate) enum ObserverCmd {
     Replay(BTreeMap<String, u64>),
     /// Look at every hosted space again.
     PassAll,
+    /// Every sync frame published before this is handled (frames go before
+    /// commands); answers when the next held mirrored row is due.
+    #[cfg(test)]
+    Barrier(tokio::sync::oneshot::Sender<Option<i64>>),
 }
 
 const ENDED_KEPT: usize = 64;
@@ -1386,6 +1390,10 @@ impl Core {
                     Some(ObserverCmd::PassAll) => {
                         self.fleet_pass_all().await;
                         self.fleet_mirror_resync_all(&mut mirror).await;
+                    }
+                    #[cfg(test)]
+                    Some(ObserverCmd::Barrier(tx)) => {
+                        let _ = tx.send(mirror.next_due());
                     }
                     None => return,
                 },

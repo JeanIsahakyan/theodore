@@ -26,8 +26,12 @@ use theodore_ports::AgentPort;
 
 use crate::coarsen;
 use crate::graph::RelGraph;
-use crate::pipeline::{self, GroupingOptions, GroupingPipelineError, GroupingReport, PrMeta};
+use crate::pipeline::{
+    self, GroupingOptions, GroupingPipelineError, GroupingReport, OnProgress, PrMeta, Progress,
+    Stage,
+};
 use crate::prepass;
+use crate::preview;
 use crate::schema::kind_from_str;
 use crate::target;
 
@@ -113,6 +117,36 @@ pub async fn regroup_with(
     cwd: &Path,
     opts: &GroupingOptions,
 ) -> Result<GroupingReport, GroupingPipelineError> {
+    regroup_progress(
+        agent,
+        pr,
+        previous,
+        new_rev,
+        changes,
+        ctx,
+        cwd,
+        opts,
+        &|_| {},
+    )
+    .await
+}
+
+/// [`regroup_with`]; with `GroupingOptions::preview`, the regroup it
+/// expects goes out through `on` before the agent is asked (issue #162):
+/// the carried-over groups, each new hunk in the group suggested for it,
+/// and preview groups for the hunks with no suggestion.
+#[allow(clippy::too_many_arguments)]
+pub async fn regroup_progress(
+    agent: &dyn AgentPort,
+    pr: &PrMeta,
+    previous: &Grouping,
+    new_rev: &Revision,
+    changes: &BTreeMap<HunkId, HunkChange>,
+    ctx: &RepoContext,
+    cwd: &Path,
+    opts: &GroupingOptions,
+    on: OnProgress<'_>,
+) -> Result<GroupingReport, GroupingPipelineError> {
     let start = std::time::Instant::now();
     let all_ids: BTreeSet<HunkId> = new_rev.hunks().map(|h| h.id.clone()).collect();
     let unchanged: BTreeSet<HunkId> = all_ids
@@ -188,6 +222,20 @@ pub async fn regroup_with(
     let graph = RelGraph::build(new_rev, &pre, ctx);
     let note = ctx.review.system_note();
     let suggestions = suggest(previous, &groups, &to_place, changes, &graph);
+    let shown_ms = opts.preview.then(|| {
+        let grouping = Grouping {
+            rev: new_rev.head.clone(),
+            groups: provisional(new_rev, &groups, &to_place, &suggestions, &pre, &graph),
+            in_progress: true,
+        };
+        let ms = start.elapsed().as_millis() as u64;
+        on(Progress {
+            stage: Stage::Preview,
+            grouping: &grouping,
+            elapsed_ms: ms,
+        });
+        ms
+    });
 
     let prompt = build_prompt(pr, &groups, new_rev, &to_place, &suggestions);
     let (text, mut usage) =
@@ -220,16 +268,42 @@ pub async fn regroup_with(
     let (grouping, attempts) = finalize(new_rev, grouping, attempts);
     any_repair |= attempts > 2;
 
+    let duration_ms = start.elapsed().as_millis() as u64;
     Ok(GroupingReport {
         grouping,
         attempts: attempts.max(1),
         valid_first_try: !any_repair,
         usage,
-        duration_ms: start.elapsed().as_millis() as u64,
-        first_group_ms: start.elapsed().as_millis() as u64,
+        duration_ms,
+        first_group_ms: shown_ms.unwrap_or(duration_ms),
         chunks: 1,
         stream: Default::default(),
     })
+}
+
+/// What a regroup is expected to come to, before the agent is asked: the
+/// carried-over groups with each new hunk in its suggested group, then
+/// preview groups for the hunks with none.
+fn provisional(
+    rev: &Revision,
+    groups: &[Group],
+    to_place: &[HunkId],
+    suggestions: &BTreeMap<HunkId, Suggestion>,
+    pre: &prepass::PrePass,
+    graph: &RelGraph,
+) -> Vec<Group> {
+    let (mut shown, _) = apply(groups, to_place, RawIncremental::default(), suggestions);
+    let held: BTreeSet<&HunkId> = shown.iter().flat_map(|g| &g.hunks).collect();
+    let rest: Vec<HunkId> = to_place
+        .iter()
+        .filter(|h| !held.contains(h))
+        .cloned()
+        .collect();
+    if !rest.is_empty() {
+        let sub = pipeline::sub_revision(rev, &rest);
+        shown.extend(preview::preview_groups(&sub, pre, graph));
+    }
+    shown
 }
 
 fn finalize(rev: &Revision, grouping: Grouping, attempts: u32) -> (Grouping, u32) {
@@ -964,6 +1038,87 @@ mod tests {
         let public = suggested_groups(&before(), &rev, &changes, &graph);
         assert_eq!(public.len(), 2);
         assert_eq!(public[&HunkId::new("s2")], GroupId::new("billing"));
+    }
+
+    /// Issue #162: with previews on, the regroup it expects goes out before
+    /// the agent answers: carried groups with the suggested hunks, and the
+    /// hunks with no suggestion in preview groups. The result is the
+    /// agent's, as without previews.
+    #[tokio::test]
+    async fn a_regroup_shows_its_expected_grouping_before_the_agent_answers() {
+        let (rev, changes) = after();
+        let answer = r#"{"assignments": [
+            {"hunk": "s2", "group": "billing"}, {"hunk": "t1", "group": "billing"},
+            {"hunk": "k2b", "group": "search"}, {"hunk": "d1", "group": "notes"}],
+          "new_groups": [{"id": "notes", "title": "Notes", "why": "w", "kind": "skim"}]}"#;
+        let published: std::sync::Mutex<Vec<(Stage, Grouping)>> = Default::default();
+        let on = |p: Progress<'_>| {
+            published
+                .lock()
+                .unwrap()
+                .push((p.stage, p.grouping.clone()))
+        };
+        let opts = GroupingOptions {
+            preview: true,
+            ..GroupingOptions::default()
+        };
+        let agent = FakeAgentPort::new([answer]);
+        let report = regroup_progress(
+            &agent,
+            &PrMeta::default(),
+            &before(),
+            &rev,
+            &changes,
+            &RepoContext::default(),
+            Path::new("."),
+            &opts,
+            &on,
+        )
+        .await
+        .unwrap();
+        let steps = published.into_inner().unwrap();
+        assert_eq!(steps.len(), 1);
+        let (stage, shown) = &steps[0];
+        assert_eq!(*stage, Stage::Preview);
+        assert!(shown.in_progress);
+        let held = |id: &str| -> Vec<&str> {
+            find(shown, id)
+                .map(|g| g.hunks.iter().map(HunkId::as_str).collect())
+                .unwrap_or_default()
+        };
+        assert_eq!(held("billing"), ["r1", "s1", "s2"]);
+        assert_eq!(held("search"), ["k1", "k2b"]);
+        let previewed: BTreeSet<&str> = shown
+            .groups
+            .iter()
+            .filter(|g| g.is_preview())
+            .flat_map(|g| g.hunks.iter().map(HunkId::as_str))
+            .collect();
+        assert_eq!(previewed, BTreeSet::from(["d1", "t1"]));
+        // Every hunk shown, once.
+        assert!(grouping::validate(&rev, shown).is_ok(), "{shown:#?}");
+        assert!(report.first_group_ms <= report.duration_ms);
+        assert!(!report.grouping.in_progress);
+        assert!(!report.grouping.groups.iter().any(Group::is_preview));
+        assert_eq!(find(&report.grouping, "notes").unwrap().hunks.len(), 1);
+
+        // Without previews nothing is published and the result is the same.
+        let quiet: std::sync::Mutex<usize> = Default::default();
+        let plain = regroup_progress(
+            &FakeAgentPort::new([answer]),
+            &PrMeta::default(),
+            &before(),
+            &rev,
+            &changes,
+            &RepoContext::default(),
+            Path::new("."),
+            &GroupingOptions::default(),
+            &|_| *quiet.lock().unwrap() += 1,
+        )
+        .await
+        .unwrap();
+        assert_eq!(*quiet.lock().unwrap(), 0);
+        assert_eq!(plain.grouping, report.grouping);
     }
 
     #[test]

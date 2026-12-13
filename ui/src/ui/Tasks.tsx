@@ -18,7 +18,8 @@ import {
 import type { AgentId, Task, TaskStatus } from '../gen/contract';
 import { decideTask, delegateTask } from '../actions';
 import { useRootStore, useUi } from '../stores/context';
-import { AgentTag, Btn, Empty, Hints, K, Spinner } from './bits';
+import { AgentTag, Btn, Empty, Spinner } from './bits';
+import { CommandHints } from './commands';
 import { useContextMenu, type ContextMenuItem } from './ContextMenu';
 import { PatchView } from './Patch';
 import { TaskLive } from './RunLive';
@@ -426,11 +427,15 @@ export const Tasks = observer(function Tasks() {
           </ListBox.Section>
         ))}
       </ListBox>
-      <Hints>
-        <K>J</K>
-        <K>K</K> navigate <K>⏎</K> open PR <K>Y</K> accept fix <K>A</K> assign{' '}
-        <K>⌘K</K> everything
-      </Hints>
+      <CommandHints
+        ids={[
+          'list.move',
+          ['list.open', 'open PR'],
+          'tasks.accept',
+          'tasks.assign',
+          'palette',
+        ]}
+      />
     </div>
   );
 });

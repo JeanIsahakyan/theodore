@@ -56,7 +56,8 @@ import { STORAGE_NS } from '../../stores/UiStore';
 import { ALL } from '../../core/workspaces';
 
 import { useRootStore, useUi } from '../../stores/context';
-import { Hints, K, Spinner } from '../bits';
+import { K, Spinner } from '../bits';
+import { CommandHints } from '../commands';
 import { DiffPane, type ComposerState } from '../DiffPane';
 import { RevisionError } from '../review/RevisionError';
 import { scrollIntoDiff } from '../review/headerClearance';
@@ -470,31 +471,31 @@ export const SpacePage = observer(function SpacePage({ id }: { id: string }) {
       {space.status === 'archived' && (
         <ArchivedBanner space={space} canUnarchive={!remote} />
       )}
-      {remote ? (
-        <Hints>
-          <K>C</K> message the agent <K>M</K> mode <K>⌘.</K> stop <K>⇧E</K>{' '}
-          archive <K>Esc</K> back
-        </Hints>
-      ) : (
-        <Hints>
-          <K>C</K> message the agent <K>M</K> mode <K>D</K> changes <K>⌃`</K>{' '}
-          terminal <K>⌘.</K> stop <K>R</K> review <K>P</K>{' '}
-          {space.pr ? 'push' : 'ship'}
-          {space.pr ? (
-            <>
-              {' '}
-              <K>O</K> open PR
-            </>
-          ) : null}
-          {run ? (
-            <>
-              {' '}
-              <K>⇧R</K> {run.running ? 'stop' : 'run'}
-            </>
-          ) : null}{' '}
-          <K>⇧E</K> archive <K>Esc</K> back
-        </Hints>
-      )}
+      <CommandHints
+        ids={
+          remote
+            ? [
+                'space.message',
+                'space.mode',
+                'space.stop',
+                'space.archive',
+                'back',
+              ]
+            : [
+                'space.message',
+                'space.mode',
+                'space.changes',
+                'space.terminal',
+                'space.stop',
+                'space.review',
+                ['space.ship', space.pr ? 'push' : 'ship'],
+                !!space.pr && 'space.open-pr',
+                !!run && ['space.run', run.running ? 'stop' : 'run'],
+                'space.archive',
+                'back',
+              ]
+        }
+      />
     </div>
   );
 });
