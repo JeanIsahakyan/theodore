@@ -430,7 +430,11 @@ describe('one bottom pill', () => {
     expect(rule('.island')).not.toMatch(/\btop:/);
     expect(rule('.island-pop')).toMatch(/bottom: 100%/);
     expect(rule('.island-pop')).toMatch(/position: absolute/);
-    expect(rule('.island-pop-card')).toMatch(/transform-origin: bottom center/);
+    expect(rule('.island-pop-card')).toMatch(/transform-origin: bottom right/);
+    // Bottom-right corner, 16 px in; the card grows up and to the left.
+    expect(rule('.island')).toMatch(/right:[^;]*16px/);
+    expect(rule('.island')).not.toMatch(/left:|translateX/);
+    expect(rule('.island-pop')).toMatch(/right: 0/);
   });
 
   it('lifts above the composer and the hints bar docked under it', () => {
