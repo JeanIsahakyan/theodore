@@ -20,7 +20,7 @@ use crate::{AppError, Core, Receivers};
 
 const DAY: i64 = 86_400_000;
 
-async fn wait_until(mut cond: impl FnMut() -> bool) {
+pub(crate) async fn wait_until(mut cond: impl FnMut() -> bool) {
     // Up to 30 s of wall time, counted by the clock: sleeps stretch on a
     // loaded runner, and a condition met during the last stretch still counts.
     let deadline = std::time::Instant::now() + Duration::from_secs(30);
@@ -44,7 +44,7 @@ fn widget() -> RepoRef {
     }
 }
 
-fn pr_ref(number: u64) -> PrRef {
+pub(crate) fn pr_ref(number: u64) -> PrRef {
     PrRef {
         repo: widget(),
         number,
@@ -52,7 +52,7 @@ fn pr_ref(number: u64) -> PrRef {
     }
 }
 
-async fn host_project(f: &Fixtures) -> (Core, Receivers, Project) {
+pub(crate) async fn host_project(f: &Fixtures) -> (Core, Receivers, Project) {
     host_project_with(f, f.deps()).await
 }
 
@@ -84,11 +84,11 @@ async fn host_project_with(f: &Fixtures, deps: crate::Deps) -> (Core, Receivers,
     (core, recv, project)
 }
 
-fn space(f: &Fixtures, id: &str) -> Space {
+pub(crate) fn space(f: &Fixtures, id: &str) -> Space {
     serde_json::from_value(f.store.get(models::SPACE, id).unwrap().unwrap().data).unwrap()
 }
 
-async fn idle(f: &Fixtures, id: &str) -> Space {
+pub(crate) async fn idle(f: &Fixtures, id: &str) -> Space {
     wait_until(|| space(f, id).status != SpaceStatus::Running).await;
     space(f, id)
 }
@@ -100,7 +100,7 @@ fn done(text: &str) -> Vec<AgentEvent> {
     }]
 }
 
-async fn one_turn(f: &Fixtures, core: &Core, project: &Project, goal: &str) -> Space {
+pub(crate) async fn one_turn(f: &Fixtures, core: &Core, project: &Project, goal: &str) -> Space {
     f.agents.push_script(done("done"));
     f.git.push_checkpoint(Sha::new("turn111"));
     let s = core
@@ -162,7 +162,7 @@ async fn in_review(f: &Fixtures, core: &Core, project: &Project, goal: &str) -> 
 }
 
 /// The host says PR #`number` merged; the poller's sweep notices.
-async fn merge_on_host(f: &Fixtures, core: &Core, number: u64) {
+pub(crate) async fn merge_on_host(f: &Fixtures, core: &Core, number: u64) {
     let mut merged = sample_pr_detail(&pr_ref(number), &Sha::new("base000"), &Sha::new("squash1"));
     merged.summary.state = PrState::Merged;
     f.host.push_get_pr(Ok(theodore_ports::Fetched::Modified {

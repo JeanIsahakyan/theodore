@@ -56,6 +56,7 @@ pub mod space_commands;
 pub(crate) mod space_errors;
 pub mod space_feedback;
 pub mod space_fix_ci;
+pub mod space_git;
 pub(crate) mod space_handoff;
 pub mod space_hooks;
 pub(crate) mod space_hosted_turn;

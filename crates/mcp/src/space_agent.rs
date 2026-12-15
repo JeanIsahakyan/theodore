@@ -347,7 +347,7 @@ impl ReviewToolsServer {
     }
 
     #[tool(
-        description = "Ship the space the way its Ship menu does: open_pr / open_draft_pr / push / merge (a host project; merge merges the space's open PR as the page's Merge button does) or merge_locally / keep_branch (a local folder). Theodore squashes the turns into one commit authored by the user and never force-pushes. Call it only when the user asks to push, open a PR or merge; never run git push, gh pr create, gh pr merge or switch branches yourself. Returns the branch, the commit, the PR number and URL, and for merge what happened (merged now, auto-merge enabled, or added to the merge queue, with the method); a refusal says why."
+        description = "Ship the space the way its Ship menu does: open_pr / open_draft_pr / push / merge (a host project; merge merges the space's open PR as the page's Merge button does) or merge_locally / keep_branch (a local folder). Theodore squashes the turns into one commit authored by the user and never force-pushes. An optional convenience: git push, gh pr create and gh pr merge work as well and Theodore sees the result either way. Returns the branch, the commit, the PR number and URL, and for merge what happened (merged now, auto-merge enabled, or added to the merge queue, with the method); a refusal says why."
     )]
     async fn ship(
         &self,

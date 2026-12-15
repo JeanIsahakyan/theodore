@@ -483,9 +483,10 @@ ship ─▶ same turn? ─no──▶ error: the agent is still working
                         conflict, no identity) ─▶ the reason, nothing changed
 ```
 
-- **Ship on request only.** The prompt and the tool say: call `ship` when
-  the user asks to push, open a PR or merge; never `git push` or `gh pr
-  create`. Open PR waits up to 15 s for the host and returns the PR; after
+- **Ship is optional.** The prompt and the tool say: `ship` is a
+  convenience when the user asks to push, open a PR or merge; `git push`
+  and `gh pr create` work as well, and Theodore observes the result
+  (docs/spaces.md "Agents run any git command"). Open PR waits up to 15 s for the host and returns the PR; after
   that it says the PR is on its way (the outbox finishes it).
 - **Ignored and drafted findings** are left out of `get_review_comments`;
   the agent's own comments are findings of skill `space-agent`.

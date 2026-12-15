@@ -82,8 +82,10 @@ pub(crate) async fn apply(
         // The branch is only `space.branch`, a name kept for the first push
         // (the worktree is detached at `~/.theodore/spaces/<id>`): once a
         // PR exists it's the host's name, and stays.
+        // Nor when the agent put the worktree on a branch of its own.
         if !user_branched
             && space.pr.is_none()
+            && space.git.as_ref().is_none_or(|g| g.branch.is_none())
             && let Ok(project) = core.space_project(&space).await
         {
             patch["branch"] = serde_json::json!(branch_for(core, &project, &name).await);

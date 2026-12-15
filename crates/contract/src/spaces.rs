@@ -306,6 +306,63 @@ pub struct Space {
     /// the host's own signed row.
     #[serde(default)]
     pub pr_url: Option<String>,
+    /// The worktree's git state as Theodore last observed it
+    /// (docs/spaces.md "Agents run any git command"): the branch the agent
+    /// is on, its upstream and remote, and the phase derived from them.
+    /// `None` until the first observation. Written only by the observer.
+    #[serde(default)]
+    pub git: Option<SpaceGit>,
+}
+
+/// Where in its life the space's branch is, derived from what git and the
+/// host show, never from a ship call.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum SpaceGitPhase {
+    /// Nothing of it is on the remote.
+    Draft,
+    /// The branch is on the remote, no PR.
+    Pushed,
+    /// The branch's PR is open (draft or ready).
+    PrOpen,
+    /// The branch's PR merged.
+    Merged,
+    /// The branch's PR was closed unmerged.
+    Closed,
+}
+
+/// What Theodore saw in a space's worktree (`Space::git`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+pub struct SpaceGit {
+    /// The branch `HEAD` is on; `None`: detached (a new space's normal state).
+    #[serde(default)]
+    pub branch: Option<String>,
+    pub head: Sha,
+    /// The branch's configured upstream (`origin/<branch>`), if any.
+    #[serde(default)]
+    pub upstream: Option<String>,
+    /// Commits `HEAD` is ahead of / behind its upstream, when it has one.
+    #[serde(default)]
+    pub ahead: Option<u32>,
+    #[serde(default)]
+    pub behind: Option<u32>,
+    /// The branch's tip on the remote; `None`: not there, or never asked
+    /// (offline, a local folder).
+    #[serde(default)]
+    pub remote_tip: Option<Sha>,
+    /// The remote has had the branch at some observation: tells a deleted
+    /// branch from one never pushed.
+    #[serde(default)]
+    pub was_pushed: bool,
+    /// The branch was on the remote and is gone now.
+    #[serde(default)]
+    pub remote_deleted: bool,
+    /// `HEAD` is on the base branch's own name: the agent works on, or
+    /// pushed to, the base.
+    #[serde(default)]
+    pub on_base: bool,
+    pub phase: SpaceGitPhase,
+    pub observed_at: Millis,
 }
 
 /// Where an automation-started space comes from.

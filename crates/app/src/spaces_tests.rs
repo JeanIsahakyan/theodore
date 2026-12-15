@@ -242,7 +242,7 @@ async fn the_goal_runs_as_an_edit_turn_and_ends_in_a_checkpoint() {
     // A space's agent gets the user's own MCP servers (on by default).
     assert!(req.user_mcp);
     let system = req.system.unwrap();
-    assert!(system.contains("never run git push"));
+    assert!(system.contains("any git or gh command") && !system.contains("never run git push"));
     assert!(system.contains("The user's own MCP servers"), "{system}");
 
     let chat = transcript(&f, &s.id);

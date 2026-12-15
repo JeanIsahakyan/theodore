@@ -62,7 +62,7 @@ impl Core {
 
     /// The space's project's copy on this Mac, without the network: a local
     /// folder's mirror (fetched from disk), a host repo's clone as it is.
-    async fn space_repo_offline(&self, space: &Space) -> AppResult<std::path::PathBuf> {
+    pub(crate) async fn space_repo_offline(&self, space: &Space) -> AppResult<std::path::PathBuf> {
         let project = self.space_project(space).await?;
         match project.path {
             Some(_) => self.ensure_project_cache(&project).await,

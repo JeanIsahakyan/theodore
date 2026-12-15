@@ -93,6 +93,8 @@ mod space_commands_tests;
 #[cfg(test)]
 mod space_fix_ci_tests;
 #[cfg(test)]
+mod space_git_tests;
+#[cfg(test)]
 mod space_mentions_tests;
 #[cfg(test)]
 mod space_plan_tests;

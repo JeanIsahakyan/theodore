@@ -145,7 +145,7 @@ fn conflict_list(paths: &[String]) -> String {
 }
 
 impl GitCli {
-    async fn check_branch(&self, cwd: &Path, branch: &str) -> GitResult<String> {
+    pub(crate) async fn check_branch(&self, cwd: &Path, branch: &str) -> GitResult<String> {
         let askpass = self.ensure_askpass()?;
         let full = format!("refs/heads/{branch}");
         let out = proc(cwd, &askpass, &["check-ref-format", &full])

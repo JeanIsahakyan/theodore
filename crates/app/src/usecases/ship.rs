@@ -696,6 +696,9 @@ impl Core {
     /// merged also keeps `spaces.auto_archive_merged` on. Run by the
     /// poller.
     pub(crate) async fn sweep_spaces(&self) {
+        // What the agents did with git since the last sweep, seen before the
+        // PR states below are read (a PR an agent opened is linked here).
+        self.observe_spaces_git().await;
         let Ok(spaces) = self.local_spaces(None).await else {
             return;
         };
