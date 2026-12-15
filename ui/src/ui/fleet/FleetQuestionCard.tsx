@@ -8,6 +8,7 @@ import { useRootStore } from '../../stores/context';
 import {
   emptyDraft,
   isAnswered,
+  isSecretNotice,
   pickOption,
   toWireAnswers,
   typeOther,
@@ -38,6 +39,25 @@ export function FleetQuestionCard({
       })
       .finally(() => setBusy(false));
   };
+  if (isSecretNotice(question.questions)) {
+    return (
+      <Card
+        variant="secondary"
+        className={`fleet-question fleet-secret flex flex-col gap-2 px-4 py-3 ${className}`}
+        data-ask={question.ask_id}
+      >
+        <span className="text-xs font-medium text-muted">
+          {question.from} needs a secret
+        </span>
+        <span className="text-sm font-medium">
+          {question.questions[0]?.question}
+        </span>
+        <span className="text-xs text-muted">
+          Secrets don’t travel between devices.
+        </span>
+      </Card>
+    );
+  }
   return (
     <Card
       variant="secondary"

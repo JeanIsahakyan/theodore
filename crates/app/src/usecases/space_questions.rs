@@ -17,8 +17,8 @@
 use std::time::Duration;
 
 use theodore_contract::{
-    FromSpace, SpaceAnswerItem, SpaceAnswerRequest, SpaceQuestion, SpaceQuestionItem, SpaceStatus,
-    models,
+    FromSpace, SecretAsk, SpaceAnswerItem, SpaceAnswerRequest, SpaceQuestion, SpaceQuestionItem,
+    SpaceStatus, models,
 };
 use theodore_ports::{
     ASK_USER_TIMEOUT_MS, NewAction, SpaceToolError, SyncActionCode, UserAnswer, UserQuestion,
@@ -34,6 +34,9 @@ pub(crate) struct PendingQuestion {
     space: String,
     run: String,
     questions: Vec<SpaceQuestionItem>,
+    /// A `secret_request` (usecases::space_secrets): only
+    /// `answer_space_secret` answers it.
+    secret: Option<SecretAsk>,
     tx: oneshot::Sender<Answers>,
 }
 
@@ -49,7 +52,39 @@ enum Waited {
     Gone,
 }
 
+impl PendingQuestion {
+    pub(crate) fn space_is(&self, space: &str) -> bool {
+        self.space == space
+    }
+
+    /// The variable a `secret_request` waits for.
+    pub(crate) fn secret_name(&self) -> Option<String> {
+        self.secret.as_ref().map(|s| s.name.clone())
+    }
+}
+
 impl Core {
+    /// Ends the wait of secret card `question` in `space`: the agent's
+    /// `secret_request` returns. The value was stored by the caller.
+    pub(crate) fn finish_secret_question(
+        &self,
+        space: &str,
+        question: &str,
+        answers: Vec<SpaceAnswerItem>,
+    ) -> AppResult<()> {
+        let mut pending = self.questions();
+        let gone = || AppError::NotFound("this request is no longer waiting".into());
+        if !pending
+            .get(question)
+            .is_some_and(|p| p.space == space && p.secret.is_some())
+        {
+            return Err(gone());
+        }
+        let p = pending.remove(question).expect("found above");
+        drop(pending);
+        p.tx.send((answers, None)).map_err(|_| gone())
+    }
+
     /// `ask_user`: shows `questions` in the space and waits for your
     /// answers, the turn's Stop, or `ASK_USER_TIMEOUT_MS`.
     pub async fn space_tool_ask(
@@ -74,10 +109,46 @@ impl Core {
         questions: Vec<UserQuestion>,
         timeout: Duration,
     ) -> Result<Vec<UserAnswer>, SpaceToolError> {
-        let unavailable = |why: &str| SpaceToolError::Unavailable(why.to_string());
         if let Some(why) = invalid_questions(&questions) {
             return Err(SpaceToolError::Unavailable(why));
         }
+        let items: Vec<SpaceQuestionItem> = questions
+            .iter()
+            .map(|q| SpaceQuestionItem {
+                question: q.question.trim().to_string(),
+                options: q.options.iter().map(|o| o.trim().to_string()).collect(),
+                multi: q.multi,
+            })
+            .collect();
+        let answers = self
+            .wait_for_answers(space, run_id, items.clone(), None, timeout)
+            .await?;
+        let (answers, from) = answers;
+        let by = from.map(|f| answered_by(&f));
+        Ok(items
+            .into_iter()
+            .zip(answers)
+            .map(|(q, a)| UserAnswer {
+                question: q.question,
+                selected: a.selected,
+                other: a.other.filter(|o| !o.trim().is_empty()),
+                answered_by: by.clone(),
+            })
+            .collect())
+    }
+
+    /// Shows `items` as the space's waiting question and waits for the
+    /// answers, the turn's Stop or `timeout`. `secret` makes it a secret
+    /// card (no option answers it).
+    pub(crate) async fn wait_for_answers(
+        &self,
+        space: &str,
+        run_id: &str,
+        items: Vec<SpaceQuestionItem>,
+        secret: Option<SecretAsk>,
+        timeout: Duration,
+    ) -> Result<Answers, SpaceToolError> {
+        let unavailable = |why: &str| SpaceToolError::Unavailable(why.to_string());
         let row = self
             .space_row(space)
             .await
@@ -93,14 +164,6 @@ impl Core {
             .get(run_id)
             .map(|h| h.cancel.clone())
             .ok_or_else(|| unavailable("this turn is over"))?;
-        let items: Vec<SpaceQuestionItem> = questions
-            .iter()
-            .map(|q| SpaceQuestionItem {
-                question: q.question.trim().to_string(),
-                options: q.options.iter().map(|o| o.trim().to_string()).collect(),
-                multi: q.multi,
-            })
-            .collect();
         let id = uuid::Uuid::new_v4().to_string();
         let (tx, rx) = oneshot::channel();
         {
@@ -116,6 +179,7 @@ impl Core {
                     space: space.to_string(),
                     run: run_id.to_string(),
                     questions: items.clone(),
+                    secret: secret.clone(),
                     tx,
                 },
             );
@@ -125,6 +189,7 @@ impl Core {
             run: run_id.to_string(),
             questions: items.clone(),
             asked_at: self.0.deps.clock.now(),
+            secret,
         };
         if let Err(e) = self.patch_question(space, Some(&question)).await {
             self.questions().remove(&id);
@@ -151,19 +216,7 @@ impl Core {
             let _ = self.patch_question(space, None).await;
         }
         match waited {
-            Waited::Answered((answers, from)) => {
-                let by = from.map(|f| answered_by(&f));
-                Ok(items
-                    .into_iter()
-                    .zip(answers)
-                    .map(|(q, a)| UserAnswer {
-                        question: q.question,
-                        selected: a.selected,
-                        other: a.other.filter(|o| !o.trim().is_empty()),
-                        answered_by: by.clone(),
-                    })
-                    .collect())
-            }
+            Waited::Answered(answers) => Ok(answers),
             Waited::Stopped => Err(unavailable("the user stopped the turn")),
             Waited::TimedOut => Err(SpaceToolError::Unavailable(format!(
                 "no answer within {} minutes; go on with your best judgment and say what you assumed",
@@ -196,6 +249,11 @@ impl Core {
             .get(&req.question)
             .filter(|p| p.space == req.space)
             .ok_or_else(|| AppError::NotFound("this question is no longer waiting".into()))?;
+        if p.secret.is_some() {
+            return Err(AppError::Invalid(
+                "this asks for a secret: only the user enters it, on their computer".into(),
+            ));
+        }
         if let Some(why) = invalid_answers(&p.questions, &req.answers) {
             return Err(AppError::Invalid(why));
         }

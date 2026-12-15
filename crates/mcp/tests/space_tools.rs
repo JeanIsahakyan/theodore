@@ -181,6 +181,16 @@ impl SpaceToolsBackend for FakeSpaces {
             })
             .collect())
     }
+    async fn secret_request(
+        &self,
+        space: &str,
+        run: &RunId,
+        name: &str,
+        reason: &str,
+    ) -> Result<String, SpaceToolError> {
+        self.record(format!("secret_request {space} {run} {name} {reason}"));
+        Ok(format!("stored as ${name}"))
+    }
 }
 
 fn space_run() -> RunContext {
@@ -485,6 +495,48 @@ async fn approve_tool_lets_mcp_tools_through_and_denies_the_rest() {
         }
         drop(client);
     }
+    handle.shutdown().await;
+}
+
+#[tokio::test]
+async fn secret_request_returns_the_name_and_refuses_bad_ones() {
+    let spaces = FakeSpaces::new(true);
+    let handle = McpServer::start_with_spaces(Arc::new(EmptyReview), spaces.clone())
+        .await
+        .unwrap();
+    let endpoint = handle.register_run(space_run());
+    let client = connect(&endpoint.url, &endpoint.token).await;
+    let told = json_of(
+        &call(
+            &client,
+            "secret_request",
+            json!({ "name": "STRIPE_API_KEY", "reason": "to call Stripe" }),
+        )
+        .await,
+    );
+    assert_eq!(told, json!({ "result": "stored as $STRIPE_API_KEY" }));
+    // Not an environment variable name: refused before the user sees anything.
+    for bad in ["stripe key", "PATH"] {
+        let r = client
+            .call_tool(
+                CallToolRequestParams::new("secret_request").with_arguments(
+                    json!({ "name": bad, "reason": "x" })
+                        .as_object()
+                        .unwrap()
+                        .clone(),
+                ),
+            )
+            .await;
+        assert!(
+            r.as_ref().map_or(true, |r| r.is_error == Some(true)),
+            "{r:?}"
+        );
+    }
+    assert_eq!(
+        spaces.calls(),
+        ["secret_request s1 space:s1:m1 STRIPE_API_KEY to call Stripe"]
+    );
+    drop(client);
     handle.shutdown().await;
 }
 

@@ -9,6 +9,7 @@ import {
   confirmAction,
   isAnswered,
   isClient,
+  isSecretNotice,
   kindLabel,
   lastSeenLabel,
   modesUpTo,
@@ -203,5 +204,13 @@ describe('auto mode', () => {
       'Its key is held by the Theodore cloud: with auto on, the cloud could make this computer edit without you.',
     );
     expect(autoWarning('full')).toContain('edit and run commands without you');
+  });
+});
+
+describe('a secret_request from another device', () => {
+  it('arrives as a question with no options and is not answerable', () => {
+    expect(isSecretNotice([{ options: [] }])).toBe(true);
+    expect(isSecretNotice([{ options: ['a', 'b'] }])).toBe(false);
+    expect(isSecretNotice([])).toBe(false);
   });
 });

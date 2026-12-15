@@ -1367,6 +1367,38 @@ limits".
   0600 in a 0700 dir, plain text, one warning logged; chosen once per process,
   never migrated. Windows: not supported yet (calls return an error).
 
+- **Project secrets** (docs/spaces.md "Secrets"; issue #340, first slice).
+  Agents need keys; the chat and the model must never see them.
+
+  ```text
+  agent ─▶ secret_request{NAME, why} ─▶ masked card ─▶ you ─▶ keychain / memory
+     ▲                                                          │
+     └── "stored as $NAME" (no value)   env of commands + next turns ◀─┘
+  paste of a key in the composer ─▶ warning ─▶ "Store as secret" ─▶ $NAME in the text
+  ```
+
+  - **Store:** the keychain item above, one JSON key per value
+    (`space.secret:<project>:<NAME>`) plus a names index
+    (`space.secrets:<project>`), behind the `Secrets` port (a fake in tests).
+    One item, not one per secret: one ACL prompt, and it survives rebuilds.
+    Scope is the project; space and global scopes are later. "Use once" is
+    memory only, per space, gone at quit.
+  - **Reaching the agent:** an environment variable, added last in
+    `space_command_env` (so for setup/run/check, terminals, `run_check` and
+    every agent turn). Never the prompt, the transcript or a tool result. The
+    environment of a running process can't change: the agent's own shell gets
+    it from the next turn; Theodore-run commands at once.
+  - **Redaction:** values are registered with `telemetry::redact` (exact-match
+    masking in logs, telemetry, reports, command logs and stored tool output);
+    token shapes were masked already. The composer detects the same shapes plus
+    long random tokens (`ui/src/ui/secrets.ts`) and holds the send behind a
+    warning. A detector is a hint, never a promise.
+  - **Fleet and mobile:** secrets don't leave the device. A request from a
+    hosted space reaches other devices as an option-less question that says
+    "enter it on your computer"; no field, no answer path, and the host
+    refuses one anyway. Entering over the fleet needs the E2E channel and a
+    trust decision: a later slice.
+
 ---
 
 ## 10. UI

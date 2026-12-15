@@ -222,3 +222,10 @@ export function confirmAction(c: FleetConfirm): string {
       return `merge a sub-space into ${space}`;
   }
 }
+
+/** A `secret_request` of a space on another device reaches here as one
+ *  question with no options (an `ask_user` has 2 to 4): shown, not
+ *  answerable (docs/spaces.md "Secrets"). */
+export function isSecretNotice(questions: { options: string[] }[]): boolean {
+  return questions.length === 1 && questions[0]!.options.length === 0;
+}

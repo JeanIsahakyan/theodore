@@ -92,6 +92,8 @@ import {
   Composer,
   useEnabledAgents,
 } from './Composer';
+import { SecretWarning } from './SecretWarning';
+import { findSecrets } from '../secrets';
 import { running } from '../AgentMenu';
 import { useAgentModels } from '../useAgentModels';
 import { agentModel } from '../agentModel';
@@ -1312,8 +1314,14 @@ const SpaceComposer = observer(function SpaceComposer({
     onTerminal: remote ? undefined : attachTerminal,
     focus: () => input.current?.focus(),
   });
+  // Something that looks like a key in the message: warned about, and held
+  // until it's stored as a secret, edited out or sent anyway.
+  const secretHits = useMemo(() => findSecrets(text), [text]);
+  const [secretOk, setSecretOk] = useState<string | null>(null);
+  const holdSecret = secretHits.length > 0 && secretOk !== text;
   const send = (now = false) => {
     const t = text.trim();
+    if (holdSecret) return;
     // `/report …`: a problem report about this chat, not a turn.
     const report = reportCommand(t, skills);
     if (report != null) {
@@ -1425,6 +1433,16 @@ const SpaceComposer = observer(function SpaceComposer({
         )}
         <SpaceProgress space={space} />
         <SpaceAgents space={space} log={log} />
+        {holdSecret && (
+          <SecretWarning
+            project={space.project}
+            text={text}
+            hits={secretHits}
+            canStore={!remote}
+            onReplace={setText}
+            onSendAnyway={() => setSecretOk(text)}
+          />
+        )}
         {hint && (
           <span className="draft-hint flex items-center gap-1 px-2 text-xs text-muted">
             Newer draft from {hint.deviceName} ·

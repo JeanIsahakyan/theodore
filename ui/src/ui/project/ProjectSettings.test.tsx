@@ -2,7 +2,7 @@ import { act } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { observer } from 'mobx-react-lite';
 import { runInAction } from 'mobx';
-import { click, mount, settle, type Mounted } from '../../test/dom';
+import { click, mount, settle, typeInto, type Mounted } from '../../test/dom';
 import type { Project } from '../../gen/contract';
 import { setTransport } from '../../core/transport';
 import { projectSettingsRoute } from '../../core/workspaces';
@@ -119,7 +119,7 @@ const render = async (node = <Harness store={store} />) => {
 
 const open = (
   id: string,
-  section: 'general' | 'languages' | 'spaces' | 'config',
+  section: 'general' | 'languages' | 'spaces' | 'secrets' | 'config',
 ) => act(() => store.ui.go(projectSettingsRoute(id, section)));
 
 const text = () => m!.host.textContent ?? '';
@@ -136,14 +136,20 @@ const esc = () =>
   });
 
 describe('project settings route', () => {
-  it('opens with the project and its four sections, General first', async () => {
+  it('opens with the project and its sections, General first', async () => {
     store.ui.go({ name: 'prs' });
     open(WEB.id, 'general');
     await render();
     expect(m!.host.querySelector('.project-settings-name')?.textContent).toBe(
       'acme/web',
     );
-    expect(navItems()).toEqual(['General', 'Languages', 'Spaces', 'Config']);
+    expect(navItems()).toEqual([
+      'General',
+      'Languages',
+      'Spaces',
+      'Secrets',
+      'Config',
+    ]);
     expect(text()).toContain('Effective settings');
     expect(text()).toContain('Remove project');
     expect(text()).not.toContain('Language servers in reviews');
@@ -170,6 +176,47 @@ describe('project settings route', () => {
     expect(
       transport.calls.find((c) => c.cmd === 'project_config')?.args,
     ).toEqual({ project: WEB.id });
+  });
+
+  it('Secrets lists names only; Replace and Delete act on one', async () => {
+    let names = ['A_KEY', 'B_KEY'];
+    transport.onCall('list_project_secrets', () => names);
+    transport.onCall('delete_project_secret', (a) => {
+      names = names.filter((n) => n !== (a as { name: string }).name);
+      return null;
+    });
+    transport.onCall('set_project_secret', () => null);
+    open(WEB.id, 'secrets');
+    await render();
+    expect(
+      transport.calls.find((c) => c.cmd === 'list_project_secrets')?.args,
+    ).toEqual({ project: WEB.id });
+    const rows = () => [...m!.host.querySelectorAll('.secret-row')];
+    expect(
+      rows().map((r) => r.querySelector('.secret-name')?.textContent),
+    ).toEqual(['A_KEY', 'B_KEY']);
+    // No value anywhere on the page.
+    expect(m!.host.querySelectorAll('input')).toHaveLength(0);
+
+    await click(rows()[0]!.querySelector('.secret-replace'));
+    await settle();
+    const field = m!.host.querySelector<HTMLInputElement>('.secret-value')!;
+    expect(field.type).toBe('password');
+    await typeInto(field, 'new-value-1');
+    await click(m!.host.querySelector('.secret-save'));
+    await settle();
+    expect(
+      transport.calls.find((c) => c.cmd === 'set_project_secret')?.args,
+    ).toEqual({ project: WEB.id, name: 'A_KEY', value: 'new-value-1' });
+
+    await click(rows()[0]!.querySelector('.secret-delete'));
+    await settle();
+    expect(
+      transport.calls.find((c) => c.cmd === 'delete_project_secret')?.args,
+    ).toEqual({ project: WEB.id, name: 'A_KEY' });
+    expect(
+      rows().map((r) => r.querySelector('.secret-name')?.textContent),
+    ).toEqual(['B_KEY']);
   });
 
   it('keeps one project settings tab, moved to the project you open', () => {
@@ -204,7 +251,13 @@ describe('project settings route', () => {
       'notes',
     );
     expect(text()).toContain('The folder itself stays where it is');
-    expect(navItems()).toEqual(['General', 'Languages', 'Spaces', 'Config']);
+    expect(navItems()).toEqual([
+      'General',
+      'Languages',
+      'Spaces',
+      'Secrets',
+      'Config',
+    ]);
   });
 
   it('removing needs a second press, then closes the tab and forgets it', async () => {

@@ -1218,6 +1218,64 @@ agent ─▶ ask_user ─▶ Space::question ─▶ card in chat + notice + badg
 - The wait is in memory; the "agent is quiet" hint stays off while it waits.
 - Answers are checked against the options (one per question unless `multi`).
 
+### Secrets
+
+An agent that needs an API key must not get it through the chat: what you type
+there goes to the model and stays in the history. `secret_request` and the
+Secrets store give it a way that never touches either.
+
+```text
+agent ─▶ secret_request{name, reason} ─▶ Space::question.secret ─▶ masked card
+                                                                      │
+        you type it ─▶ answer_space_secret{value, save} ◀─────────────┘
+          │ Save to project ─▶ keychain  space.secret:<project>:<NAME>
+          │ Use once ────────▶ memory, this space, until Theodore quits
+          └─▶ the agent hears: "stored as $NAME"       (never the value)
+
+env: every command of the space and every agent turn from the next one
+     ─▶ $NAME=value          (space_command_env; setup/run/check/terminal too)
+```
+
+- `secret_request {name, reason}` (on `space-tools`, every mode `ask_user` is
+  in): `name` is an environment variable, `UPPER_SNAKE`, not one the shell or
+  linker use (`PATH`, `HOME`, `LD_*`, `DYLD_*`, `THEODORE_*`…); `reason` is one
+  sentence the card shows. It reuses the question machinery (one at a time per
+  space, Stop, the 30 minute timeout, the restart clearing it); the card is
+  `Space::question.secret`, answered only by `answer_space_secret`. A plain
+  `answer_space_question`, another space's `space_answer` or a fleet answer is
+  refused. A name already stored (or "Use once" in this space) returns
+  "already stored" without asking.
+- The value is held in one place each: the keychain (the same single item as
+  every other Theodore secret, plan §9, one JSON key per value plus an index
+  of names) or the once map in memory. It is never in the DB, the chat, the
+  tool call, a log, a report, or the fleet. The tool call's input holds the
+  name and reason only.
+- How it reaches the agent: as an environment variable, set when a process
+  starts. Commands Theodore runs (`run_check`, `start_app`, setup/run/check,
+  terminals) see it at once; the agent's own shell sees it from its next turn
+  (a running process's environment can't change). The tool result says so.
+- Masking: every value is registered with the redactor
+  (`telemetry::redact::register_secret`) when stored or put in an
+  environment. Logs, telemetry, reports, the command logs the agent reads
+  (`read_logs`) and stored tool output mask it, whatever its shape; known token
+  shapes are masked everywhere already (docs/telemetry.md "Redaction").
+- Project settings → **Secrets**: the names (never values), Replace, Delete,
+  Add. Deleting stops the next processes getting it; one already running keeps
+  its copy.
+- **Pasted keys.** A message whose text looks like a secret (known prefixes
+  `sk-`, `ghp_`/`gho_`/`github_pat_`, `xox…-`, `AKIA`, `AIza`, JWTs, private
+  keys, or a long random-looking token) is held in the composer with a
+  warning: **Store as secret instead** saves each one in the project's store
+  and puts `$NAME` in its place; **Send anyway** sends it as typed. Only a
+  hint: it errs towards silence on identifiers, paths and hashes.
+- **Fleet and mobile.** No secret travels over the fleet in this version. A
+  `secret_request` of a space hosted here reaches other devices as a question
+  with no options ("NAME needed: enter it on your computer"); mobile and a
+  mirroring desktop show it and offer no field, and the host refuses any
+  answer. A space on another device is entered on that device.
+- Not done: a per-space or global scope (project only), masking in the
+  agent's own context if it prints a value itself, `stdin` delivery.
+
 ### One session per space
 
 Each run reports its CLI session id (Claude Code's `session_id`, Codex's
@@ -1461,6 +1519,7 @@ configured commands, never a shell of the agent's choosing.
 | `set_base` | a new base branch: fetched, the diff is vs the merge-base with the worktree as it is now from then on; the same branch again re-reads it after a `git merge` of the base (§6 "The agent merged the base in") |
 | `update_progress` | the turn's plan as steps (pending · active · done) above the composer |
 | `ask_user` | asks you 1–3 multiple-choice questions and waits for the answer (§5 Questions) |
+| `secret_request` | asks you for a secret (an environment variable's name and why) in a masked field; the value goes to the keychain, the agent gets "stored as $NAME" (§5 Secrets) |
 | `report_problem` | drafts a problem report about Theodore from this turn (title, description, scope, logs) and opens the report window on it; you review and send it, never the agent (docs/telemetry.md "Report from a chat") |
 | `fleet_devices`, `fleet_wait`, `fleet_read` | spaces on your other devices trusted here: list the devices, wait for and read the spaces this space started. Only while the fleet is on and connected (docs/fleet.md "Agents use it too") |
 | `fleet_start_space`, `fleet_send`, `fleet_stop` | start one (this space is its parent, mode at most the turn's), message it (at most the turn's mode), stop it — only spaces this space started. Only in an Edit or Run turn, and never in a space hosted here for another device |
@@ -2544,7 +2603,9 @@ downloaded to this Mac yet".
 | `update_space_from_base` | merge the base's tip into the space (§6); while `updating`, complete that merge if no markers are left |
 | `abort_space_update` | `merge --abort`, back to `updating.from` on the old base |
 | `approve_space_plan` | the last turn's plan as the next turn, in the space's `build_mode` |
-| `answer_space_question` | your answers to a waiting `ask_user`; refused when they don't fit its options |
+| `answer_space_question` | your answers to a waiting `ask_user`; refused when they don't fit its options, and for a `secret_request` |
+| `answer_space_secret` | the value for a waiting `secret_request`: `save` (project keychain) or once (memory); the value is in no error or log |
+| `list_project_secrets`, `set_project_secret`, `delete_project_secret` | Project settings → Secrets: names only; add or replace a value; delete |
 | `ship_space` | `open_pr` · `open_draft_pr` · `push` (host project) or `merge_locally` · `keep_branch` (local folder), with an optional title (§6) |
 | `space_setup_assist` | "Set up with agent": no `spaces:` commands at all — a turn asking the agent to look at the repo and write them (`docs/config.md` §2, §8) |
 | `space_fix_setup` | "Fix with agent": setup failed — a turn with the command, its exit status and the log tail, asking the agent to fix the cause |

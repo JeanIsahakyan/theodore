@@ -34,6 +34,7 @@ import {
   emptyDraft,
   errorText,
   isAnswered,
+  isSecretNotice,
   pickOption,
   questionFrom,
   refusalCode,
@@ -108,7 +109,26 @@ export function QuestionCard({
       });
   };
 
-  const content = given ? (
+  // A `secret_request` (docs/spaces.md "Secrets") reaches the fleet as a
+  // question with no options: nothing is typed here, the value never
+  // travels over it.
+  const secret = isSecretNotice(question.questions);
+  const content = secret ? (
+    <>
+      <View style={styles.head}>
+        <View style={[styles.dot, { backgroundColor: p.warning }]} />
+        <Text selectable style={[styles.from, { color: p.warning }]}>
+          {from} needs a secret
+        </Text>
+      </View>
+      <Text selectable style={[styles.question, { color: p.text }]}>
+        {question.questions[0]?.question}
+      </Text>
+      <Text style={[styles.hint, { color: p.muted }]}>
+        Enter on your computer
+      </Text>
+    </>
+  ) : given ? (
     <View style={styles.head} accessibilityLabel={given.label}>
       <Spinner color={p.muted} />
       <Text

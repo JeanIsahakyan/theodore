@@ -1274,6 +1274,8 @@ pub fn types() -> specta::Types {
         .register::<SpaceQuestion>()
         .register::<SpaceQuestionItem>()
         .register::<SpaceAnswerRequest>()
+        .register::<SecretAsk>()
+        .register::<SpaceSecretAnswer>()
         .register::<SpaceAnswerItem>()
         .register::<MirrorStatus>()
         .register::<SpaceMirror>()

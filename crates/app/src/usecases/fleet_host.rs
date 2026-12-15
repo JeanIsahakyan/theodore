@@ -193,6 +193,21 @@ pub(crate) fn ui_status(s: RemoteSpaceStatus) -> FleetSpaceStatus {
     }
 }
 
+/// What goes over the fleet of a waiting question. A `secret_request` never
+/// does: it travels as a question with no options (real ones have 2 to 4)
+/// that says to enter it on this computer, and nothing can answer it there
+/// (docs/spaces.md "Secrets").
+pub(crate) fn wire_items(q: &theodore_contract::SpaceQuestion) -> Vec<SpaceQuestionItem> {
+    match &q.secret {
+        Some(s) => vec![SpaceQuestionItem {
+            question: format!("{} needed: enter it on your computer", s.name),
+            options: vec![],
+            multi: false,
+        }],
+        None => q.questions.clone(),
+    }
+}
+
 pub(crate) fn remote_questions(items: &[SpaceQuestionItem]) -> Vec<RemoteQuestion> {
     items
         .iter()
@@ -1655,7 +1670,7 @@ impl Core {
                 asks.push(Outgoing::Resolved(old));
             }
             if let Some(q) = &space.question {
-                let questions = remote_questions(&q.questions);
+                let questions = remote_questions(&wire_items(q));
                 events.push(RemoteSpaceEvent::Question {
                     ask_id: q.id.clone(),
                     questions: questions.clone(),
@@ -1710,7 +1725,7 @@ impl Core {
                 ask_id: q.id.clone(),
                 space: remote.to_string(),
                 from: format!("{device_name} · {}", space_label(&space)),
-                questions: ui_questions(&remote_questions(&q.questions)),
+                questions: ui_questions(&remote_questions(&wire_items(q))),
                 via: None,
             });
             h.view = view.clone();
@@ -1880,7 +1895,7 @@ impl Core {
                     space: remote.clone(),
                     host_device: me.clone(),
                     from: format!("{device_name} · {}", space_label(&space)),
-                    questions: remote_questions(&q.questions),
+                    questions: remote_questions(&wire_items(q)),
                 })
                 .await;
             }

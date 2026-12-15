@@ -26,6 +26,7 @@ import { SpaceMessage } from './SpaceMessage';
 import { BackgroundCallsContext } from '../backgroundCalls';
 import { runningCalls } from './backgroundTaskRows';
 import { QuestionCard } from './SpacePlan';
+import { SecretCard } from './SecretCard';
 import { spaceChatKey } from './spaces';
 import { VirtualChat, type VirtualChatControl } from './VirtualChat';
 
@@ -86,13 +87,21 @@ export const SpaceLog = observer(function SpaceLog({
   const tail = (
     <>
       <QueuedMessages space={space} queued={queued} keyOf={keyOf} />
-      {asking && space.question && (
-        <QuestionCard
-          key={space.question.id}
-          space={space}
-          question={space.question}
-        />
-      )}
+      {asking &&
+        space.question &&
+        (space.question.secret ? (
+          <SecretCard
+            key={space.question.id}
+            space={space}
+            question={space.question}
+          />
+        ) : (
+          <QuestionCard
+            key={space.question.id}
+            space={space}
+            question={space.question}
+          />
+        ))}
     </>
   );
 
