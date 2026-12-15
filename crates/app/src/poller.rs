@@ -807,6 +807,8 @@ async fn poll_inbox(inner: Arc<Inner>) {
                 }
             }
         }
+        #[cfg(test)]
+        inner.inbox_ticks.send_modify(|n| *n += 1);
         tokio::select! {
             _ = inner.shutdown.cancelled() => return,
             _ = tokio::time::sleep(Duration::from_millis(REAL_TICK_MS)) => {},

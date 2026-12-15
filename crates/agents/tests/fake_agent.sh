@@ -9,7 +9,8 @@
 #   bigline    - one stdout line far larger than the 1MB cap, no trailing newline, exit 0
 #   offline    - a DNS failure on stderr, exit 1
 #   offline_hang - a refused connection on stderr, then silence (retrying forever)
-#   offline_recovered - a refused connection on stderr, then output with a pause, exit 0
+#   offline_recovered DIR - output, a refused connection on stderr, output, then
+#                waits for DIR/go before its last line, exit 0
 #   flood DIR  - writes its pid to DIR/agent, then stdout lines without end
 #   stubborn DIR - ignores SIGTERM; starts a "tool shell" in a process group
 #                of its own that ignores SIGTERM too, stdout to /dev/null (as
@@ -33,13 +34,16 @@ case "$mode" in
     exit 0
     ;;
   offline_recovered)
-    # The gaps are read against the test's stall_after_ms (1000): the first
-    # stays under it by a wide margin, so stderr and stdout (read apart)
-    # keep their order even under load; the second goes well past it.
+    # One line first, so the stall timer starts at a known point; then the
+    # connection error and, 0.5 s on, output again (the margin that keeps
+    # stderr and stdout, read apart, in order). It then waits for the test
+    # to see `Stalled` and create DIR/go: the long silence ends on the
+    # run's own event, not on a sleep.
+    echo '{"line":0}'
     echo "Error: connect ECONNREFUSED 104.18.0.1:443 (retrying)" 1>&2
     sleep 0.5
     echo '{"line":1}'
-    sleep 2.5
+    while [ ! -e "$dir/go" ]; do sleep 0.05; done
     echo '{"line":2}'
     exit 0
     ;;
