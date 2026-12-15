@@ -4820,13 +4820,15 @@ async fn ask_stores_its_attachments_and_hands_them_to_the_agent() {
     assert_eq!(question.attachments, vec![att.clone()]);
     assert_eq!(att.mime, "application/pdf");
     let req = f.agents.last_request().unwrap();
-    assert_eq!(
-        req.prompt,
-        format!(
-            "why does this trace loop?\n\nAttached files (read them; images and PDFs too):\n\
+    // After the PR context (`ask_context`): the question, then its files.
+    assert!(
+        req.prompt.ends_with(&format!(
+            "Question:\nwhy does this trace loop?\n\nAttached files (read them; images and PDFs too):\n\
              - {} (application/pdf, trace.pdf)",
             att.path
-        )
+        )),
+        "{}",
+        req.prompt
     );
     assert_eq!(req.attachments.len(), 1);
     assert_eq!(req.attachments[0].path.display().to_string(), att.path);
@@ -5039,10 +5041,69 @@ async fn ask_points_the_agent_at_the_review_tools_for_the_diff() {
 
     wait_until(|| f.agents.last_request().is_some()).await;
     let req = f.agents.last_request().unwrap();
-    assert_eq!(req.prompt, "why?");
+    // The PR's title leads the prompt; the question closes it.
+    let title = core.snapshot(&pr).await.unwrap().detail.summary.title;
+    assert!(
+        req.prompt.contains(&format!("Pull request: {title}")),
+        "{}",
+        req.prompt
+    );
+    assert!(req.prompt.ends_with("Question:\nwhy?"), "{}", req.prompt);
     let system = req.system.expect("a system prompt");
     assert!(system.contains("get_pr_context"));
     assert!(system.contains("get_base_file"));
+}
+
+#[tokio::test]
+async fn ask_about_selected_lines_sends_those_lines_to_the_agent() {
+    // Issue #309: "Ask AI" on a selection reached the agent as the typed
+    // question alone; the anchor was only the chip on the stored message.
+    let f = fixtures();
+    let (core, _recv, pr, head) = open_fixture_pr(&f).await;
+    let rev = core.snapshot(&pr).await.unwrap().revision;
+    let file = &rev.files[0];
+    let lines: Vec<_> = file.hunks.iter().flat_map(|h| h.lines.iter()).collect();
+    let first = lines
+        .iter()
+        .find_map(|l| l.new_no)
+        .expect("a new-side line");
+    let last = lines.iter().rev().find_map(|l| l.new_no).unwrap();
+    core.ask(theodore_contract::AskRequest {
+        pr: pr.clone(),
+        question: "what does this do?".into(),
+        about: Some(theodore_domain::Anchor {
+            rev: head,
+            path: file.path.clone(),
+            side: theodore_domain::Side::New,
+            line: last,
+            start_line: Some(first),
+            start_side: Some(theodore_domain::Side::New),
+        }),
+        group: None,
+        agent: Some(AgentId::Claude),
+        attachments: None,
+    })
+    .await
+    .expect("ask");
+
+    wait_until(|| f.agents.last_request().is_some()).await;
+    let prompt = f.agents.last_request().unwrap().prompt;
+    let range = if first == last {
+        format!("L{first}")
+    } else {
+        format!("L{first}-L{last}")
+    };
+    assert!(
+        prompt.contains(&format!("{}:{range} (new side)", file.path)),
+        "{prompt}"
+    );
+    for l in lines.iter().filter(|l| l.new_no.is_some()) {
+        assert!(prompt.contains(&l.text), "missing {:?} in {prompt}", l.text);
+    }
+    assert!(
+        prompt.ends_with("Question:\nwhat does this do?"),
+        "{prompt}"
+    );
 }
 
 #[tokio::test]
@@ -6070,6 +6131,40 @@ async fn a_push_during_grouping_runs_one_follow_up_on_the_new_head() {
         }
     }
     assert_eq!(grouping_events, vec![(false, None)]);
+}
+
+/// Issue #162: a regroup after a push shows what it expects (its preview,
+/// from the grouper) as an in-progress row before the agent answers, then
+/// the finished grouping.
+#[tokio::test]
+async fn a_regroup_after_a_push_shows_its_preview_first() {
+    let f = fixtures();
+    let (core, mut recv, pr, _head) = open_fixture_pr(&f).await;
+    wait_grouping_idle(&f, &core, &pr).await;
+
+    let rev = testkit::two_hunk_revision(&Sha::new("base000"), &Sha::new("head222"), "src/lib.rs");
+    let ids = testkit::hunk_ids(&rev);
+    let preview = theodore_domain::Grouping {
+        rev: Sha::new("head222"),
+        groups: vec![group_of("preview:1", ids.clone())],
+        in_progress: true,
+    };
+    f.grouper.set_partials(vec![preview.clone()]);
+    f.grouper.hold();
+    let new_head = push_head(&f, &mut recv, "head222").await;
+    wait_until(|| f.grouper.calls() == 2).await;
+    wait_until(|| stored_grouping_of(&f, &pr).in_progress).await;
+    let shown = stored_grouping_of(&f, &pr);
+    assert_eq!(shown.rev, new_head);
+    assert!(shown.groups.iter().all(|g| g.is_preview()), "{shown:?}");
+
+    f.grouper.release();
+    wait_until(|| core.0.grouping_inflight.lock().unwrap().is_empty()).await;
+    assert_eq!(f.grouper.runs().last(), Some(&(new_head.clone(), true)));
+    let row = stored_grouping(&f, &pr).unwrap();
+    assert!(crate::usecases::grouping::row_is_current(
+        &row, &new_head, None
+    ));
 }
 
 /// Several pushes during one run queue one more run, not one each: it

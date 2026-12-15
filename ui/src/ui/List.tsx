@@ -48,7 +48,8 @@ import type {
 import { markDone, refreshInbox, snoozePrs, triage } from '../actions';
 import { api } from '../core/api';
 import { useRootStore, useUi } from '../stores/context';
-import { Avatar, Btn, Empty, Hints, K } from './bits';
+import { Avatar, Btn, Empty, K } from './bits';
+import { CommandHints } from './commands';
 import { useContextMenu, type ContextMenuItem } from './ContextMenu';
 import { ListSearchBar } from './ListSearchBar';
 import { Peek } from './Peek';
@@ -1208,11 +1209,18 @@ export const Inbox = observer(function Inbox() {
 
 function ListHints() {
   return (
-    <Hints>
-      <K>J</K>
-      <K>K</K> navigate <K>⏎</K> open <K>Space</K> preview <K>X</K> select{' '}
-      <K>E</K> done <K>H</K> snooze <K>⌘F</K> search <K>⌘K</K> everything{' '}
-      <K>⌘Z</K> undo
-    </Hints>
+    <CommandHints
+      ids={[
+        'list.move',
+        'list.open',
+        'list.preview',
+        'list.select',
+        'list.done',
+        'list.snooze',
+        'list.search',
+        'palette',
+        'undo',
+      ]}
+    />
   );
 }

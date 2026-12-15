@@ -38,6 +38,8 @@ url.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+# The GitHub budget session test: a mock GitHub for the real adapter.
+wiremock.workspace = true
 serde.workspace = true
 # `sample_pr_detail` for the grouper's own tests.
 theodore-app = { workspace = true, features = ["testkit"] }

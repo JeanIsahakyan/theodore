@@ -64,7 +64,7 @@ pub fn build_args(req: &AgentRequest, cfg: &AgentBinaryConfig) -> Vec<String> {
     args.push(
         match req.mode {
             // Plan: read only; the system prompt asks for the plan.
-            AgentMode::ReadOnly | AgentMode::Plan => "read-only",
+            AgentMode::ReadOnly | AgentMode::Plan | AgentMode::Answer => "read-only",
             AgentMode::Edit | AgentMode::Run => "workspace-write",
         }
         .to_string(),

@@ -85,6 +85,11 @@ export const REAUTH_LEEWAY_MS = 60_000;
 /** A connection that hasn't said hello by then is closed. */
 export const HELLO_TIMEOUT_MS = 10_000;
 /**
+ * A device's `last_seen_ms` is written at most this often while it stays
+ * connected (and on every disconnect): docs/cloud.md "Write budget".
+ */
+export const SEEN_FLUSH_MS = 10 * 60_000;
+/**
  * An alarm that left a row due (a row it failed to clear: a bug, logged as
  * `fleet alarm stuck`) tries again after this, not at once: a row due
  * forever would otherwise wake the object in a tight loop.

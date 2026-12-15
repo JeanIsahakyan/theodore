@@ -156,6 +156,8 @@ export function Composer({
   return (
     <div
       className="flex w-full flex-col gap-2"
+      // The island's pill sits above it, never over it.
+      data-island-avoid
       onDragOver={files?.onDragOver}
       onDrop={files?.onDrop}
     >

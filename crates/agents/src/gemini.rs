@@ -30,7 +30,8 @@ pub const SETTINGS_PATH_ENV_VAR: &str = "GEMINI_CLI_SYSTEM_SETTINGS_PATH";
 fn core_tools(mode: AgentMode) -> Vec<&'static str> {
     match mode {
         // Plan: read only; the system prompt asks for the plan.
-        AgentMode::ReadOnly | AgentMode::Plan => {
+        // Answer: Gemini has no "no tools"; read-only is the closest.
+        AgentMode::ReadOnly | AgentMode::Plan | AgentMode::Answer => {
             vec!["ReadFileTool", "GlobTool", "SearchTextTool"]
         }
         AgentMode::Edit | AgentMode::Run => {
@@ -89,7 +90,7 @@ pub fn build_args(req: &AgentRequest, cfg: &AgentBinaryConfig) -> Vec<String> {
     args.push("--approval-mode".to_string());
     args.push(
         match req.mode {
-            AgentMode::ReadOnly | AgentMode::Plan => "default",
+            AgentMode::ReadOnly | AgentMode::Plan | AgentMode::Answer => "default",
             AgentMode::Edit => "auto_edit",
             // Shell commands too, without asking.
             AgentMode::Run => "yolo",

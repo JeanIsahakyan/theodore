@@ -95,6 +95,20 @@ describe('a hunk header\'s "Ask agent"', () => {
     });
   });
 
+  it('sends the hunk itself as `about`, so the agent gets its lines (#309)', async () => {
+    await askAgentFromHunkMenu();
+    const req = transport.calls.find((c) => c.cmd === 'ask')!.args as {
+      req: { about: unknown };
+    };
+    const lines = revision().files[0]!.hunks[0]!.lines;
+    const last = lines[lines.length - 1]!;
+    expect(req.req.about).toMatchObject({
+      path: 'src/mod0/file0.ts',
+      start_line: 1,
+      line: last.kind === 'del' ? last.old_no : last.new_no,
+    });
+  });
+
   it('shows the question streaming in, then gives way to the real reply', async () => {
     await askAgentFromHunkMenu();
     await act(async () => resolveAsk('q1'));

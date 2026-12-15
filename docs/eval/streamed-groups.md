@@ -44,7 +44,10 @@ all chunks ─▶ merge pass ─▶ returned grouping (final, not in_progress)
   puts back the row it replaced; with none, its row stays `in_progress` and
   is regrouped on the next open.
 - `GroupingReport::first_group_ms` goes to the `grouping done` log line and
-  the `grouping` span. `eval --save` writes `first_group_ms`, `done_ms`,
+  the `grouping` span. Since issue #162 it is the preview groups' time (at
+  once, docs/grouping-eval.md "Time to the first group"); the agent's first
+  group is `stream.group_ms[0]`. `eval --save` writes `first_group_ms`,
+  `first_agent_group_ms`, `done_ms`,
   `stream.{group_ms,answer_ms}` and `previews.{shown,kept,changed}`.
 
 ## kdb#83 (292 visible hunks, 3 chunks, 3 in parallel)

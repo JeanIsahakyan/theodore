@@ -30,7 +30,8 @@ import { markGroupRead, setDraft, setFileViewed } from '../actions';
 import { scrollIntoDiff, scrollToHunk } from './review/headerClearance';
 import { FEATURES } from '../features';
 import { useRootStore, useUi } from '../stores/context';
-import { Btn, CheckIcon, Hints, K } from './bits';
+import { Btn, CheckIcon, K } from './bits';
+import { CommandHints } from './commands';
 import { Checks, Commits, ReviewerPicker } from './Checks';
 import {
   DiffPane,
@@ -60,6 +61,8 @@ import { SidePanel } from './SidePanel';
 import { readProgress } from './review/progress';
 import { RevisionError } from './review/RevisionError';
 import { StatusChip } from './review/StatusChip';
+import { useWhitespace } from './review/useWhitespace';
+import { WhitespaceToggle } from './review/WhitespaceToggle';
 import { ReviewAgentStatus } from './AgentMark';
 import { AssignReviewer } from './team/AssignReviewer';
 import { latinKey, useViewKeys } from './keys';
@@ -234,6 +237,8 @@ export const Review = observer(function Review({ pr }: { pr: PrId }) {
   // Memoized so `DiffPane`/`GroupsPane` (both memoized) see the same map
   // until a revision actually changes — revisions are immutable once loaded.
   const revData = revision?.data;
+  // "Hide whitespace": J/K steps over what it hides, as `DiffPane` does.
+  const whitespace = useWhitespace(pr, revData);
   const baseData =
     baselineRevision?.status === 'ready' ? baselineRevision.data : undefined;
   const since: Map<string, SinceKind> | null = useMemo(
@@ -404,6 +409,10 @@ export const Review = observer(function Review({ pr }: { pr: PrId }) {
         ui.toggleDiffView();
         return;
       }
+      if (k === 'w') {
+        ui.toggleHideWhitespace();
+        return;
+      }
       if (k === '/') {
         ui.toggleAside(true);
         setTimeout(
@@ -438,6 +447,7 @@ export const Review = observer(function Review({ pr }: { pr: PrId }) {
           const hunks = hunksInScope(revision.data, mode, group ?? null, {
             since: sinceOnly && sinceCount > 0 ? since : null,
             ...store.ephemeral.groupView(pr, group?.id),
+            whitespace,
           });
           const next = moveHunkFocus(hunks, focusHunk, k === 'j' ? 1 : -1);
           if (next) setFocusHunk(next);
@@ -509,6 +519,7 @@ export const Review = observer(function Review({ pr }: { pr: PrId }) {
       since,
       sinceOnly,
       sinceCount,
+      whitespace,
     ],
   );
 
@@ -802,11 +813,16 @@ export const Review = observer(function Review({ pr }: { pr: PrId }) {
           </>
         )}
         {tab === 'diff' && (
+          <span className="ms-auto -me-2">
+            <WhitespaceToggle />
+          </span>
+        )}
+        {tab === 'diff' && (
           <Tabs
             selectedKey={ui.diffView}
             onSelectionChange={(k) => k !== ui.diffView && ui.toggleDiffView()}
             data-plain
-            className="diff-view-tabs ms-auto"
+            className="diff-view-tabs"
           >
             <Tabs.ListContainer>
               <Tabs.List aria-label="Diff view">
@@ -954,13 +970,20 @@ export const Review = observer(function Review({ pr }: { pr: PrId }) {
       )}
       {mySpace && <SendAllToAgentFooter pr={pr} />}
       {tab === 'diff' && (
-        <Hints>
-          <K>J</K>
-          <K>K</K> hunk <K>N</K>
-          <K>P</K> group <K>R</K> mark read <K>V</K> viewed <K>C</K> comment{' '}
-          <K>E</K> context <K>S</K> split <K>/</K> ask AI <K>]</K> AI panel{' '}
-          <K>Esc</K> back
-        </Hints>
+        <CommandHints
+          ids={[
+            'review.hunk',
+            'review.group',
+            'review.read',
+            'review.viewed',
+            'review.comment',
+            'review.context',
+            'review.split',
+            'review.ask',
+            'review.panel',
+            'back',
+          ]}
+        />
       )}
       {mergeOpen && (
         <MergeDialog

@@ -151,6 +151,8 @@ export function Hints({ children }: { children: ReactNode }) {
   return (
     <Toolbar
       aria-label="Shortcuts"
+      // The island's pill sits above the strip, never over it.
+      data-island-avoid
       // Narrow, the keys wrap onto a second line rather than run off the
       // edge; each label stays whole (a flex item of its own).
       className="hints flex w-full shrink-0 flex-wrap items-center gap-x-1 gap-y-1 whitespace-nowrap border-t border-separator bg-background px-6 py-2 text-xs text-muted"

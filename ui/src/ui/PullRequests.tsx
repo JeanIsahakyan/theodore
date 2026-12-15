@@ -13,7 +13,8 @@ import type { PrId } from '../gen/contract';
 import { loadViewer } from '../actions';
 import { ALL } from '../core/workspaces';
 import { useRootStore, useUi } from '../stores/context';
-import { Avatar, Empty, Hints, K } from './bits';
+import { Avatar, Empty } from './bits';
+import { CommandHints } from './commands';
 import { useContextMenu } from './ContextMenu';
 import { ListSearchBar } from './ListSearchBar';
 import {
@@ -366,11 +367,15 @@ export const PullRequests = observer(function PullRequests() {
           <Peek id={ui.selected} />
         )}
       </div>
-      <Hints>
-        <K>J</K>
-        <K>K</K> navigate <K>⏎</K> open <K>Space</K> preview <K>⌘F</K> search{' '}
-        <K>⌘K</K> everything
-      </Hints>
+      <CommandHints
+        ids={[
+          'list.move',
+          'list.open',
+          'list.preview',
+          'list.search',
+          'palette',
+        ]}
+      />
     </div>
   );
 });

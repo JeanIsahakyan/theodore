@@ -19,6 +19,7 @@ impl Core {
         let _guard = self.0.open_lock.lock().await;
         let id = pr_ref.id();
         if let Some(head) = self.0.current_head.read().await.get(&id).cloned() {
+            self.touch_pr(&id);
             return Ok(OpenPrResponse { pr: id, head });
         }
         self.open_ref(pr_ref).await
@@ -29,6 +30,8 @@ impl Core {
     /// behind it, so it's recovered from its stored `pr` row instead of
     /// being reparsed (plan "projects").
     pub async fn ensure_open(&self, pr: &PrId) -> AppResult<()> {
+        // Asking for a PR means it is the one on screen (poll tiers).
+        self.touch_pr(pr);
         if self.0.current_head.read().await.contains_key(pr) {
             return Ok(());
         }
@@ -87,7 +90,14 @@ impl Core {
             modified => modified,
         };
         let detail = match fetched {
-            Fetched::Modified { value, .. } => value,
+            // The etag goes with it: the first poll is then a conditional
+            // GET (a 304), not a second full fetch of what was just read.
+            Fetched::Modified { value, etag } => {
+                if let Some(etag) = etag {
+                    self.0.etags.write().await.insert(pr_ref.id(), etag);
+                }
+                value
+            }
             Fetched::NotModified => {
                 tracing::warn!(
                     error.code = "host.protocol",
@@ -267,6 +277,7 @@ impl Core {
                 .await
                 .insert(pr_id.clone(), head.clone());
         }
+        self.touch_pr(&pr_id);
         {
             self.0
                 .revisions

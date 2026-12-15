@@ -120,6 +120,7 @@ export const STORAGE_NS: string =
     .__THEODORE_STORAGE_NS__ ?? '';
 const LS_ONBOARDED = `${STORAGE_NS}theodore-onboarded`;
 const LS_DIFF_VIEW = `${STORAGE_NS}theodore-diff-view`;
+const LS_HIDE_WHITESPACE = `${STORAGE_NS}theodore-hide-whitespace`;
 const LS_THEME = `${STORAGE_NS}theodore-theme`;
 /** The active workspace id. */
 const LS_WORKSPACE = `${STORAGE_NS}theodore-workspace`;
@@ -295,6 +296,9 @@ export class UiStore {
   reviewPos: Record<PrId, ReviewPos> = {};
   diffView: 'unified' | 'split' =
     localStorage.getItem(LS_DIFF_VIEW) === 'split' ? 'split' : 'unified';
+  /** "Hide whitespace" in every diff (GitHub's `?w=1`): remembered, like
+   *  `diffView`, across reviews and restarts. */
+  hideWhitespace = localStorage.getItem(LS_HIDE_WHITESPACE) === '1';
   modal: ModalName | null = null;
   /** ids the open modal acts on — PRs for `snooze`, a task id for `assign`. */
   modalTargets: string[] = [];
@@ -341,6 +345,7 @@ export class UiStore {
       asideDrawerOpen: observable,
       asideShown: computed,
       diffView: observable,
+      hideWhitespace: observable,
       modal: observableRef,
       modalTargets: observableShallow,
       reportDraft: observableRef,
@@ -692,6 +697,13 @@ export class UiStore {
     localStorage.setItem(LS_DIFF_VIEW, v);
     runInAction(() => {
       this.diffView = v;
+    });
+  }
+
+  toggleHideWhitespace(on = !this.hideWhitespace): void {
+    localStorage.setItem(LS_HIDE_WHITESPACE, on ? '1' : '0');
+    runInAction(() => {
+      this.hideWhitespace = on;
     });
   }
 

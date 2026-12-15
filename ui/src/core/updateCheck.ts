@@ -1,9 +1,8 @@
 /** "Check for Updates…" (app menu): one island item that says what's
- *  happening — checking, downloading, up to date, or why the check failed.
- *  The shell's `check_update` downloads and installs before it answers;
- *  the `update` event it sends first (`downloaded: false`) is what flips
- *  the item to "Downloading…". Once an update is installed the item goes:
- *  the island's update item ("Restart to update") says it, once. */
+ *  happening — checking, up to date, or why the check failed. The shell's
+ *  `check_update` downloads and installs before it answers; the `update`
+ *  event it sends first (`downloaded: false`) hands over to the island's
+ *  update item, which says "Downloading…" and then "Restart to update". */
 import { reaction } from 'mobx';
 import type { RootStore } from '../stores/RootStore';
 import type { NotifyInput } from '../stores/IslandStore';
@@ -61,18 +60,12 @@ async function run(store: RootStore): Promise<void> {
     busy: true,
     sticky: true,
   });
-  // The shell announces an update before downloading it.
+  // The shell announces an update before downloading it: from there the
+  // island's update item says it (downloading, then Restart to update).
   const stop = reaction(
     () => store.ephemeral.appInfo?.update,
     (u) => {
-      if (u && !u.downloaded) {
-        say({
-          kind: 'info',
-          title: `Downloading Theodore ${u.version}…`,
-          busy: true,
-          sticky: true,
-        });
-      }
+      if (u) store.island.dismissKey(CHECK_KEY);
     },
   );
   try {

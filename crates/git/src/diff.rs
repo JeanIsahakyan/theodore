@@ -67,6 +67,9 @@ impl GitCli {
             common.push("--find-renames");
             common.push("--find-copies-harder");
         }
+        if opts.ignore_whitespace {
+            common.push("--ignore-all-space");
+        }
 
         let mut numstat_args = common.clone();
         numstat_args.push("--numstat");

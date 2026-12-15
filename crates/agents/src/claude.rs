@@ -260,6 +260,13 @@ fn args_with(
             args.push("--permission-mode".to_string());
             args.push("bypassPermissions".to_string());
         }
+        AgentMode::Answer => {
+            // No built-in tool at all: the answer comes from the prompt
+            // (docs/grouping-eval.md "Time to the first group"). Also keeps
+            // the tools' definitions out of the request.
+            args.push("--tools".to_string());
+            args.push(String::new());
+        }
     }
     if let Some(settings) = edit_settings(req, guard) {
         args.push("--settings".to_string());
@@ -311,7 +318,7 @@ const EDIT_TOOLS: &str = "Edit|Write|MultiEdit|NotebookEdit";
 /// dir), so an agent can save what it learned. The guard takes the dirs as
 /// `--memory=<dir>`; Edit also allows them, else `acceptEdits` would ask.
 fn edit_settings(req: &AgentRequest, guard: Option<&Path>) -> Option<String> {
-    if req.mode == AgentMode::ReadOnly {
+    if matches!(req.mode, AgentMode::ReadOnly | AgentMode::Answer) {
         return None;
     }
     let mut roots = vec![req.cwd.clone()];
@@ -1824,6 +1831,24 @@ mod model_and_effort_tests {
             fork_session: false,
             account: None,
         }
+    }
+
+    /// Issue #162: a grouping run (`Answer`) gets no tool at all, so it
+    /// can't explore the repository before answering, and no settings.
+    #[test]
+    fn answer_mode_turns_every_tool_off() {
+        let cfg = AgentBinaryConfig::default();
+        let mut r = req(Some("sonnet"), Some("low"));
+        r.mode = AgentMode::Answer;
+        let args = build_args(&r, &cfg, None);
+        let at = args.iter().position(|a| a == "--tools").expect("--tools");
+        assert_eq!(args[at + 1], "");
+        for flag in ["--allowedTools", "--permission-mode", "--settings"] {
+            assert!(!args.iter().any(|a| a == flag), "{flag} in {args:?}");
+        }
+        assert!(args.iter().any(|a| a == "--strict-mcp-config"));
+        r.mode = AgentMode::ReadOnly;
+        assert!(!build_args(&r, &cfg, None).iter().any(|a| a == "--tools"));
     }
 
     #[test]

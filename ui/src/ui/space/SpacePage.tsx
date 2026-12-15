@@ -56,8 +56,10 @@ import { STORAGE_NS } from '../../stores/UiStore';
 import { ALL } from '../../core/workspaces';
 
 import { useRootStore, useUi } from '../../stores/context';
-import { Hints, K, Spinner } from '../bits';
+import { K, Spinner } from '../bits';
+import { CommandHints } from '../commands';
 import { DiffPane, type ComposerState } from '../DiffPane';
+import { WhitespaceToggle } from '../review/WhitespaceToggle';
 import { RevisionError } from '../review/RevisionError';
 import { scrollIntoDiff } from '../review/headerClearance';
 import type { ReviewMode } from '../GroupsPane';
@@ -331,6 +333,10 @@ export const SpacePage = observer(function SpacePage({ id }: { id: string }) {
         case 'changes':
           toggleChanges();
           return;
+        case 'whitespace':
+          if (!showChanges) return false;
+          ui.toggleHideWhitespace();
+          return;
         case 'archive':
           if (!running && !archived) archive(ui, space);
           return;
@@ -338,7 +344,7 @@ export const SpacePage = observer(function SpacePage({ id }: { id: string }) {
           return false;
       }
     },
-    [space?.id, space?.status, space?.pr, run?.running, !!run],
+    [space?.id, space?.status, space?.pr, run?.running, !!run, showChanges],
   );
 
   // ⌘. stops the turn — from anywhere on the page, the composer included.
@@ -470,31 +476,31 @@ export const SpacePage = observer(function SpacePage({ id }: { id: string }) {
       {space.status === 'archived' && (
         <ArchivedBanner space={space} canUnarchive={!remote} />
       )}
-      {remote ? (
-        <Hints>
-          <K>C</K> message the agent <K>M</K> mode <K>⌘.</K> stop <K>⇧E</K>{' '}
-          archive <K>Esc</K> back
-        </Hints>
-      ) : (
-        <Hints>
-          <K>C</K> message the agent <K>M</K> mode <K>D</K> changes <K>⌃`</K>{' '}
-          terminal <K>⌘.</K> stop <K>R</K> review <K>P</K>{' '}
-          {space.pr ? 'push' : 'ship'}
-          {space.pr ? (
-            <>
-              {' '}
-              <K>O</K> open PR
-            </>
-          ) : null}
-          {run ? (
-            <>
-              {' '}
-              <K>⇧R</K> {run.running ? 'stop' : 'run'}
-            </>
-          ) : null}{' '}
-          <K>⇧E</K> archive <K>Esc</K> back
-        </Hints>
-      )}
+      <CommandHints
+        ids={
+          remote
+            ? [
+                'space.message',
+                'space.mode',
+                'space.stop',
+                'space.archive',
+                'back',
+              ]
+            : [
+                'space.message',
+                'space.mode',
+                'space.changes',
+                'space.terminal',
+                'space.stop',
+                'space.review',
+                ['space.ship', space.pr ? 'push' : 'ship'],
+                !!space.pr && 'space.open-pr',
+                !!run && ['space.run', run.running ? 'stop' : 'run'],
+                'space.archive',
+                'back',
+              ]
+        }
+      />
     </div>
   );
 });
@@ -1532,6 +1538,9 @@ const SpaceChanges = observer(function SpaceChanges({
         {space.status === 'running' && (
           <span>· live, follows the agent's edits</span>
         )}
+        <span className="ms-auto -my-1">
+          <WhitespaceToggle />
+        </span>
       </div>
       {!review || !summary || !revision ? (
         <div className="grid flex-1 place-items-center text-muted">

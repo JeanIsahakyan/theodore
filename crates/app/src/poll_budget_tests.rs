@@ -1,0 +1,279 @@
+//! The API budget (plan "API budget"): which PR the poller asks about and
+//! how often, what a spent or low quota holds back, and the one warning a
+//! rate-limit episode logs.
+
+use std::sync::atomic::Ordering;
+use std::time::Duration;
+
+use theodore_contract::OpenPrRequest;
+use theodore_domain::{HostKind, PrId, PrRef, PrState, RepoRef, Sha};
+use theodore_ports::{CallSiteStat, Fetched, HostError, RateStatus};
+
+use crate::poll_plan::Budget;
+use crate::testkit::{self, Fixtures, capture_lines, fixtures};
+use crate::{Core, Receivers};
+
+fn pr_ref() -> PrRef {
+    PrRef {
+        repo: RepoRef {
+            host: HostKind::Github,
+            owner: "acme".into(),
+            name: "widgets".into(),
+        },
+        number: 7,
+        host_id: Some("node-7".into()),
+    }
+}
+
+async fn wait_until(mut cond: impl FnMut() -> bool) {
+    let deadline = std::time::Instant::now() + Duration::from_secs(30);
+    while std::time::Instant::now() < deadline {
+        if cond() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    assert!(cond(), "condition not met in time");
+}
+
+/// The PR opened; its poller is running on the fake clock.
+async fn opened(f: &Fixtures) -> (Core, Receivers, PrId) {
+    f.host.push_get_pr(Ok(Fetched::Modified {
+        etag: Some("etag-1".into()),
+        value: testkit::sample_pr_detail(&pr_ref(), &Sha::new("base000"), &Sha::new("head111")),
+    }));
+    let (core, recv) = Core::start(f.deps());
+    let resp = core
+        .open_pr(OpenPrRequest {
+            url: "https://github.com/acme/widgets/pull/7".into(),
+        })
+        .await
+        .expect("open_pr");
+    (core, recv, resp.pr)
+}
+
+fn polls(f: &Fixtures) -> usize {
+    f.host.get_pr_calls.load(Ordering::SeqCst)
+}
+
+fn not_modified(f: &Fixtures, times: usize) {
+    for _ in 0..times {
+        f.host.push_get_pr(Ok(Fetched::NotModified));
+    }
+}
+
+/// Lets the pollers run a few real ticks.
+async fn settle() {
+    tokio::time::sleep(Duration::from_millis(80)).await;
+}
+
+#[tokio::test]
+async fn opening_a_pr_keeps_its_etag_so_the_first_poll_is_conditional() {
+    let f = fixtures();
+    let (core, _recv, pr) = opened(&f).await;
+    assert_eq!(
+        core.0.etags.read().await.get(&pr).map(String::as_str),
+        Some("etag-1")
+    );
+    core.shutdown();
+}
+
+#[tokio::test]
+async fn the_pr_on_screen_is_polled_every_15_seconds() {
+    let f = fixtures();
+    let (core, _recv, _pr) = opened(&f).await;
+    settle().await;
+    let base = polls(&f);
+    not_modified(&f, 4);
+    for i in 1..=4 {
+        f.clock.advance(15_000);
+        wait_until(|| polls(&f) == base + i).await;
+    }
+    core.shutdown();
+}
+
+#[tokio::test]
+async fn a_merged_pr_is_not_polled_again_until_it_is_looked_at() {
+    let f = fixtures();
+    let (core, _recv, pr) = opened(&f).await;
+    settle().await;
+    let base = polls(&f);
+
+    let mut merged =
+        testkit::sample_pr_detail(&pr_ref(), &Sha::new("base000"), &Sha::new("head111"));
+    merged.summary.state = PrState::Merged;
+    f.host.push_get_pr(Ok(Fetched::Modified {
+        etag: Some("etag-2".into()),
+        value: merged,
+    }));
+    f.clock.advance(15_000);
+    wait_until(|| polls(&f) == base + 1).await;
+
+    // Ten minutes of nothing: it is done.
+    not_modified(&f, 40);
+    for _ in 0..40 {
+        f.clock.advance(15_000);
+        tokio::time::sleep(Duration::from_millis(3)).await;
+    }
+    settle().await;
+    assert_eq!(polls(&f), base + 1);
+
+    // Looking at it again polls it at once.
+    core.ensure_open(&pr).await.unwrap();
+    wait_until(|| polls(&f) == base + 2).await;
+    core.shutdown();
+}
+
+#[tokio::test]
+async fn a_rate_limit_holds_every_poll_until_the_reset() {
+    let f = fixtures();
+    let (core, _recv, _pr) = opened(&f).await;
+    settle().await;
+    let reset = f.clock_now() + 120_000;
+    f.host
+        .push_get_pr(Err(HostError::RateLimited { reset_at: reset }));
+    let base = polls(&f);
+    f.clock.advance(15_000);
+    wait_until(|| polls(&f) == base + 1).await;
+    wait_until(|| core.0.host_health.lock().unwrap().1 == Some(reset)).await;
+    assert_eq!(core.poll_budget(), Budget::Paused { until: reset });
+
+    // 105 s in, 15 s short of the reset: nothing asks the host — not the
+    // PR, not the inbox.
+    let inbox = f.host.changed_since_calls.load(Ordering::SeqCst);
+    not_modified(&f, 20);
+    for _ in 0..6 {
+        f.clock.advance(15_000);
+        settle().await;
+    }
+    assert_eq!(polls(&f), base + 1);
+    assert_eq!(f.host.changed_since_calls.load(Ordering::SeqCst), inbox);
+
+    // Past the reset it goes on, and a read that gets through clears the
+    // banner.
+    f.clock.advance(30_000);
+    wait_until(|| polls(&f) > base + 1).await;
+    wait_until(|| core.0.host_health.lock().unwrap().1.is_none()).await;
+    assert_eq!(core.poll_budget(), Budget::Normal);
+    core.shutdown();
+}
+
+#[tokio::test]
+async fn a_low_quota_slows_the_screen_to_a_minute() {
+    let f = fixtures();
+    let (core, _recv, _pr) = opened(&f).await;
+    settle().await;
+    *f.host.rate_status.lock().unwrap() = Some(RateStatus {
+        remaining: 400,
+        limit: 5_000,
+        reset_at: f.clock_now() + 3_600_000,
+    });
+    assert_eq!(core.poll_budget(), Budget::Low);
+
+    let base = polls(&f);
+    not_modified(&f, 5);
+    for _ in 0..3 {
+        f.clock.advance(15_000);
+        settle().await;
+    }
+    assert_eq!(polls(&f), base, "45 s: not yet");
+    f.clock.advance(20_000);
+    wait_until(|| polls(&f) == base + 1).await;
+    core.shutdown();
+}
+
+#[tokio::test]
+async fn a_spent_quota_is_a_pause_until_its_reset() {
+    let f = fixtures();
+    let (core, _recv, _pr) = opened(&f).await;
+    let reset = f.clock_now() + 600_000;
+    *f.host.rate_status.lock().unwrap() = Some(RateStatus {
+        remaining: 0,
+        limit: 5_000,
+        reset_at: reset,
+    });
+    assert_eq!(core.poll_budget(), Budget::Paused { until: reset });
+    f.clock.advance(600_000);
+    assert_eq!(core.poll_budget(), Budget::Normal, "the window reset");
+    core.shutdown();
+}
+
+#[tokio::test]
+async fn one_warning_per_rate_limit_episode_names_the_limit_and_the_spenders() {
+    let (log, _guard) = capture_lines();
+    let f = fixtures();
+    *f.host.call_sites.lock().unwrap() = vec![
+        CallSiteStat {
+            site: "query repository.reviewThreads".into(),
+            requests: 40,
+            not_modified: 0,
+            errors: 0,
+            points: 1_040,
+        },
+        CallSiteStat {
+            site: "GET repos/{owner}/{repo}/pulls/{n}".into(),
+            requests: 300,
+            not_modified: 290,
+            errors: 0,
+            points: 10,
+        },
+    ];
+    *f.host.rate_status.lock().unwrap() = Some(RateStatus {
+        remaining: 0,
+        limit: 5_000,
+        reset_at: 9_000_000,
+    });
+    let (core, _recv, _pr) = opened(&f).await;
+
+    let limited = || {
+        core.note_host::<()>(&Err(HostError::RateLimited {
+            reset_at: 9_000_000,
+        }))
+    };
+    limited();
+    limited();
+    limited();
+    let lines = log.matching("host.rate_limited");
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    let line = &lines[0];
+    assert!(line.contains("limit=\"primary\""), "{line}");
+    assert!(line.contains("reset_at=9000000"), "{line}");
+    assert!(
+        line.contains("query repository.reviewThreads x40 (0 not modified) 1040pt"),
+        "{line}"
+    );
+    assert!(
+        line.contains("pulls/{n} x300 (290 not modified) 10pt"),
+        "{line}"
+    );
+
+    // A read that gets through ends the episode; the next limit warns again.
+    core.note_host(&Ok(()));
+    limited();
+    assert_eq!(log.matching("host.rate_limited").len(), 2);
+    core.shutdown();
+}
+
+#[tokio::test]
+async fn the_inbox_waits_for_the_reset_after_a_limit() {
+    let f = fixtures();
+    let reset = f.clock_now() + 300_000;
+    f.host
+        .push_changed_since(Err(HostError::RateLimited { reset_at: reset }));
+    let (core, _recv) = Core::start(f.deps());
+    wait_until(|| f.host.changed_since_calls.load(Ordering::SeqCst) == 1).await;
+    wait_until(|| core.0.host_health.lock().unwrap().1 == Some(reset)).await;
+
+    for _ in 0..8 {
+        f.clock.advance(30_000);
+        settle().await;
+    }
+    assert_eq!(
+        f.host.changed_since_calls.load(Ordering::SeqCst),
+        1,
+        "240 s in, 60 s short of the reset"
+    );
+    f.clock.advance(60_000);
+    wait_until(|| f.host.changed_since_calls.load(Ordering::SeqCst) == 2).await;
+    core.shutdown();
+}

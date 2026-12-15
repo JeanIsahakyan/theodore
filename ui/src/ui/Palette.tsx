@@ -34,6 +34,7 @@ import {
   Gear,
   Keyboard,
   LayoutColumns,
+  TextIndent,
   LayoutSideContentLeft,
   ListCheck,
   Moon,
@@ -388,6 +389,13 @@ export const CommandMenu = observer(function CommandMenu() {
           },
           {
             group: 'This PR',
+            label: ui.hideWhitespace ? 'Show whitespace' : 'Hide whitespace',
+            icon: <TextIndent />,
+            keys: 'W',
+            run: () => ui.toggleHideWhitespace(),
+          },
+          {
+            group: 'This PR',
             label: 'Ask the agent or run a skill',
             icon: <Sparkles />,
             keys: '/',
@@ -676,7 +684,7 @@ export const CommandMenu = observer(function CommandMenu() {
       group: 'General',
       label: 'Keyboard shortcuts',
       icon: <Keyboard />,
-      keys: '?',
+      keys: '⌘/',
       run: () => ui.openModal('help'),
     },
     {
@@ -725,6 +733,13 @@ export function useGlobalKeys() {
       if ((e.metaKey || e.ctrlKey) && latinKey(e) === 'k') {
         if (ui.modal === 'cmdk') ui.closeModal();
         else ui.openModal('cmdk');
+      } else if (
+        (e.metaKey || e.ctrlKey) &&
+        (e.code === 'Slash' || e.key === '/')
+      ) {
+        // ⌘/: the shortcuts sheet (Help → Keyboard Shortcuts), a toggle.
+        if (ui.modal === 'help') ui.closeModal();
+        else if (!ui.modal) ui.openModal('help');
       } else if (!ui.modal && (e.metaKey || e.ctrlKey) && latinKey(e) === 'f') {
         // GitHub #77: search the list that's "current" for this route.
         // `null` leaves the key alone — a diff/text view, or nowhere to

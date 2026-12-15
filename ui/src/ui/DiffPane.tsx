@@ -84,6 +84,7 @@ import {
   setFileViewed,
 } from '../actions';
 import { useRootStore, useUi } from '../stores/context';
+import { hunkAnchor } from './diffSelection';
 import { lineAskKey, type LineAsk } from '../stores/EphemeralStore';
 import type { ModelRows } from '../sync/types';
 import { Btn, Spinner } from './bits';
@@ -109,6 +110,8 @@ import {
 import { nextReviewableGroup } from './review/groups';
 import { diffFiles, isCollapsed, showsOnlyOutliers } from './review/hunks';
 import { InterdiffPanel } from './review/InterdiffPanel';
+import { useWhitespace } from './review/useWhitespace';
+import { hiddenWhitespaceCount, hideWhitespace } from './review/whitespace';
 import { interdiffByHunk, interdiffView } from './review/interdiff';
 import { SymbolPeek, type SymbolPeekTarget } from './SymbolPeek';
 import { CodeHoverHost } from './symbols/CodeHoverHost';
@@ -483,7 +486,7 @@ export const DiffPane = observer(function DiffPane({
   // The same call `Review`'s J/K steps through, so focus only ever lands
   // on what's rendered here, in this order.
   const sinceShown = sinceOnly && since ? since : null;
-  const files = useMemo(
+  const viewFiles = useMemo(
     () =>
       diffFiles(rev, { mode: mode.mode, file: mode.file }, group ?? null, {
         since: sinceShown,
@@ -491,6 +494,23 @@ export const DiffPane = observer(function DiffPane({
         hiddenShown,
       }),
     [rev, mode.mode, mode.file, group, sinceShown, allEdits, hiddenShown],
+  );
+  // "Hide whitespace": `diffFiles`' last filter, applied here on its own so
+  // the note can count what it hid from this view.
+  const whitespace = useWhitespace(pr, rev);
+  const files = useMemo(
+    () =>
+      whitespace
+        ? hideWhitespace(viewFiles, whitespace.mask, whitespace.pinned)
+        : viewFiles,
+    [viewFiles, whitespace],
+  );
+  const whitespaceHidden = useMemo(
+    () =>
+      whitespace
+        ? hiddenWhitespaceCount(viewFiles, whitespace.mask, whitespace.pinned)
+        : 0,
+    [viewFiles, whitespace],
   );
 
   // The other groups each file also has hunks in ("also in …" in its
@@ -602,6 +622,21 @@ export const DiffPane = observer(function DiffPane({
               </Alert.Description>
             </Alert.Content>
           </Alert>
+        )}
+        {whitespaceHidden > 0 && (
+          <div className="whitespace-note mb-4 flex items-center gap-3 rounded-2xl border border-dashed border-separator px-3.5 py-2 text-sm text-muted">
+            <span className="flex-1">
+              {plural(
+                whitespaceHidden,
+                'whitespace-only change',
+                'whitespace-only changes',
+              )}{' '}
+              hidden.
+            </span>
+            <Btn tone="ghost" onPress={() => ui.toggleHideWhitespace(false)}>
+              Show
+            </Btn>
+          </div>
         )}
         {mode.mode === 'groups' && mode.group && (
           <GroupCard
@@ -1905,8 +1940,11 @@ function lineSlice(
 function openHunkMenu(
   e: React.MouseEvent,
   store: ReturnType<typeof useRootStore>,
-  { pr, path, h, actions }: HunkProps,
+  { pr, rev, path, h, actions }: HunkProps,
 ) {
+  // The whole hunk goes with the question as `about`, so the agent gets
+  // its lines (issue #309: "about the hunk at …" used to reach it alone).
+  const anchor = hunkAnchor(rev, path, h);
   contextMenuHandler(store.ui, (): ContextMenuItem[] => [
     {
       id: 'mark-read',
@@ -1924,7 +1962,7 @@ function openHunkMenu(
               void askPending(store, {
                 pr,
                 question: `about the hunk at ${path}:${h.new_start}`,
-                about: null,
+                about: anchor,
                 group: null,
                 agent: null,
               }).catch(() => {
@@ -2224,6 +2262,10 @@ const Line = memo(function Line(props: LineProps) {
         // For the hover (`CodeHoverHost`): head-side lines only.
         data-path={l.new_no != null ? path : undefined}
         data-line={l.new_no ?? undefined}
+        // For "Ask agent about selection" (`selectionAnchor`): both sides.
+        data-file={path}
+        data-old={l.old_no ?? undefined}
+        data-new={l.new_no ?? undefined}
         onClick={(e) => {
           if (!(e.metaKey || e.ctrlKey)) return;
           const at = symbolAt(e);

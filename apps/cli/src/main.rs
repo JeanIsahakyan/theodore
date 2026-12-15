@@ -108,6 +108,8 @@ async fn run_eval(args: eval::EvalArgs) -> anyhow::Result<()> {
         agent: agent_id,
         model: args.model.clone(),
         stream: args.stream,
+        // As the app: its preview groups go out before the agent answers.
+        preview: args.stream,
         ..Default::default()
     };
     if let Some(max_chars) = args.max_chars {

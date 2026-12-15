@@ -165,9 +165,17 @@ export class OrgHub implements DurableObject {
     );
     this.telemetry = telemetryFor(env);
     const log = this.telemetry.log.child({ component: 'org_hub' });
+    // Every statement's rows written, summed: the hub's meter reads it
+    // around each op (src/fleet/meter.ts).
+    let written = 0;
     const sql = {
-      exec: (q: string, ...b: (string | number | null)[]) =>
-        ctx.storage.sql.exec(q, ...b).toArray() as Record<string, unknown>[],
+      exec: (q: string, ...b: (string | number | null)[]) => {
+        const cursor = ctx.storage.sql.exec(q, ...b);
+        const rows = cursor.toArray() as Record<string, unknown>[];
+        written += cursor.rowsWritten;
+        return rows;
+      },
+      written: () => written,
     };
     this.plans = new PlanGate({
       planLimits: planLimitsFor(env),

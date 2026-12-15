@@ -5,7 +5,13 @@ import { setTransport } from '../../core/transport';
 import { RootStore } from '../../stores/RootStore';
 import { RootStoreProvider } from '../../stores/context';
 import { FakeTransport } from '../../test/fakeTransport';
-import { HOVER_CLOSE_MS, HOVER_OPEN_MS, Island } from './Island';
+import {
+  AVOID_GAP,
+  HOVER_CLOSE_MS,
+  HOVER_OPEN_MS,
+  Island,
+  liftOver,
+} from './Island';
 import {
   RESTART_POLL_MS,
   pauseWarning,
@@ -13,6 +19,12 @@ import {
   waitingText,
 } from './islandUpdate';
 import type { Space } from '../../gen/contract';
+
+// Node's fs, typed here: the ui's tsconfig has no node types.
+const fs = (await import('node' + ':fs')) as {
+  readFileSync(path: string, encoding: 'utf8'): string;
+};
+const css = fs.readFileSync('src/styles.css', 'utf8');
 
 const space = (over: Partial<Space>): Space => ({
   id: 's1',
@@ -345,5 +357,103 @@ describe('the island', () => {
     expect(card.getAttribute('aria-hidden')).toBe('false');
     expect(card.textContent).toContain('Docs site needs an answer');
     expect(card.textContent).toContain(detail);
+  });
+});
+
+describe('one bottom pill', () => {
+  const mountIsland = async () => {
+    m = await mount(
+      <RootStoreProvider store={store}>
+        <Island />
+      </RootStoreProvider>,
+    );
+  };
+  const downloading = () =>
+    store.ephemeral.setAppInfo({
+      version: '0.1.6',
+      commit: 'abc',
+      build_env: 'production',
+      built_at: 0,
+      channel: 'stable',
+      update: { version: '0.1.7', notes: '', downloaded: false },
+    });
+
+  it('a found update is the pill: available, downloading, no restart yet', async () => {
+    downloading();
+    await mountIsland();
+    const p = m!.host.querySelector('.island-pill.update-downloading');
+    expect(p?.textContent).toContain('0.1.7');
+    expect(p?.textContent).toContain('Downloading…');
+    expect(button(/restart to update/i)).toBeUndefined();
+    // Installed: the same pill offers the restart.
+    await act(async () => {
+      store.ephemeral.setUpdate({
+        version: '0.1.7',
+        notes: '',
+        downloaded: true,
+      });
+    });
+    expect(m!.host.querySelector('.island-pill.update-ready')).not.toBeNull();
+    expect(button(/restart to update/i)).toBeDefined();
+  });
+
+  it('merges the update with notices into one pill, the update a row of its card', async () => {
+    downloading();
+    await mountIsland();
+    await act(async () => {
+      store.notify({
+        kind: 'question',
+        space: 'q',
+        title: 'Q needs an answer',
+      });
+    });
+    // One island, one pill: the update counts as a note.
+    expect(m!.host.querySelectorAll('.island')).toHaveLength(1);
+    expect(m!.host.querySelectorAll('.island-pill')).toHaveLength(1);
+    expect(pill()?.textContent).toContain('1 needs an answer · 1 note');
+    await click(pill());
+    const rows = [...m!.host.querySelectorAll('.island-row')];
+    expect(rows.map((r) => r.getAttribute('data-kind'))).toEqual([
+      'question',
+      'info',
+    ]);
+    expect(rows[1]?.classList.contains('update-downloading')).toBe(true);
+  });
+
+  it('sits at the bottom and opens its card upward, over the page', () => {
+    const rule = (sel: string) =>
+      css.match(
+        new RegExp(`\\n${sel.replace('.', '\\.')} \\{([^}]*)\\}`),
+      )?.[1] ?? '';
+    expect(rule('.island')).toMatch(/bottom:/);
+    expect(rule('.island')).toMatch(/safe-area-inset-bottom/);
+    expect(rule('.island')).not.toMatch(/\btop:/);
+    expect(rule('.island-pop')).toMatch(/bottom: 100%/);
+    expect(rule('.island-pop')).toMatch(/position: absolute/);
+    expect(rule('.island-pop-card')).toMatch(/transform-origin: bottom center/);
+  });
+
+  it('lifts above the composer and the hints bar docked under it', () => {
+    const band = { left: 400, right: 700 };
+    const vh = 800;
+    // Nothing docked: the CSS minimum.
+    expect(liftOver([], band, vh)).toBe(0);
+    // The hints bar (32 px) and the composer above it, under the pill.
+    const hints = { top: 768, bottom: 800, left: 0, right: 1100 };
+    const composer = { top: 680, bottom: 760, left: 300, right: 800 };
+    expect(liftOver([hints], band, vh)).toBe(32 + AVOID_GAP);
+    expect(liftOver([hints, composer], band, vh)).toBe(120 + AVOID_GAP);
+    // Off to the side, hidden (no height), or mid-page: ignored.
+    expect(
+      liftOver(
+        [
+          { top: 680, bottom: 760, left: 0, right: 300 },
+          { top: 0, bottom: 0, left: 0, right: 1100 },
+          { top: 200, bottom: 300, left: 300, right: 800 },
+        ],
+        band,
+        vh,
+      ),
+    ).toBe(0);
   });
 });

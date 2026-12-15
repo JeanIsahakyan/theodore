@@ -6,7 +6,8 @@ import { useEffect } from 'react';
 import { Surface } from '@heroui/react';
 import { observer } from 'mobx-react-lite';
 import { useRootStore, useUi } from '../stores/context';
-import { ask } from '../actions';
+import { ask, referenceLine } from '../actions';
+import { selectionAnchor } from './diffSelection';
 import { ColorPreviewHost } from './ColorPreview';
 import { ContextMenuHost, useContextMenu } from './ContextMenu';
 import { Inbox } from './List';
@@ -105,9 +106,24 @@ function useRootContextMenu() {
           isDisabled: ui.route.name !== 'review',
           onAction: () => {
             if (ui.route.name !== 'review') return;
+            const pr = ui.route.pr;
+            // Lines of the diff: they go to the AI panel's composer as the
+            // lines asked about, for you to type the question (issue #309).
+            const head = store.models.prSummaries.get(pr)?.head_sha;
+            const anchor = head
+              ? selectionAnchor(document.getSelection(), head)
+              : null;
+            if (anchor) return referenceLine(store, pr, anchor);
+            // Any other text: asked about as a quote, not sent as if it
+            // were the question itself.
+            const quote = text
+              .trim()
+              .split('\n')
+              .map((l) => `> ${l}`)
+              .join('\n');
             void ask(store, {
-              pr: ui.route.pr,
-              question: text,
+              pr,
+              question: `Explain this part of the PR:\n\n${quote}`,
               about: null,
               group: null,
               agent: null,
@@ -206,7 +222,10 @@ export const App = observer(function App() {
             store.ephemeral.hostStatus,
             Date.now(),
           ) !== null && (
-            <div className="status-strip flex shrink-0 justify-center border-t border-separator px-4 py-1.5">
+            <div
+              data-island-avoid
+              className="status-strip flex shrink-0 justify-center border-t border-separator px-4 py-1.5"
+            >
               <StatusBanners />
             </div>
           )}
@@ -217,7 +236,7 @@ export const App = observer(function App() {
       <SharingPrompt />
       <ContextMenuHost />
       <ColorPreviewHost />
-      {/* Every notice, the update included: one pill, top centre. */}
+      {/* Every notice, the update included: one pill, bottom centre. */}
       <Island />
       {welcome && <Welcome />}
     </div>

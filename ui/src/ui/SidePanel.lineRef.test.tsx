@@ -40,6 +40,9 @@ beforeEach(async () => {
   const rev = revision();
   store = new RootStore();
   seed(store, rev);
+  // Warm, as the review page leaves it: the chip's snippet reads it.
+  store.revisions.get(`${PR}@${rev.head}`, async () => rev);
+  await new Promise((r) => setTimeout(r, 0));
   host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
@@ -156,6 +159,19 @@ describe('referencing a diff line in the AI composer', () => {
     );
     expect(chip()?.textContent).not.toContain('file0.ts:2');
     expect(box().value).toBe('why?');
+  });
+
+  it('quotes the referenced lines under the chip: what the AI gets (#309)', async () => {
+    await act(async () => lineAi(3).click());
+    const a = store.ephemeral.lineRefs.get(PR)!;
+    const line = revision().files[0]!.hunks[0]!.lines.find(
+      (l) => l.new_no === a.line && l.kind !== 'del',
+    )!;
+    const snippet = chip()!.querySelector('.line-snippet');
+    expect(snippet?.getAttribute('aria-label')).toBe(
+      'lines sent with the question',
+    );
+    expect(snippet?.textContent).toContain(line.text);
   });
 
   it('clicking the chip asks the diff for that line', async () => {

@@ -3728,6 +3728,33 @@ async fn mirrored_space(f: &Fixtures, reply: &str) -> (Core, Receivers, String) 
     (core, recv, local)
 }
 
+/// Waits until the observer handled every sync frame published so far;
+/// when the next row it holds back is due.
+async fn observed(core: &Core) -> Option<i64> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    core.fleet_observe(crate::usecases::fleet_host::ObserverCmd::Barrier(tx));
+    rx.await.unwrap()
+}
+
+/// Every mirrored row changed so far is sent: the clock moves to when each
+/// held row is due, and the observer's own timer sends it. A test that moves
+/// the clock once instead races the observer: a row sent just after the move
+/// holds the next change back until a time that never comes.
+async fn mirrored(f: &Fixtures, core: &Core) {
+    let deadline = tokio::time::Instant::now() + WAIT;
+    while let Some(due) = observed(core).await {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "a held row never went"
+        );
+        let wait = due - f.clock.now();
+        if wait > 0 {
+            f.clock.advance(wait);
+        }
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+}
+
 /// Sets the space row's `title` through a sync frame, as any write does.
 async fn retitle(core: &Core, local: &str, title: &str) {
     core.apply(vec![theodore_ports::NewAction {
@@ -3754,15 +3781,13 @@ async fn a_hosted_space_mirrors_its_rows_after_started_with_ids_rewritten() {
             .any(|(_, m, id, _)| m == models::SPACE && id == "rs_1")
     );
     assert_eq!(goal_mirror(&f).unwrap()["pr"], "space:rs_1");
-    // Changed again within the second: held, then only the latest goes.
+    // Changed again within its interval: held, then only the latest goes.
     assert_eq!(space_mirrors(&f), 1);
     retitle(&core, &local, "First").await;
     retitle(&core, &local, "Last").await;
-    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert!(observed(&core).await.is_some());
     assert_eq!(space_mirrors(&f), 1);
-    f.clock.advance(1000);
-    wait_until("the held space row", || space_mirrors(&f) == 2).await;
-    tokio::time::sleep(Duration::from_millis(50)).await;
+    mirrored(&f, &core).await;
     assert_eq!(space_mirrors(&f), 2);
     let row = last_mirror(&f, "rs_1", models::SPACE, "rs_1")
         .unwrap()
@@ -3795,10 +3820,12 @@ async fn a_hosted_space_mirrors_its_rows_after_started_with_ids_rewritten() {
         assert!(!data.unwrap_or_default().to_string().contains(&local_ref));
     }
     // A pass over everything with nothing new sends nothing again.
+    mirrored(&f, &core).await;
     let before = mirrors(&f, "rs_1").len();
-    f.clock.advance(1000);
+    f.clock
+        .advance(crate::usecases::fleet_mirror::KEPT_EVERY_MS);
     core.fleet_observe(crate::usecases::fleet_host::ObserverCmd::PassAll);
-    tokio::time::sleep(Duration::from_millis(50)).await;
+    mirrored(&f, &core).await;
     assert_eq!(mirrors(&f, "rs_1").len(), before);
 }
 
@@ -3807,14 +3834,10 @@ async fn the_journal_keeps_only_the_latest_mirror_of_a_row_in_seq_order() {
     let f = fixtures();
     let (core, _recv, local) = mirrored_space(&f, "done").await;
     for title in ["a", "b"] {
-        f.clock.advance(1000);
         retitle(&core, &local, title).await;
-        wait_until("the space row", || {
-            last_mirror(&f, "rs_1", models::SPACE, "rs_1")
-                .flatten()
-                .is_some_and(|r| r["title"] == title)
-        })
-        .await;
+        mirrored(&f, &core).await;
+        let row = last_mirror(&f, "rs_1", models::SPACE, "rs_1").flatten();
+        assert_eq!(row.unwrap()["title"], title);
     }
     assert!(space_mirrors(&f) >= 3);
     let journal = f.store.fleet_journal_since("rs_1", 0, 2000).unwrap();
@@ -3857,7 +3880,6 @@ async fn the_journal_keeps_only_the_latest_mirror_of_a_row_in_seq_order() {
 async fn a_deleted_chat_row_is_mirrored_as_none() {
     let f = fixtures();
     let (core, _recv, local) = mirrored_space(&f, "done").await;
-    f.clock.advance(1000);
     let goal = f
         .store
         .query(models::CHAT_MESSAGE, "pr", &format!("space:{local}"))
@@ -3874,19 +3896,19 @@ async fn a_deleted_chat_row_is_mirrored_as_none() {
     }])
     .await
     .unwrap();
-    f.clock.advance(1000);
-    wait_until("the delete", || {
-        last_mirror(&f, "rs_1", models::CHAT_MESSAGE, &goal) == Some(None)
-    })
-    .await;
+    mirrored(&f, &core).await;
+    assert_eq!(
+        last_mirror(&f, "rs_1", models::CHAT_MESSAGE, &goal),
+        Some(None)
+    );
 }
 
 #[tokio::test]
 async fn a_row_over_the_limit_goes_cut_with_a_note() {
     let f = fixtures();
     let big = "word ".repeat(30_000);
-    let (_core, _recv, _local) = mirrored_space(&f, &big).await;
-    f.clock.advance(1000);
+    let (core, _recv, _local) = mirrored_space(&f, &big).await;
+    mirrored(&f, &core).await;
     let note = "… (cut, full text on mac2)";
     wait_until("the reply, cut", || {
         mirrors(&f, "rs_1").iter().any(|(_, _, _, d)| {

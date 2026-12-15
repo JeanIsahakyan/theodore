@@ -198,4 +198,45 @@ describe('GroupsPane during a streamed grouping', () => {
     expect(stopped?.textContent).toContain('agent crashed');
     expect(stopped?.textContent).toContain('regroup to finish it');
   });
+
+  // Issue #162: no empty wait. Before anything is shown the status says
+  // how many changes are being grouped; preview groups are marked as a
+  // first cut and the running row counts what the agent has placed.
+  it('names the change count, then marks preview groups until the agent replaces them', async () => {
+    const store = seed();
+    m = await mount(pane(store));
+    expect(m.host.textContent).toContain(
+      'Grouping 3 changes… first groups in a moment',
+    );
+
+    put(store, {
+      rev: HEAD,
+      groups: [g('preview:1', ['ha', 'hb', 'hc'])],
+      in_progress: true,
+    });
+    expect(titles()).toEqual(['Group preview:1']);
+    expect(m.host.querySelectorAll('.grp-preview')).toHaveLength(1);
+    expect(m.host.querySelector('.grouping-more')?.textContent).toContain(
+      'Grouping… 0 of 3 changes placed',
+    );
+
+    put(store, {
+      rev: HEAD,
+      groups: [g('g1', ['ha']), g('preview:1', ['hb', 'hc'])],
+      in_progress: true,
+    });
+    expect(titles()).toEqual(['Group g1', 'Group preview:1']);
+    expect(m.host.querySelectorAll('.grp-preview')).toHaveLength(1);
+    expect(m.host.querySelector('.grouping-more')?.textContent).toContain(
+      'Grouping… 1 of 3 changes placed',
+    );
+
+    put(store, {
+      rev: HEAD,
+      groups: [g('g1', ['ha']), g('g2', ['hb', 'hc'])],
+    });
+    expect(titles()).toEqual(['Group g1', 'Group g2']);
+    expect(m.host.querySelector('.grp-preview')).toBeNull();
+    expect(m.host.querySelector('.grouping-more')).toBeNull();
+  });
 });

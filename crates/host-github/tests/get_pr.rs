@@ -159,6 +159,19 @@ const RUNS: &str =
     "/repos/acme/widgets/commits/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/check-runs";
 const STATUS: &str = "/repos/acme/widgets/commits/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/status";
 
+/// The checks-only query answers `pr_checks_pending.json`.
+async fn mount_checks_only(s: &support::Servers) {
+    Mock::given(method("POST"))
+        .and(path("/"))
+        .and(support::ChecksOnlyQuery)
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(support::fixture("pr_checks_pending.json")),
+        )
+        .with_priority(1)
+        .mount(&s.graphql)
+        .await;
+}
+
 async fn mount_detail(s: &support::Servers) {
     for (needle, file) in [
         ("statusCheckRollup", "pr_core.json"),
@@ -224,11 +237,13 @@ fn modified(f: Fetched<theodore_domain::PrDetail>) -> String {
 /// The QA report: CI finished, GitHub showed `test` passing, the Checks tab
 /// stayed empty — the PR resource doesn't change when a check does, so its
 /// 304 hid it. The head's check runs are asked too, and their change alone
-/// refetches the detail; once nothing moved it's 304s and no GraphQL.
+/// refreshes the checks (one small query, not the whole detail); once
+/// nothing moved it's 304s and no GraphQL.
 #[tokio::test]
-async fn a_check_finishing_refetches_though_the_pr_is_unchanged() {
+async fn a_check_finishing_refreshes_the_checks_though_the_pr_is_unchanged() {
     let s = support::servers().await;
     mount_detail(&s).await;
+    mount_checks_only(&s).await;
     mount_fresh(&s, PULL, "\"p1\"", json!({ "head": { "sha": HEAD } })).await;
     mount_cond(&s, PULL, "\"p1\"", 304, None).await;
     mount_fresh(&s, RUNS, "\"r1\"", json!({ "check_runs": [] })).await;
@@ -240,14 +255,35 @@ async fn a_check_finishing_refetches_though_the_pr_is_unchanged() {
     let first = modified(s.adapter.get_pr(&pr(), None).await.unwrap());
     let fetched_once = graphql_calls(&s).await;
     assert!(fetched_once > 0);
+    s.clock.advance(60_000);
 
-    // Only the check runs moved (`r1` → `r2`): a fresh detail.
-    let second = modified(s.adapter.get_pr(&pr(), Some(&first)).await.unwrap());
-    assert!(
-        graphql_calls(&s).await > fetched_once,
-        "the detail is refetched"
+    // The checks were all done, so they are re-probed once the idle
+    // minute is up. Only the check runs moved (`r1` → `r2`): fetched,
+    // not the PR, its files and its threads.
+    let Fetched::Modified {
+        etag: second_etag,
+        value: second_detail,
+    } = s.adapter.get_pr(&pr(), Some(&first)).await.unwrap()
+    else {
+        panic!("expected Modified");
+    };
+    let second = second_etag.unwrap();
+    assert_eq!(
+        graphql_calls(&s).await,
+        fetched_once + 1,
+        "one checks-only query"
     );
     assert_ne!(first, second);
+    assert_eq!(second_detail.summary.checks, CheckRollup::Pending);
+    assert_eq!(second_detail.checks[0].status, CheckStatus::Pending);
+    assert_eq!(
+        second_detail.summary.title, "Add feature X",
+        "the rest is kept"
+    );
+    assert!(
+        !second_detail.threads.is_empty(),
+        "threads are not refetched, and not lost"
+    );
 
     // Nothing moved: three 304s, no GraphQL.
     let fetched_twice = graphql_calls(&s).await;
@@ -255,8 +291,64 @@ async fn a_check_finishing_refetches_though_the_pr_is_unchanged() {
     assert!(matches!(third, Fetched::NotModified));
     assert_eq!(graphql_calls(&s).await, fetched_twice);
     assert_eq!(requests_to(&s.rest, PULL).await, 3);
+    // A pending check keeps being asked about on every poll.
     assert_eq!(requests_to(&s.rest, RUNS).await, 3);
     assert_eq!(requests_to(&s.rest, STATUS).await, 3);
+}
+
+/// Checks that all finished are not probed on every 15 s poll: an idle PR
+/// costs the one conditional GET of the PR itself, and the checks are asked
+/// again once a minute.
+#[tokio::test]
+async fn finished_checks_are_probed_once_a_minute_not_every_poll() {
+    let s = support::servers().await;
+    mount_detail(&s).await; // pr_core.json: every check passed
+    mount_fresh(&s, PULL, "\"p1\"", json!({ "head": { "sha": HEAD } })).await;
+    mount_cond(&s, PULL, "\"p1\"", 304, None).await;
+    mount_fresh(&s, RUNS, "\"r1\"", json!({ "check_runs": [] })).await;
+    mount_cond(&s, RUNS, "\"r1\"", 304, None).await;
+    mount_fresh(&s, STATUS, "\"s1\"", json!({ "statuses": [] })).await;
+    mount_cond(&s, STATUS, "\"s1\"", 304, None).await;
+
+    let first = modified(s.adapter.get_pr(&pr(), None).await.unwrap());
+    assert_eq!(requests_to(&s.rest, RUNS).await, 1);
+
+    // Four 15 s polls: the PR is asked each time, the checks not at all.
+    for _ in 0..3 {
+        s.clock.advance(15_000);
+        let again = s.adapter.get_pr(&pr(), Some(&first)).await.unwrap();
+        assert!(matches!(again, Fetched::NotModified));
+    }
+    assert_eq!(requests_to(&s.rest, PULL).await, 4);
+    assert_eq!(requests_to(&s.rest, RUNS).await, 1, "idle: no check probes");
+    assert_eq!(requests_to(&s.rest, STATUS).await, 1);
+
+    // A minute on, they are asked again.
+    s.clock.advance(20_000);
+    let again = s.adapter.get_pr(&pr(), Some(&first)).await.unwrap();
+    assert!(matches!(again, Fetched::NotModified));
+    assert_eq!(requests_to(&s.rest, RUNS).await, 2);
+    assert_eq!(requests_to(&s.rest, STATUS).await, 2);
+}
+
+/// A push (the PR resource changed) is a full refetch, checks or not.
+#[tokio::test]
+async fn a_push_refetches_the_whole_detail() {
+    let s = support::servers().await;
+    mount_detail(&s).await;
+    mount_checks_only(&s).await;
+    mount_fresh(&s, PULL, "\"p1\"", json!({ "head": { "sha": HEAD } })).await;
+    mount_cond(&s, PULL, "\"p1\"", 200, Some("\"p2\"")).await;
+    mount_fresh(&s, RUNS, "\"r1\"", json!({ "check_runs": [] })).await;
+    mount_fresh(&s, STATUS, "\"s1\"", json!({ "statuses": [] })).await;
+
+    let first = modified(s.adapter.get_pr(&pr(), None).await.unwrap());
+    let before = graphql_calls(&s).await;
+    modified(s.adapter.get_pr(&pr(), Some(&first)).await.unwrap());
+    assert!(
+        graphql_calls(&s).await >= before + 3,
+        "core, files and threads"
+    );
 }
 
 /// A plain commit status (a CI reporting through the statuses API, not
@@ -265,6 +357,7 @@ async fn a_check_finishing_refetches_though_the_pr_is_unchanged() {
 async fn a_commit_status_moving_refetches_too() {
     let s = support::servers().await;
     mount_detail(&s).await;
+    mount_checks_only(&s).await;
     mount_fresh(&s, PULL, "\"p1\"", json!({ "head": { "sha": HEAD } })).await;
     mount_cond(&s, PULL, "\"p1\"", 304, None).await;
     mount_fresh(&s, RUNS, "\"r1\"", json!({ "check_runs": [] })).await;
@@ -274,6 +367,7 @@ async fn a_commit_status_moving_refetches_too() {
 
     let first = modified(s.adapter.get_pr(&pr(), None).await.unwrap());
     let before = graphql_calls(&s).await;
+    s.clock.advance(60_000);
     modified(s.adapter.get_pr(&pr(), Some(&first)).await.unwrap());
     assert!(graphql_calls(&s).await > before);
 }
@@ -317,4 +411,47 @@ async fn a_bare_etag_is_a_full_fetch() {
 
     let got = s.adapter.get_pr(&pr(), Some("\"p1\"")).await.unwrap();
     assert!(matches!(got, Fetched::Modified { .. }));
+}
+
+/// The adapter counts what it asks (per endpoint template / GraphQL
+/// operation) and reports the quota the host last quoted: what the app's
+/// budget and the rate-limit warning read.
+#[tokio::test]
+async fn the_adapter_counts_calls_per_site_and_reports_the_quota() {
+    use theodore_ports::HostAdapter;
+
+    let s = support::servers().await;
+    Mock::given(method("GET"))
+        .and(path(PULL))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .insert_header("etag", "\"p1\"")
+                .insert_header("x-ratelimit-limit", "5000")
+                .insert_header("x-ratelimit-remaining", "300")
+                .insert_header("x-ratelimit-reset", "4102444800")
+                .set_body_json(json!({ "head": { "sha": HEAD } })),
+        )
+        .mount(&s.rest)
+        .await;
+    mount_detail(&s).await;
+    mount_fresh(&s, RUNS, "\"r1\"", json!({ "check_runs": [] })).await;
+    mount_fresh(&s, STATUS, "\"s1\"", json!({ "statuses": [] })).await;
+    modified(s.adapter.get_pr(&pr(), None).await.unwrap());
+
+    let sites = s.adapter.call_sites(None);
+    let names: Vec<&str> = sites.iter().map(|c| c.site.as_str()).collect();
+    for expected in [
+        "GET repos/{owner}/{repo}/pulls/{n}",
+        "GET repos/{owner}/{repo}/commits/{sha}/check-runs",
+        "GET repos/{owner}/{repo}/commits/{sha}/status",
+        "query repository.files",
+        "query repository.reviewThreads",
+    ] {
+        assert!(names.contains(&expected), "{expected} in {names:?}");
+    }
+    assert!(sites.iter().all(|c| c.requests == 1 && c.points == 1));
+
+    let quota = s.adapter.rate_status().expect("the headers were seen");
+    assert_eq!((quota.remaining, quota.limit), (300, 5_000));
+    assert!(quota.is_low(), "300 of 5000 is under a tenth");
 }

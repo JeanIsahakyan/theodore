@@ -444,15 +444,19 @@ impl Core {
             self.team_set_view(TeamView::off());
             return Ok(());
         };
-        let upgrade = self
-            .0
-            .team
-            .upgrade_url
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .clone();
+        // Read when the view is built, not before the awaits below: a plan
+        // refusal landing meanwhile (`team_create`) must not be overwritten
+        // by a sync that started before it.
+        let upgrade = || {
+            self.0
+                .team
+                .upgrade_url
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .clone()
+        };
         if ctx.personal {
-            self.team_set_view(view_of(&ctx, None, false, upgrade));
+            self.team_set_view(view_of(&ctx, None, false, upgrade()));
             return Ok(());
         }
         let cached = self.team_cached(&ctx.org_id).await;
@@ -468,7 +472,7 @@ impl Core {
                     }
                     self.team_write_cache(&ctx.org_id, Some(c)).await;
                 }
-                self.team_set_view(view_of(&ctx, c.as_ref(), false, upgrade));
+                self.team_set_view(view_of(&ctx, c.as_ref(), false, upgrade()));
                 Ok(())
             }
             Ok(TeamFetched::NoTeam) => {
@@ -476,7 +480,7 @@ impl Core {
                     self.team_write_cache(&ctx.org_id, None).await;
                     self.team_materialize(&ctx.org_id, None).await;
                 }
-                self.team_set_view(view_of(&ctx, None, false, upgrade));
+                self.team_set_view(view_of(&ctx, None, false, upgrade()));
                 Ok(())
             }
             Ok(TeamFetched::State { state, etag }) => {
@@ -508,7 +512,7 @@ impl Core {
                 } else {
                     tracing::warn!(error.code = e.code(), "team state not synced: {e}");
                 }
-                self.team_set_view(view_of(&ctx, cached.as_ref(), true, upgrade));
+                self.team_set_view(view_of(&ctx, cached.as_ref(), true, upgrade()));
                 Err(team_err(e))
             }
         }

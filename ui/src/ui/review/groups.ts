@@ -7,6 +7,31 @@
  */
 import type { FileDiff, Group, HunkId } from '../../gen/contract';
 
+/** Ids of preview groups start with this (`PREVIEW_GROUP_PREFIX` in the
+ *  domain crate): a first cut by file, shown the moment a grouping run
+ *  starts and replaced as the agent's groups arrive (issue #162). */
+export const PREVIEW_GROUP_PREFIX = 'preview:';
+
+export const isPreviewGroup = (g: Pick<Group, 'id'>) =>
+  g.id.startsWith(PREVIEW_GROUP_PREFIX);
+
+/** "Grouping 107 changes…", while a run has shown nothing yet. */
+export function groupingStartText(changes: number): string {
+  if (changes <= 0) return 'Grouping changes by meaning…';
+  const what = changes === 1 ? '1 change' : `${changes} changes`;
+  return `Grouping ${what}… first groups in a moment`;
+}
+
+/** The running row under a grouping still in progress: how many of the
+ *  changes the agent's own groups hold so far. */
+export function groupingMoreText(groups: Group[], changes: number): string {
+  if (!groups.some(isPreviewGroup) || changes <= 0) return 'Grouping…';
+  const placed = groups
+    .filter((g) => !isPreviewGroup(g))
+    .reduce((n, g) => n + g.hunks.length, 0);
+  return `Grouping… ${Math.min(placed, changes)} of ${changes} changes placed`;
+}
+
 /** Groups restricted to this revision, in reading order: each group keeps
  *  only the hunks the revision has (an older grouping can name hunks a push
  *  removed), and a group left with none is dropped. A group with every hunk

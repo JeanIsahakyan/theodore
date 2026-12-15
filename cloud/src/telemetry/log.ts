@@ -50,6 +50,7 @@ export const REMOTE_INFO: ReadonlySet<string> = new Set([
   'fleet connected',
   'fleet disconnected',
   'fleet device adopted',
+  'fleet rows written',
   'fleet request',
   'push sent',
   'telemetry relayed',
