@@ -239,6 +239,9 @@ async fn an_unchanged_worktree_costs_no_network_and_no_write() {
     let f = fixtures();
     let (core, _r, project) = host_project(&f).await;
     let s = one_turn(&f, &core, &project, "Fix login").await;
+    // The turn's own trailing observation (it saw nothing to observe yet)
+    // must be over before the worktree "changes", or it would count here.
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
     see(&f, on(Some("fix-login"), "bbb"));
     pushed_to(&f, "fix-login", "bbb");
     observe(&core, &s).await;
