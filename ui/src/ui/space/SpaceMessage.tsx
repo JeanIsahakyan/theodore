@@ -18,6 +18,7 @@ import { PlanActions } from './SpacePlan';
 import { BackToHere } from './SpaceRewind';
 import { messageView, type MessageView } from './messageView';
 import { spaceTitle } from './spaces';
+import { openSpaceFile } from './openFile';
 import { MentionLinks } from './spaceMention';
 
 const NOTHING: MessageView = {
@@ -28,6 +29,7 @@ const NOTHING: MessageView = {
   planHere: false,
   back: false,
   check: null,
+  filesNote: null,
 };
 
 export const SpaceMessage = memo(
@@ -61,11 +63,11 @@ export const SpaceMessage = memo(
     const agent = m.author.kind === 'agent';
     const undoneReply = agent && v.undone;
     const onOpenFile = useCallback(
-      (path: string | null) => store.ephemeral.openSpaceChanges(spaceId, path),
+      (path: string | null) => openSpaceFile(store, spaceId, path),
       [store, spaceId],
     );
     return (
-      <FilePreviewScope space={spaceId} reply={m.id}>
+      <FilePreviewScope space={spaceId} reply={m.id} unreachable={v.filesNote}>
         <ChatMessage
           m={m}
           tagged={tagged}

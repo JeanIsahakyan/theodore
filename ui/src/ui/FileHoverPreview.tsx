@@ -61,6 +61,9 @@ export interface FilePreviewTarget {
   source: PreviewSource;
   /** What a key adds for the answer to hold: a reply's or a commit's id. */
   revision: string | null;
+  /** Why this space's files can't be read from here (it runs on another
+   *  device): shown instead of a preview, nothing is fetched. */
+  unreachable?: string | null;
 }
 
 const TargetContext = createContext<FilePreviewTarget | null>(null);
@@ -69,16 +72,23 @@ const TargetContext = createContext<FilePreviewTarget | null>(null);
 export function FilePreviewScope({
   space,
   reply,
+  unreachable = null,
   children,
 }: {
   space: string;
   /** `null`: the turn still running. */
   reply: string | null;
+  /** The space's files aren't on this device: why, for the chip's card. */
+  unreachable?: string | null;
   children: ReactNode;
 }) {
   const target = useMemo<FilePreviewTarget>(
-    () => ({ source: { kind: 'space', space, reply }, revision: reply }),
-    [space, reply],
+    () => ({
+      source: { kind: 'space', space, reply },
+      revision: reply,
+      unreachable,
+    }),
+    [space, reply, unreachable],
   );
   return <TargetContext value={target}>{children}</TargetContext>;
 }
@@ -434,6 +444,17 @@ function usePreview(
 }
 
 function PreviewCard({
+  path,
+  target,
+}: {
+  path: string;
+  target: FilePreviewTarget;
+}) {
+  if (target.unreachable) return <Gap path={path} text={target.unreachable} />;
+  return <LoadedCard path={path} target={target} />;
+}
+
+function LoadedCard({
   path,
   target,
 }: {
