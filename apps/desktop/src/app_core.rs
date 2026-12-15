@@ -689,6 +689,10 @@ impl CoreApi for AppCore {
     async fn outbox_pending(&self) -> bool {
         self.core.outbox_pending().await
     }
+    fn window_focused(&self, focused: bool) {
+        self.core.set_window_focused(focused);
+    }
+
     async fn pause_for_restart(
         &self,
         reason: theodore_contract::RestartReason,

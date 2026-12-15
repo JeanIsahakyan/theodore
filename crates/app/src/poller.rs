@@ -1,5 +1,5 @@
-//! Poller (plan §6.6): ETag polling of open PRs, cursor polling of the
-//! inbox. A new head runs the push pipeline: diff, classify, clear reads of
+//! Poller (plan §6.6): ETag polling of the PR on screen, cursor polling of
+//! the inbox (the only thing that watches the others). A new head runs the push pipeline: diff, classify, clear reads of
 //! changed hunks, dismiss their files, regroup (queued behind a run already
 //! going), wake `NextPush` snoozes.
 
@@ -21,10 +21,18 @@ use crate::usecases::review_config::{ConfigBase, ReviewSource};
 const INBOX_ERROR_RETRY_MS: i64 = 30_000;
 /// The inbox beat while the host quota is low (under a tenth left).
 const LOW_BUDGET_INBOX_POLL_MS: i64 = 5 * 60_000;
-const DEFAULT_INBOX_POLL_MS: i64 = 15_000;
-/// Your own open PRs: one search every three minutes, plus a conditional fetch for each
+/// The inbox looks at most this often with the window in front, whatever
+/// the host asks for (GitHub's notifications answer `x-poll-interval: 60`):
+/// a PR in the list does not need a fresher row than this.
+const INBOX_POLL_MS: i64 = 2 * 60_000;
+/// ... and this often with the window in the background.
+const UNFOCUSED_INBOX_POLL_MS: i64 = 5 * 60_000;
+/// The window coming back to the front has the inbox look again when its
+/// last look is older than this.
+const INBOX_REFOCUS_AFTER_MS: i64 = 30_000;
+/// Your own open PRs: one search every five minutes, plus a conditional fetch for each
 /// one it stopped returning.
-const AUTHORED_POLL_MS: i64 = 3 * 60_000;
+const AUTHORED_POLL_MS: i64 = 5 * 60_000;
 /// Real-time tick for noticing a `Clock`-measured deadline is due. Kept
 /// short and wall-clock-based (not through `Clock`) so a test's single
 /// `advance()` jump is never missed while this task is busy elsewhere —
@@ -245,6 +253,7 @@ async fn poll_projects(inner: Arc<Inner>) {
                 .unwrap_or_else(|p| p.into_inner())
                 .0;
             if online
+                && core.window_focused()
                 && core.poll_budget() == Budget::Normal
                 && let Some(id) = core
                     .next_stale_host_project(now - PROJECT_REFRESH_AFTER_MS)
@@ -274,7 +283,13 @@ async fn poll_authored(inner: Arc<Inner>) {
         }
         let now = inner.deps.clock.now();
         // Background work: it waits while the quota is low or spent.
-        if now >= next_due && core.host_online() && core.poll_budget() == Budget::Normal {
+        // And while the window is in the background: the first look after it
+        // comes back is the one that was due.
+        if now >= next_due
+            && core.window_focused()
+            && core.host_online()
+            && core.poll_budget() == Budget::Normal
+        {
             next_due = now + AUTHORED_POLL_MS;
             if let Err(e) = core.refresh_authored().await {
                 tracing::debug!(error = %e, "authored PRs poll failed");
@@ -287,9 +302,10 @@ async fn poll_authored(inner: Arc<Inner>) {
     }
 }
 
-/// The PRs open this session, on the beats of `PollPlan`: the one on
-/// screen every 15 s, the others every 2–5 min, finished ones never, and
-/// less (or nothing) as the host's quota runs out. While the host is
+/// The PR on screen, on the beat of `PollPlan`: every 15 s (2 min with the
+/// window in the background), once more when it comes on screen, never when
+/// finished, and less (or nothing) as the host's quota runs out. A PR in a
+/// background tab is not polled: the inbox watches it. While the host is
 /// offline only local branch reviews are polled (`probe_host` watches for
 /// it coming back); the ones skipped are polled as soon as it does.
 async fn poll_open_prs(inner: Arc<Inner>) {
@@ -309,7 +325,7 @@ async fn poll_open_prs(inner: Arc<Inner>) {
             if online && !was_online {
                 plan.all_due();
             }
-            plan.due(now, core.poll_budget())
+            plan.due(now, core.poll_budget(), core.window_focused())
         };
         was_online = online;
         for pr in due {
@@ -731,11 +747,20 @@ async fn poll_inbox(inner: Arc<Inner>) {
             .flatten()
             .and_then(|v| v.as_str().map(str::to_string));
     let mut next_due = inner.deps.clock.now();
+    let mut last_poll = i64::MIN / 2;
 
     loop {
         // Held while signed out where sign-in is required (no host calls).
         if !core.account_hold().await {
             return;
+        }
+        // The window came back to the front: look now unless just looked.
+        if inner
+            .inbox_kick
+            .swap(false, std::sync::atomic::Ordering::SeqCst)
+            && inner.deps.clock.now() - last_poll >= INBOX_REFOCUS_AFTER_MS
+        {
+            next_due = inner.deps.clock.now();
         }
         // Offline, `probe_host` asks instead; once it's back, this is due.
         // A spent quota (or a "wait" from the host) holds it until the reset.
@@ -754,27 +779,24 @@ async fn poll_inbox(inner: Arc<Inner>) {
                     let _ =
                         tokio::task::spawn_blocking(move || store.kv_set("inbox:cursor", &value))
                             .await;
+                    // Rows change in place (sync frames); nothing announces it.
                     if !changes.prs.is_empty() {
-                        core.emit(Ephemeral::Toast {
-                            level: ToastLevel::Info,
-                            text: match changes.prs.len() {
-                                1 => "1 PR updated".to_string(),
-                                n => format!("{n} PRs updated"),
-                            },
-                        });
                         let _ = core.refresh_inbox().await;
                     }
-                    let wait = changes
-                        .poll_after_ms
-                        .unwrap_or(DEFAULT_INBOX_POLL_MS)
-                        .max(1_000);
+                    let floor = if core.window_focused() {
+                        INBOX_POLL_MS
+                    } else {
+                        UNFOCUSED_INBOX_POLL_MS
+                    };
+                    let wait = changes.poll_after_ms.unwrap_or(0).max(floor);
                     // A low quota stretches the beat; the first poll after
                     // it recovers goes back to the host's.
                     let wait = match budget {
                         Budget::Low => wait.max(LOW_BUDGET_INBOX_POLL_MS),
                         _ => wait,
                     };
-                    next_due = inner.deps.clock.now() + wait;
+                    last_poll = inner.deps.clock.now();
+                    next_due = last_poll + wait;
                 }
                 Err(theodore_ports::HostError::RateLimited { reset_at }) => {
                     // Never again before the host said it would let us.
