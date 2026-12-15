@@ -10,7 +10,7 @@
  * finished  ▸ 3 tool calls, 5 messages  >_ ⌕   opens in place
  *           ✗ Run  cargo test                  always a row
  *           the reply
- *           1m 12s · 3:37 PM  copy vote  RS a.rs +3 −1  +2 more
+ *           1m 12s · 3:37 PM  copy  RS a.rs +3 −1  +2 more
  * ```
  *
  * Opening anything is instant and what you clicked stays where it is. What's

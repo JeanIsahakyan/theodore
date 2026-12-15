@@ -57,9 +57,14 @@ pub(crate) async fn graphql<T: for<'de> Deserialize<'de>>(
     variables: serde_json::Value,
 ) -> HostResult<T> {
     let body = json!({ "query": query, "variables": variables });
-    let resp: theodore_host_http::HttpResponse<GqlResponse<T>> = http
-        .post_json_as("", &body, &call_site_label(query))
-        .await?;
+    // A query is a read: asked twice in a moment, answered once. A mutation
+    // is a write (and clears what reads kept).
+    let site = call_site_label(query);
+    let resp: theodore_host_http::HttpResponse<GqlResponse<T>> = if is_mutation(query) {
+        http.post_json_as("", &body, &site).await?
+    } else {
+        http.post_query_as("", &body, &site).await?
+    };
     let GqlResponse { data, errors } = resp.value;
 
     if let Some(errors) = errors.as_deref().filter(|e| !e.is_empty()) {

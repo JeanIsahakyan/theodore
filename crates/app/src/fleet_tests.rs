@@ -2791,7 +2791,7 @@ async fn a_hosted_space_runs_checks_only_in_run_and_ships_only_in_edit_or_run() 
         theodore_ports::ShipToolAction::KeepBranch,
     ] {
         not_allowed(
-            core.space_tool_ship(&ask, "run", action, None)
+            core.space_tool_ship(&ask, "run", action, None, None, None)
                 .await
                 .unwrap_err(),
             "ship needs Edit or Run",
@@ -2802,6 +2802,8 @@ async fn a_hosted_space_runs_checks_only_in_run_and_ships_only_in_edit_or_run() 
             &edit,
             "run",
             theodore_ports::ShipToolAction::MergeLocally,
+            None,
+            None,
             None,
         )
         .await

@@ -308,6 +308,7 @@ impl Core {
                 .and_then(|(_, d)| d.as_ref())
                 .map(|d| d.summary.url.clone()),
             source,
+            git: None,
         };
         self.apply(vec![NewAction {
             model: models::SPACE.into(),
@@ -539,7 +540,6 @@ impl Core {
             model_resolved: false,
             effort_resolved: false,
             run: None,
-            vote: None,
             effort: None,
             mode: None,
             from_space: from,
@@ -1053,7 +1053,6 @@ impl Core {
             model_resolved: false,
             text_in_steps: false,
             run: Some(run_id.to_string()),
-            vote: None,
             effort: None,
             effort_resolved: false,
             mode: None,
@@ -1221,6 +1220,12 @@ impl Core {
     /// A mirrored space (docs/fleet.md): its turn stopped on the host if
     /// one runs, then the copy here forgotten and unfollowed.
     pub async fn archive_space(&self, space: &str) -> AppResult<()> {
+        self.archive_space_with(space, true).await
+    }
+
+    /// `archive_space`; `cascade` false for a sub-space that
+    /// `archive_descendants` already walks (its own are done before it).
+    async fn archive_space_with(&self, space: &str, cascade: bool) -> AppResult<()> {
         if let Some(r) = self.space_remote_of(space).await {
             return self.remote_space_archive(&r).await;
         }
@@ -1249,6 +1254,11 @@ impl Core {
                 .await
         {
             return Err(theodore_ports::GitError::Busy(busy).into());
+        }
+        // Its sub-spaces go first, deepest first: a child's worktree is cut
+        // from this space's work and its agent reports to this one.
+        if cascade {
+            self.archive_descendants(&space.id).await?;
         }
         // A kept process writes into the worktree being removed.
         self.kill_parked(&space.id, NOTE_ARCHIVE).await;
@@ -1313,6 +1323,72 @@ impl Core {
         )
         .await;
         Ok(())
+    }
+
+    /// The not archived sub-spaces under `id` at any depth, mirrors of
+    /// ones on other devices included, deepest first.
+    pub async fn live_descendants(&self, id: &str) -> AppResult<Vec<Space>> {
+        let all = self.list_spaces(None).await?;
+        let mut seen = std::collections::HashSet::from([id.to_string()]);
+        let mut level = vec![id.to_string()];
+        let mut found: Vec<Space> = Vec::new();
+        while !level.is_empty() {
+            let mut next = Vec::new();
+            for s in &all {
+                if s.status != SpaceStatus::Archived
+                    && s.parent.as_ref().is_some_and(|p| level.contains(&p.space))
+                    && seen.insert(s.id.clone())
+                {
+                    next.push(s.id.clone());
+                    found.push(s.clone());
+                }
+            }
+            level = next;
+        }
+        found.reverse();
+        Ok(found)
+    }
+
+    /// Archives every live sub-space under `id` (docs/spaces.md §7 "Archive
+    /// takes the sub-spaces along"): a running turn is stopped first and
+    /// waited for, then the space archived as any other. A mirror of a
+    /// sub-space on another device goes the fleet way (stopped there,
+    /// forgotten here). Stops at the first failure; what was archived
+    /// stays archived.
+    async fn archive_descendants(&self, id: &str) -> AppResult<()> {
+        for child in self.live_descendants(id).await? {
+            if child.remote.is_none() {
+                self.stop_and_wait(&child.id).await?;
+            }
+            // Boxed: the walk and the archive call each other.
+            Box::pin(self.archive_space_with(&child.id, false)).await?;
+            tracing::info!(space = %child.id, parent = %id, "archived with its parent");
+        }
+        Ok(())
+    }
+
+    /// Stops the turn of local space `id` and waits (a few seconds) for it
+    /// to settle.
+    async fn stop_and_wait(&self, id: &str) -> AppResult<()> {
+        let busy = |s: &Space| s.status == SpaceStatus::Running || s.run.is_some();
+        if !busy(&self.space_row(id).await?) {
+            return Ok(());
+        }
+        self.space_stop(id).await?;
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(45);
+        loop {
+            let row = self.space_row(id).await?;
+            if !busy(&row) {
+                return Ok(());
+            }
+            if tokio::time::Instant::now() >= deadline {
+                return Err(AppError::Invalid(format!(
+                    "{} was stopped and is still running; try archiving again",
+                    row.name
+                )));
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
     }
 
     /// Undo last turn (docs/spaces.md §3): `rewind_space` to just before
@@ -2466,7 +2542,6 @@ async fn drive_turn(core: &Core, turn: Turn) {
         model_resolved: true,
         text_in_steps,
         run: Some(run_id.clone()),
-        vote: None,
         effort: ran_effort,
         effort_resolved: true,
         mode: Some(mode),
@@ -2645,6 +2720,17 @@ async fn drive_turn(core: &Core, turn: Turn) {
         // local folder") re-syncs here, after every turn; a no-op for the
         // common case of a space that doesn't mirror.
         core.sync_mirror_after_turn(&space).await;
+    }
+
+    // Whatever git did in the worktree this turn (a branch, a push, a PR the
+    // agent opened itself) is read, not told (docs/spaces.md "Agents run any
+    // git command"). Bounded: the remote may be slow.
+    if !checking {
+        let _ = tokio::time::timeout(
+            std::time::Duration::from_secs(20),
+            core.observe_space_git(&space.id, true),
+        )
+        .await;
     }
 
     if checking {
@@ -2913,8 +2999,8 @@ pub(crate) const SPACE_TOOLS_PROMPT: &str = "Theodore's space-tools MCP server r
      (or a draft), merge the PR, or merge or keep it as a branch in a local folder, call \
      ship (open_pr, open_draft_pr, push, merge; merge_locally, keep_branch) and tell them \
      what it returns (the PR link; for merge whether it merged now, auto-merge is on or \
-     it joined the merge queue; or why it was refused). Never run gh pr merge yourself: \
-     when the user asks to merge the PR, call ship with merge. get_space_diff shows your change against the \
+     it joined the merge queue; or why it was refused). ship is a convenience: git push, \
+     gh pr create and gh pr merge work as well, and Theodore sees the result either way. get_space_diff shows your change against the \
      base, uncommitted edits included; get_review_comments reads the review's comments \
      and add_review_comment leaves one on a line; set_base changes the base branch when \
      the user asks; update_progress shows your plan above the user's message box, for \
@@ -2992,28 +3078,31 @@ fn system_prompt(
     prompt
 }
 
-/// Where the user ships from, for the agent without the ship tool.
-fn ship_hint(hosted_on: Option<&str>) -> String {
+/// Where the user follows the space from, when it runs for another device.
+fn follow_hint(hosted_on: Option<&str>) -> String {
     match hosted_on {
-        None => "point the user to Ship in the space's header".to_string(),
+        None => String::new(),
         Some(name) => format!(
-            "tell the user it ships from Theodore on {name}, where this space runs \
-             (they follow it from another device, which has no Ship)"
+            " The user follows this space from another device, which has no Ship button: \
+             when they ask you to push, open a PR or merge, do it yourself (it runs on \
+             Theodore on {name})."
         ),
     }
 }
 
 fn base_system_prompt(space: &Space, hosted_on: Option<&str>) -> String {
-    let ship = ship_hint(hosted_on);
+    let follow = follow_hint(hosted_on);
     format!(
         "You are working in a Theodore space: an isolated git worktree for one change.\n\
          Goal: {goal}\n\
          Base branch: {base}. The change will be shipped as branch {branch}.\n\
-         Rules: work only inside the current directory. Shipping goes through Theodore: \
-         never run git push, gh pr create, gh pr merge or another PR command, and do not switch, create \
-         or rebase branches or rewrite history yourself; without the ship tool, {ship}. \
-         Theodore commits your edits after every turn, \
-         so you don't need to. End each turn with a short summary of what you \
+         Rules: work only inside the current directory. You may run any git or gh command \
+         (commit, branch, switch, rebase, push, open or merge a PR): Theodore reads the \
+         worktree's branch, its remote and its PR by itself, and follows the branch you \
+         work on, so you never need to report it. The user's Ship button in the space's \
+         header is an option for them, not a duty for you.{follow} Theodore snapshots your \
+         edits after every turn (private checkpoints, your commits and branches are left \
+         as you made them), so you don't need to commit. End each turn with a short summary of what you \
          changed and anything left to do.",
         goal = if space.blank {
             "not stated yet; the user's messages say what this space is for"
@@ -3204,7 +3293,6 @@ mod tests {
             model_resolved: false,
             effort_resolved: false,
             run: None,
-            vote: None,
             effort: None,
             mode: None,
             from_space: None,
@@ -3249,14 +3337,14 @@ mod tests {
 }
 
 #[cfg(test)]
-mod ship_hint_tests {
-    use super::ship_hint;
+mod follow_hint_tests {
+    use super::follow_hint;
 
     #[test]
-    fn a_space_run_for_another_device_ships_from_its_host() {
-        assert!(ship_hint(None).contains("Ship in the space's header"));
-        let hosted = ship_hint(Some("mac-A"));
-        assert!(hosted.contains("ships from Theodore on mac-A"));
-        assert!(!hosted.contains("header"));
+    fn a_space_run_for_another_device_ships_itself() {
+        assert!(follow_hint(None).is_empty());
+        let hosted = follow_hint(Some("mac-A"));
+        assert!(hosted.contains("no Ship button"));
+        assert!(hosted.contains("mac-A"));
     }
 }

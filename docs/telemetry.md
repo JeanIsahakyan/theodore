@@ -140,7 +140,6 @@ fixed set — never code, paths, titles or comment text. The wire shape is pinne
 | `merge` | `method` | Do merges happen here? |
 | `space_created` | `mode`, `from` (`blank`, `issue`, `branch`, `pr`) | Where does work start? |
 | `space_turn` | `ms`, `mode`, `ok`, turn facts | Which agents and models, how do turns end, how long, how much do they do? |
-| `message_voted` | `vote` (`up`, `down`, `cleared`), `surface` (`space`, `ai_panel`), `mode` (`none` in the AI panel), turn facts | What do people think of a reply, and what made it? |
 | `space_action` | `action` (`stop`, `stop_task`, `send_now`, `plan_approved`, `plan_revised`, `undo`, `back_to_here`) | When do people step in or take work back? |
 | `queue_held` | `reason` (`stopped`, `failed`, `checkpoint_skipped`, `start_failed`, `restart`), `messages` | How often does queued work stall, and why? |
 | `space_shipped` | `how` (`open_pr`, `open_draft_pr`, `push`, `merge_locally`, `keep_branch`, `merge_pr`) | Does work leave the space? |
@@ -161,10 +160,9 @@ fixed set — never code, paths, titles or comment text. The wire shape is pinne
 | `effort` | `minimal` … `max`, `default`, `custom` |
 | `outcome` | `ok`, `failed`, `stopped` |
 | `duration` | `under_10s`, `10s_1m`, `1m_5m`, `5m_15m`, `over_15m`, `unknown` |
-| `tools`, `files` | tool calls and changed files; a vote in the AI panel has neither stored, so 0 |
+| `tools`, `files` | tool calls and changed files; an AI panel reply has neither stored, so 0 |
 
-Votes live on the reply (`ChatMessage.vote`) and sync like the rest of it; setting the vote it
-already has sends nothing. `merge_pr` in `space_shipped` comes with the `merge` event of the same
+`merge_pr` in `space_shipped` comes with the `merge` event of the same
 merge. `ui_counts` is sent 5 minutes after the first use, or when the window hides, never per use.
 
 Every PostHog event also carries `app_version`, `os`, `arch`, `channel` (the update channel),
@@ -211,7 +209,7 @@ through (the HTTP client's own per-request line is info, without the code):
 |---|---|
 | `limit` | `primary` (the window is spent: `x-ratelimit-remaining` 0), `secondary` (a 403/429 with quota left: concurrency or content-creation limits) or `unknown` |
 | `reset_at` | when the host lets calls through again (ms since the epoch; from `retry-after`, `x-ratelimit-reset`, or 60 s for a secondary limit) |
-| `top_call_sites` | the five call sites that spent the last 10 minutes, `site xN (M not modified) Kpt`: a REST endpoint template (`GET repos/{owner}/{repo}/pulls/{n}`) or a GraphQL operation (`query repository.reviewThreads`) |
+| `top_call_sites` | the five call sites that spent the last 10 minutes, `site xN (M not modified) Kpt`: a REST endpoint template (`GET repos/{owner}/{repo}/pulls/{n}`) or a GraphQL operation (`query repository.reviewThreads`); identical reads answered from one request (`shared`) are not counted as requests |
 
 While it lasts, the pollers make no host calls and the UI says when refreshing
 resumes (docs/plan.md §6.6.1). A quota that is merely low (< 10 % left) only
@@ -231,7 +229,7 @@ Nothing per streamed chunk.
 | Tool payloads | `couldn't store a tool payload` (once per run), `couldn't prune tool payloads` |
 | File preview | the command's `command failed` line (`cmd=file_preview`, `error.code`), like any command |
 | Reconcile | `PR row removed` (`why`: `host_not_found`, `project_removed`) |
-| Votes, account | `reply voted`, `signed in to…`, `signed out of the Theodore account` |
+| Account | `signed in to…`, `signed out of the Theodore account` |
 
 ## Operation ids
 

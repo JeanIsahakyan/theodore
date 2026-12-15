@@ -246,6 +246,9 @@ pub struct CallSiteStat {
     /// Answered `304 Not Modified`: free against the quota.
     pub not_modified: u64,
     pub errors: u64,
+    /// Asked for while an identical request was in flight or had just
+    /// answered: served from it, no request made (not in `requests`).
+    pub shared: u64,
     /// Quota points spent (GraphQL: the `x-ratelimit-used` delta).
     pub points: u64,
 }

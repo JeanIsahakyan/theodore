@@ -115,12 +115,8 @@ export const commands = {
 	projectIssues: (req: ProjectIssuesRequest) => typedError<SpaceIssue[], CommandError>(__TAURI_INVOKE("project_issues", { req })),
 	listSpaces: (project: string | null) => typedError<Space[], CommandError>(__TAURI_INVOKE("list_spaces", { project })),
 	spaceSend: (req: SpaceSendRequest) => typedError<string, CommandError>(__TAURI_INVOKE("space_send", { req })),
+	/**  "Send now": into the running turn when it takes messages, else queued. */
 	spaceSendNow: (req: SpaceSendRequest) => typedError<string, CommandError>(__TAURI_INVOKE("space_send_now", { req })),
-	/**
-	 *  "Send now": into the running turn when it takes messages, else queued.
-	 *  A reply's thumbs up or down; `vote: null` takes it back.
-	 */
-	setMessageVote: (req: SetMessageVoteRequest) => typedError<null, CommandError>(__TAURI_INVOKE("set_message_vote", { req })),
 	/**  Send / Cancel / Edit on a queued message. */
 	spaceQueued: (req: SpaceQueuedRequest) => typedError<null, CommandError>(__TAURI_INVOKE("space_queued", { req })),
 	spaceStop: (space: string) => typedError<null, CommandError>(__TAURI_INVOKE("space_stop", { space })),
@@ -2426,9 +2422,6 @@ export type MergeSpaceResult = {
 
 export type MergeState = "clean" | "blocked" | "behind" | "dirty" | "unstable" | "unknown";
 
-/**  A thumbs up or down on an agent's reply. */
-export type MessageVote = "up" | "down";
-
 /**
  *  Mirroring into a local folder project ("Try in my folder" — some
  *  projects can't run from a separate worktree: fixed ports, one local
@@ -2907,12 +2900,6 @@ export type SetLinearTokenRequest = {
 	token: string | null,
 };
 
-/**  Sets the vote on a reply; `vote: None` takes it back. */
-export type SetMessageVoteRequest = {
-	message: string,
-	vote: MessageVote | null,
-};
-
 /**
  *  "Pin"/"Unpin" on a space (docs/spaces.md §3): sidebar context menu and
  *  ⌘K.
@@ -3224,6 +3211,13 @@ export type Space = {
 	 *  the host's own signed row.
 	 */
 	pr_url?: string | null,
+	/**
+	 *  The worktree's git state as Theodore last observed it
+	 *  (docs/spaces.md "Agents run any git command"): the branch the agent
+	 *  is on, its upstream and remote, and the phase derived from them.
+	 *  `None` until the first observation. Written only by the observer.
+	 */
+	git?: SpaceGit | null,
 };
 
 export type SpaceAnswerItem = {
@@ -3302,6 +3296,53 @@ export type SpaceFeedbackRequest = {
 export type SpaceFixCiRequest = {
 	space: string,
 };
+
+/**  What Theodore saw in a space's worktree (`Space::git`). */
+export type SpaceGit = {
+	/**  The branch `HEAD` is on; `None`: detached (a new space's normal state). */
+	branch?: string | null,
+	head: Sha,
+	/**  The branch's configured upstream (`origin/<branch>`), if any. */
+	upstream?: string | null,
+	/**  Commits `HEAD` is ahead of / behind its upstream, when it has one. */
+	ahead?: number | null,
+	behind?: number | null,
+	/**
+	 *  The branch's tip on the remote; `None`: not there, or never asked
+	 *  (offline, a local folder).
+	 */
+	remote_tip?: Sha | null,
+	/**
+	 *  The remote has had the branch at some observation: tells a deleted
+	 *  branch from one never pushed.
+	 */
+	was_pushed?: boolean,
+	/**  The branch was on the remote and is gone now. */
+	remote_deleted?: boolean,
+	/**
+	 *  `HEAD` is on the base branch's own name: the agent works on, or
+	 *  pushed to, the base.
+	 */
+	on_base?: boolean,
+	phase: SpaceGitPhase,
+	observed_at: number,
+};
+
+/**
+ *  Where in its life the space's branch is, derived from what git and the
+ *  host show, never from a ship call.
+ */
+export type SpaceGitPhase =
+/**  Nothing of it is on the remote. */
+"draft" |
+/**  The branch is on the remote, no PR. */
+"pushed" |
+/**  The branch's PR is open (draft or ready). */
+"pr_open" |
+/**  The branch's PR merged. */
+"merged" |
+/**  The branch's PR was closed unmerged. */
+"closed";
 
 /**  One issue, wire shape of `theodore_ports::TrackedIssue`. */
 export type SpaceIssue = {

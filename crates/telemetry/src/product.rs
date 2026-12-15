@@ -7,8 +7,8 @@ use serde::Serialize;
 
 pub const TARGET: &str = "theodore::product";
 
-/// What a voted-on or finished agent run was, for `message_voted`,
-/// `space_turn` and `chat_answered`. Made through [`TurnFacts::new`], which
+/// What a finished agent run was, for `space_turn` and
+/// `chat_answered`. Made through [`TurnFacts::new`], which
 /// reduces free text to labels.
 #[derive(Debug, Clone, PartialEq, Default, Serialize)]
 pub struct TurnFacts {
@@ -170,16 +170,6 @@ pub enum ProductEvent {
         #[serde(flatten)]
         turn: TurnFacts,
     },
-    /// A reply's thumbs: `up`, `down`, `cleared`.
-    MessageVoted {
-        vote: String,
-        /// `space`, `ai_panel`.
-        surface: String,
-        /// The space turn's mode; `none` in the AI panel.
-        mode: String,
-        #[serde(flatten)]
-        turn: TurnFacts,
-    },
     /// Stepping in on an agent: `stop`, `stop_task`, `send_now`,
     /// `plan_approved`, `plan_revised`, `undo`, `back_to_here`.
     SpaceAction {
@@ -250,7 +240,6 @@ impl ProductEvent {
             ProductEvent::SpaceCreated { .. } => "space_created",
             ProductEvent::SpaceTurn { .. } => "space_turn",
             ProductEvent::ChatAnswered { .. } => "chat_answered",
-            ProductEvent::MessageVoted { .. } => "message_voted",
             ProductEvent::SpaceAction { .. } => "space_action",
             ProductEvent::QueueHeld { .. } => "queue_held",
             ProductEvent::ReportOpened { .. } => "report_opened",
@@ -333,12 +322,6 @@ impl ProductEvent {
                 turn: TurnFacts::default(),
             },
             ProductEvent::ChatAnswered {
-                turn: TurnFacts::default(),
-            },
-            ProductEvent::MessageVoted {
-                vote: s(),
-                surface: s(),
-                mode: s(),
                 turn: TurnFacts::default(),
             },
             ProductEvent::SpaceAction { action: s() },
@@ -559,11 +542,8 @@ mod tests {
     /// The whole property set, so a new field has to be looked at here: no
     /// prompt, reply, path or name, and a private model name stays home.
     #[test]
-    fn a_vote_carries_labels_and_counts_only() {
-        let event = ProductEvent::MessageVoted {
-            vote: "down".into(),
-            surface: "space".into(),
-            mode: "edit".into(),
+    fn a_turn_carries_labels_and_counts_only() {
+        let event = ProductEvent::ChatAnswered {
             turn: TurnFacts::new(
                 "claude",
                 (Some("acme/secret-repo"), true),
@@ -576,9 +556,6 @@ mod tests {
         assert_eq!(
             serde_json::Value::Object(event.props()),
             serde_json::json!({
-                "vote": "down",
-                "surface": "space",
-                "mode": "edit",
                 "agent": "claude",
                 "model": "custom",
                 "effort": "high",

@@ -223,7 +223,6 @@ impl Core {
             model_resolved: false,
             effort_resolved: false,
             run: None,
-            vote: None,
             effort: None,
             mode: None,
             from_space: None,

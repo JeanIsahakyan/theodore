@@ -68,6 +68,15 @@ pub struct ShipParams {
     /// Commit message / PR title. Defaults to the goal's first line (Push:
     /// the user's latest message). Ignored by merge.
     pub title: Option<String>,
+    /// open_pr / open_draft_pr only: the branch the PR targets (e.g. a
+    /// parent space's branch, to stack). Like `set_base`, then ship. Default:
+    /// the space's base.
+    pub base: Option<String>,
+    /// open_pr / open_draft_pr only: the PR description, replacing the
+    /// generated one (for a repo's PR template, fill its sections yourself).
+    /// Theodore still adds its link footer. Default: the repo's PR template
+    /// filled from the diff, else the goal.
+    pub body: Option<String>,
 }
 
 // ── get_space_diff ───────────────────────────────────────────────────────────
@@ -347,7 +356,7 @@ impl ReviewToolsServer {
     }
 
     #[tool(
-        description = "Ship the space the way its Ship menu does: open_pr / open_draft_pr / push / merge (a host project; merge merges the space's open PR as the page's Merge button does) or merge_locally / keep_branch (a local folder). Theodore squashes the turns into one commit authored by the user and never force-pushes. Call it only when the user asks to push, open a PR or merge; never run git push, gh pr create, gh pr merge or switch branches yourself. Returns the branch, the commit, the PR number and URL, and for merge what happened (merged now, auto-merge enabled, or added to the merge queue, with the method); a refusal says why."
+        description = "Ship the space the way its Ship menu does: open_pr / open_draft_pr / push / merge (a host project; merge merges the space's open PR as the page's Merge button does) or merge_locally / keep_branch (a local folder). Theodore squashes the turns into one commit authored by the user and never force-pushes. An optional convenience: git push, gh pr create and gh pr merge work as well and Theodore sees the result either way. For open_pr / open_draft_pr, `base` sets the PR's target branch (a stacked PR) and `body` the PR description (fill the repo's PR template yourself); without `body` Theodore fills the repo's PR template from the diff. Returns the branch, the commit, the PR number and URL, and for merge what happened (merged now, auto-merge enabled, or added to the merge queue, with the method); a refusal says why."
     )]
     async fn ship(
         &self,
@@ -357,7 +366,14 @@ impl ReviewToolsServer {
         let (run, space) = run_space(&parts)?;
         space_result(
             self.spaces
-                .ship(&space, &run.run_id, params.action.into(), params.title)
+                .ship(
+                    &space,
+                    &run.run_id,
+                    params.action.into(),
+                    params.title,
+                    params.base,
+                    params.body,
+                )
                 .await,
         )
     }

@@ -42,6 +42,7 @@ pub struct HttpResponse<T> {
     pub headers: HeaderMap,
 }
 
+#[derive(Clone)]
 enum Outcome {
     NotModified(HeaderMap),
     Ok { body: String, headers: HeaderMap },
@@ -61,6 +62,23 @@ pub struct RawResponse {
 /// PR of a project, every marker of a review) queues here instead of
 /// tripping GitHub's secondary limit on concurrent requests.
 pub const MAX_IN_FLIGHT: usize = 4;
+
+/// How long an answer to a read is kept for the next identical read
+/// (same method, URL, body and conditional headers). Several use cases
+/// asking for the same PR in one moment — inbox refresh, open, poll,
+/// grouping — hit the host once. Any write through this client clears it.
+pub const SHARE_TTL_MS: i64 = 10_000;
+/// Answers kept at most; the oldest go first.
+const SHARE_CAP: usize = 64;
+/// A body bigger than this is shared while in flight, not kept.
+const SHARE_KEEP_MAX_BYTES: usize = 2 * 1024 * 1024;
+
+/// One read, in flight or just finished. `None` in the cell: it failed
+/// (each waiter then asks for itself, so every caller sees its own error).
+struct Flight {
+    at: i64,
+    cell: Arc<tokio::sync::OnceCell<Option<Outcome>>>,
+}
 
 /// When a 403 carries no `retry-after`, a secondary limit is waited out for
 /// this long (GitHub: "wait at least one minute").
@@ -103,6 +121,8 @@ pub struct HttpClient {
     user_agent: String,
     /// `accept` sent with requests that carry a body.
     accept: String,
+    /// Reads in flight or answered in the last `SHARE_TTL_MS`.
+    flights: Mutex<std::collections::HashMap<String, Flight>>,
 }
 
 impl HttpClient {
@@ -130,6 +150,7 @@ impl HttpClient {
             retry: RetryConfig::default(),
             user_agent: "theodore".to_string(),
             accept: "application/vnd.github+json".to_string(),
+            flights: Mutex::new(std::collections::HashMap::new()),
         }
     }
 
@@ -280,16 +301,38 @@ impl HttpClient {
 
     /// `post_json` with a call-site label for the counters (a GraphQL
     /// operation: every query shares one URL, so the path says nothing).
+    /// A write: never shared, and it clears what reads kept.
     pub async fn post_json_as<B: Serialize + ?Sized, T: DeserializeOwned>(
         &self,
         path: &str,
         body: &B,
         site: &str,
     ) -> HostResult<HttpResponse<T>> {
+        self.labeled_post(path, body, site, false).await
+    }
+
+    /// `post_json_as` for a read (a GraphQL query): an identical one in
+    /// flight, or answered in the last `SHARE_TTL_MS`, is not asked again.
+    pub async fn post_query_as<B: Serialize + ?Sized, T: DeserializeOwned>(
+        &self,
+        path: &str,
+        body: &B,
+        site: &str,
+    ) -> HostResult<HttpResponse<T>> {
+        self.labeled_post(path, body, site, true).await
+    }
+
+    async fn labeled_post<B: Serialize + ?Sized, T: DeserializeOwned>(
+        &self,
+        path: &str,
+        body: &B,
+        site: &str,
+        share: bool,
+    ) -> HostResult<HttpResponse<T>> {
         let json =
             serde_json::to_string(body).map_err(|e| HostError::Protocol(format!("encode: {e}")))?;
         match self
-            .execute_labeled(Method::POST, path, Some(json), &[], &[], Some(site))
+            .execute_labeled(Method::POST, path, Some(json), &[], &[], Some(site), share)
             .await?
         {
             Outcome::Ok { body, headers } => {
@@ -416,14 +459,134 @@ impl HttpClient {
         extra_headers: &[(&str, String)],
         expected: &[StatusCode],
     ) -> HostResult<Outcome> {
-        self.execute_labeled(method, path, body, extra_headers, expected, None)
+        let share = method == Method::GET;
+        self.execute_labeled(method, path, body, extra_headers, expected, None, share)
             .await
     }
 
     /// `execute`, counted under `site` (default: the REST path template).
     /// A request waits for one of `MAX_IN_FLIGHT` slots; a block set by an
     /// earlier 403/429 refuses it before any slot is taken.
+    #[allow(clippy::too_many_arguments)]
     async fn execute_labeled(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<String>,
+        extra_headers: &[(&str, String)],
+        expected: &[StatusCode],
+        site: Option<&str>,
+        share: bool,
+    ) -> HostResult<Outcome> {
+        if !share {
+            // A write: what reads kept is stale from here on, and again
+            // once the write has landed (a read that started meanwhile).
+            self.forget_reads();
+            let out = self
+                .execute_once(method, path, body, extra_headers, expected, site)
+                .await;
+            self.forget_reads();
+            return out;
+        }
+        let key = format!(
+            "{method} {path} {} {extra_headers:?}",
+            body.as_deref().unwrap_or("")
+        );
+        let (cell, mine) = self.flight(&key);
+        let mut failed: Option<HostError> = None;
+        let shared = cell
+            .get_or_init(|| async {
+                match self
+                    .execute_once(
+                        method.clone(),
+                        path,
+                        body.clone(),
+                        extra_headers,
+                        expected,
+                        site,
+                    )
+                    .await
+                {
+                    Ok(o) => Some(o),
+                    Err(e) => {
+                        failed = Some(e);
+                        None
+                    }
+                }
+            })
+            .await;
+        if let Some(e) = failed {
+            self.drop_flight(&key, &cell);
+            return Err(e);
+        }
+        match shared {
+            Some(o) => {
+                if !mine {
+                    let label = site
+                        .map(str::to_string)
+                        .unwrap_or_else(|| rest_site(&method, path));
+                    self.stats
+                        .record(self.now(), &label, StatOutcome::Shared, 0);
+                }
+                if let Outcome::Ok { body, .. } = o
+                    && body.len() > SHARE_KEEP_MAX_BYTES
+                {
+                    self.drop_flight(&key, &cell);
+                }
+                Ok(o.clone())
+            }
+            // The one in flight failed: ask for ourselves.
+            None => {
+                self.execute_once(method, path, body, extra_headers, expected, site)
+                    .await
+            }
+        }
+    }
+
+    /// The flight for `key`: the one in progress or answered within the
+    /// TTL, else a new one (`true`: this caller starts it).
+    fn flight(&self, key: &str) -> (Arc<tokio::sync::OnceCell<Option<Outcome>>>, bool) {
+        let now = self.now();
+        let mut flights = self.flights.lock().expect("flights lock");
+        if let Some(f) = flights.get(key)
+            && now - f.at < SHARE_TTL_MS
+            && f.cell.get().is_none_or(Option::is_some)
+        {
+            return (f.cell.clone(), false);
+        }
+        flights.retain(|_, f| now - f.at < SHARE_TTL_MS);
+        if flights.len() >= SHARE_CAP
+            && let Some(oldest) = flights
+                .iter()
+                .min_by_key(|(_, f)| f.at)
+                .map(|(k, _)| k.clone())
+        {
+            flights.remove(&oldest);
+        }
+        let cell = Arc::new(tokio::sync::OnceCell::new());
+        flights.insert(
+            key.to_string(),
+            Flight {
+                at: now,
+                cell: cell.clone(),
+            },
+        );
+        (cell, true)
+    }
+
+    fn drop_flight(&self, key: &str, cell: &Arc<tokio::sync::OnceCell<Option<Outcome>>>) {
+        let mut flights = self.flights.lock().expect("flights lock");
+        if flights.get(key).is_some_and(|f| Arc::ptr_eq(&f.cell, cell)) {
+            flights.remove(key);
+        }
+    }
+
+    /// Forgets what reads kept (a write is about to change the host).
+    fn forget_reads(&self) {
+        self.flights.lock().expect("flights lock").clear();
+    }
+
+    async fn execute_once(
         &self,
         method: Method,
         path: &str,

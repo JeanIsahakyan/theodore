@@ -287,6 +287,7 @@ async fn a_check_finishing_refreshes_the_checks_though_the_pr_is_unchanged() {
 
     // Nothing moved: three 304s, no GraphQL.
     let fetched_twice = graphql_calls(&s).await;
+    s.clock.advance(15_000);
     let third = s.adapter.get_pr(&pr(), Some(&second)).await.unwrap();
     assert!(matches!(third, Fetched::NotModified));
     assert_eq!(graphql_calls(&s).await, fetched_twice);
@@ -344,6 +345,7 @@ async fn a_push_refetches_the_whole_detail() {
 
     let first = modified(s.adapter.get_pr(&pr(), None).await.unwrap());
     let before = graphql_calls(&s).await;
+    s.clock.advance(15_000);
     modified(s.adapter.get_pr(&pr(), Some(&first)).await.unwrap());
     assert!(
         graphql_calls(&s).await >= before + 3,

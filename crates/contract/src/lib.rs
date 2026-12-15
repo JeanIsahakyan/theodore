@@ -1048,10 +1048,6 @@ pub struct ChatMessage {
     /// `run_id` (a chat report's logs). None on yours and older rows.
     #[serde(default)]
     pub run: Option<String>,
-    /// Your thumbs on an agent's reply; none until you vote, or after you
-    /// take it back.
-    #[serde(default)]
-    pub vote: Option<MessageVote>,
     /// The effort the reply's run asked for, the setting's default applied;
     /// none: the CLI's default, on rows with `effort_resolved`.
     #[serde(default)]
@@ -1098,21 +1094,6 @@ pub struct FromSpace {
     pub title: String,
 }
 
-/// A thumbs up or down on an agent's reply.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
-#[serde(rename_all = "snake_case")]
-pub enum MessageVote {
-    Up,
-    Down,
-}
-
-/// Sets the vote on a reply; `vote: None` takes it back.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
-pub struct SetMessageVoteRequest {
-    pub message: String,
-    pub vote: Option<MessageVote>,
-}
-
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 pub struct Setting {
     /// e.g. `agents.grouping`, `updates.channel`
@@ -1152,8 +1133,6 @@ pub fn types() -> specta::Types {
         .register::<SkillRun>()
         .register::<ChatMessage>()
         .register::<FromSpace>()
-        .register::<MessageVote>()
-        .register::<SetMessageVoteRequest>()
         .register::<TurnStep>()
         .register::<TurnFile>()
         .register::<CappedText>()
@@ -1264,6 +1243,8 @@ pub fn types() -> specta::Types {
         .register::<MergeSpaceRequest>()
         .register::<MergeSpaceResult>()
         .register::<SpaceRound>()
+        .register::<SpaceGit>()
+        .register::<SpaceGitPhase>()
         .register::<SpaceTurn>()
         .register::<RewindSpaceRequest>()
         .register::<SpaceRevertFrom>()

@@ -113,7 +113,6 @@ import type {
   SpaceIssue,
   SpaceReviewRequest,
   SpaceQueuedRequest,
-  SetMessageVoteRequest,
   SpaceSendRequest,
   SpaceConfigView,
   SpaceLogLine,
@@ -397,9 +396,6 @@ export const api = {
     call<Space[]>('list_spaces', { project }),
   spaceSend: (req: SpaceSendRequest) => call<string>('space_send', { req }),
   /** "Send now": into the running turn when it can take it, else queued. */
-  /** A reply's thumbs up or down; `vote: null` takes it back. */
-  setMessageVote: (req: SetMessageVoteRequest) =>
-    call<null>('set_message_vote', { req }),
   spaceSendNow: (req: SpaceSendRequest) =>
     call<string>('space_send_now', { req }),
   /** Send / Cancel / Edit on a queued message (docs/spaces.md §8). */

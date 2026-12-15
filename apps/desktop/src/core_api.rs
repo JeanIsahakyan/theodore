@@ -178,6 +178,12 @@ pub trait CoreApi: Send + Sync {
         RestartPaused::default()
     }
 
+    /// The window came to the front (`true`) or went to the background.
+    /// Not a wire command; the shell reports its own window events. In
+    /// the background every poll slows down; coming back refreshes the PR
+    /// on screen once (docs/plan.md §6.6.1).
+    fn window_focused(&self, _focused: bool) {}
+
     /// The shell's updater, for the agent tools `theodore_version` and
     /// `theodore_update`. Not a wire command; the shell sets it at setup.
     fn set_updater(&self, _updater: Arc<dyn UpdaterPort>) {}
@@ -289,13 +295,6 @@ pub trait CoreApi: Send + Sync {
         &self,
         _req: theodore_contract::SpaceSendRequest,
     ) -> Result<String, CommandError> {
-        Err(not_ready())
-    }
-    /// Your thumbs on an agent's reply.
-    async fn set_message_vote(
-        &self,
-        _req: theodore_contract::SetMessageVoteRequest,
-    ) -> Result<(), CommandError> {
         Err(not_ready())
     }
     /// "Send now": into the running turn, or queued like `space_send`.

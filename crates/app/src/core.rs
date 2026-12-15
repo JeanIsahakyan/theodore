@@ -82,6 +82,10 @@ pub(crate) struct Inner {
     /// Serializes shipping spaces (Open PR / Push / Merge locally): two
     /// clicks never squash and push the same space twice.
     pub ship_lock: tokio::sync::Mutex<()>,
+    /// When each space's remote (ls-remote, PR lookup) was last asked by
+    /// the git observer (docs/spaces.md "Agents run any git command"):
+    /// in memory only, so a quiet space costs no row write.
+    pub git_remote_checked: std::sync::Mutex<HashMap<String, i64>>,
     /// PRs whose grouping is running, so a PR is never grouped twice at
     /// once; `true` when another run was asked for meanwhile (a push), to
     /// run on the then-current head once this one ends
@@ -96,6 +100,12 @@ pub(crate) struct Inner {
     pub host_probe: std::sync::Mutex<crate::poller::HostProbe>,
     /// Which open PRs are polled, and how often (`poll_plan`).
     pub poll_plan: std::sync::Mutex<crate::poll_plan::PollPlan>,
+    /// The app's window is in front (the shell reports it; `true` where
+    /// there is no window). A window in the background polls slower.
+    pub window_focused: std::sync::atomic::AtomicBool,
+    /// The window just came to the front: the inbox poller looks at once
+    /// if its last look is not fresh.
+    pub inbox_kick: std::sync::atomic::AtomicBool,
     /// A rate-limit episode is going: the warning was logged, and the next
     /// one waits for a host read that gets through.
     pub rate_episode: std::sync::atomic::AtomicBool,
@@ -210,10 +220,13 @@ impl Core {
             shutdown: CancellationToken::new(),
             open_lock: tokio::sync::Mutex::new(()),
             ship_lock: tokio::sync::Mutex::new(()),
+            git_remote_checked: std::sync::Mutex::new(HashMap::new()),
             grouping_inflight: std::sync::Mutex::new(HashMap::new()),
             host_health: std::sync::Mutex::new((true, None, true, false)),
             host_probe: std::sync::Mutex::new(crate::poller::HostProbe::default()),
             poll_plan: std::sync::Mutex::new(crate::poll_plan::PollPlan::default()),
+            window_focused: std::sync::atomic::AtomicBool::new(true),
+            inbox_kick: std::sync::atomic::AtomicBool::new(false),
             rate_episode: std::sync::atomic::AtomicBool::new(false),
             reconciled: std::sync::Mutex::new(HashMap::new()),
             login: Mutex::new(None),
@@ -401,6 +414,34 @@ impl Core {
             .lock()
             .unwrap_or_else(|p| p.into_inner())
             .touch(pr, now);
+    }
+
+    /// The shell's word that the window is in front (`true`) or not. Coming
+    /// to the front refreshes the PR on screen once and has the inbox look
+    /// again if its last look is old; going to the background slows every
+    /// poll down (docs/plan.md §6.6.1).
+    pub fn set_window_focused(&self, focused: bool) {
+        let was = self
+            .0
+            .window_focused
+            .swap(focused, std::sync::atomic::Ordering::SeqCst);
+        if focused && !was {
+            let now = self.0.deps.clock.now();
+            self.0
+                .poll_plan
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .refocused(now);
+            self.0
+                .inbox_kick
+                .store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+
+    pub(crate) fn window_focused(&self) -> bool {
+        self.0
+            .window_focused
+            .load(std::sync::atomic::Ordering::SeqCst)
     }
 
     /// What the host's API quota allows background reads right now: the

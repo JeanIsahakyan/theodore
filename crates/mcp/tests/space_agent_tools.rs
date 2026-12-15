@@ -104,8 +104,12 @@ impl SpaceToolsBackend for FakeChange {
         run: &RunId,
         action: ShipToolAction,
         title: Option<String>,
+        base: Option<String>,
+        body: Option<String>,
     ) -> Result<ShipOutcome, SpaceToolError> {
-        self.record(format!("ship {space} {run} {action:?} {title:?}"));
+        self.record(format!(
+            "ship {space} {run} {action:?} {title:?} {base:?} {body:?}"
+        ));
         if action == ShipToolAction::Push {
             return Err(SpaceToolError::Unavailable(
                 "open a PR before pushing".into(),
@@ -296,7 +300,7 @@ async fn the_change_tools_reach_the_backend_with_the_tokens_space() {
         &call(
             &client,
             "ship",
-            json!({ "action": "open_draft_pr", "title": "Fix login" }),
+            json!({ "action": "open_draft_pr", "title": "Fix login", "base": "parent", "body": "## Why" }),
         )
         .await,
     );
@@ -371,9 +375,9 @@ async fn the_change_tools_reach_the_backend_with_the_tokens_space() {
     assert_eq!(
         spaces.calls(),
         [
-            "ship s1 space:s1:m1 OpenDraftPr Some(\"Fix login\")",
-            "ship s1 space:s1:m1 Merge None",
-            "ship s1 space:s1:m1 Push None",
+            "ship s1 space:s1:m1 OpenDraftPr Some(\"Fix login\") Some(\"parent\") Some(\"## Why\")",
+            "ship s1 space:s1:m1 Merge None None None",
+            "ship s1 space:s1:m1 Push None None None",
             "space_diff s1 Some(\"src/a.rs\")",
             "space_diff s1 None",
             "review_comments s1 None",

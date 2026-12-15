@@ -689,6 +689,10 @@ impl CoreApi for AppCore {
     async fn outbox_pending(&self) -> bool {
         self.core.outbox_pending().await
     }
+    fn window_focused(&self, focused: bool) {
+        self.core.set_window_focused(focused);
+    }
+
     async fn pause_for_restart(
         &self,
         reason: theodore_contract::RestartReason,
@@ -1137,12 +1141,6 @@ impl CoreApi for AppCore {
         req: theodore_contract::SpaceSendRequest,
     ) -> Result<String, CommandError> {
         self.core.space_send_now(req).await.map_err(err)
-    }
-    async fn set_message_vote(
-        &self,
-        req: theodore_contract::SetMessageVoteRequest,
-    ) -> Result<(), CommandError> {
-        self.core.set_message_vote(req).await.map_err(err)
     }
     async fn space_queued(
         &self,

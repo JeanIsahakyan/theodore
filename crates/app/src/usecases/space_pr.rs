@@ -94,12 +94,19 @@ impl Core {
         head: &Sha,
         goal_body: String,
         closes: Option<u64>,
+        body_override: Option<String>,
     ) -> String {
-        let body = match self.pr_template(repo_path, head).await {
-            None => goal_body,
-            Some(template) => match self.fill_template(space, repo_path, head, &template).await {
-                Some(filled) => filled,
-                None => template_with_goal(&template, &space.goal),
+        // A body the agent wrote (the `ship` tool's `body`) replaces the
+        // template fill; the source line, "Closes" and footer still follow.
+        let body = match body_override {
+            Some(body) => body,
+            None => match self.pr_template(repo_path, head).await {
+                None => goal_body,
+                Some(template) => match self.fill_template(space, repo_path, head, &template).await
+                {
+                    Some(filled) => filled,
+                    None => template_with_goal(&template, &space.goal),
+                },
             },
         };
         let body = crate::usecases::space_source::with_source(body, space.source.as_ref());
@@ -576,7 +583,6 @@ impl Core {
             model_resolved: false,
             effort_resolved: false,
             run: None,
-            vote: None,
             effort: None,
             mode: None,
             from_space: None,

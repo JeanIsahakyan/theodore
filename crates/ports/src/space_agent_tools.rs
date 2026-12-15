@@ -2,7 +2,8 @@
 //! (docs/spaces.md "Tools the agent gets"): ship it, read it and its
 //! review, comment on it, move its base, show its progress. Theodore does
 //! each with its own guarantees (a squash commit by the user, never a
-//! force push, the outbox); the agent never runs `git push` itself.
+//! force push, the outbox). Optional: the agent may run any git command itself and
+//! Theodore observes the result (docs/spaces.md "Agents run any git command").
 //!
 //! ```text
 //! agent ─▶ ship ──────────────▶ ship_space (Open PR · Push · Merge locally · Keep)

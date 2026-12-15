@@ -106,7 +106,6 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::list_spaces,
             commands::space_send,
             commands::space_send_now,
-            commands::set_message_vote,
             commands::space_queued,
             commands::space_stop,
             commands::space_stop_task,
@@ -357,10 +356,13 @@ pub fn run(
                 let _ = main.set_title(&build_info::product_name());
                 chrome::unified_toolbar(&main);
                 let window = main.clone();
-                main.on_window_event(move |e| {
-                    if let tauri::WindowEvent::Resized(_) = e {
-                        chrome::sync_insets(&window);
-                    }
+                let focus_core = core.clone();
+                main.on_window_event(move |e| match e {
+                    tauri::WindowEvent::Resized(_) => chrome::sync_insets(&window),
+                    // The pollers slow down in the background and look
+                    // again when the window is back (`window_focused`).
+                    tauri::WindowEvent::Focused(focused) => focus_core.window_focused(*focused),
+                    _ => {}
                 });
             }
             app.manage(notify::for_app(&handle));

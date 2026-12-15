@@ -69,6 +69,21 @@ pub enum WorktreeBusy {
     Conflicts,
 }
 
+/// What git says about a space worktree's branch right now
+/// (`GitPort::observe_worktree`; docs/spaces.md "Agents run any git
+/// command"). Read only; local facts, no network.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorktreeObservation {
+    pub head: Sha,
+    /// The checked-out branch; `None`: detached.
+    pub branch: Option<String>,
+    /// `<remote>/<branch>` from the branch's config, when it has one.
+    pub upstream: Option<String>,
+    /// Against the upstream as the cache knows it; `None` without one.
+    pub ahead: Option<u32>,
+    pub behind: Option<u32>,
+}
+
 impl std::fmt::Display for WorktreeBusy {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
@@ -555,6 +570,29 @@ pub trait GitPort: Send + Sync {
     async fn worktree_busy(&self, worktree: &Path) -> GitResult<Option<WorktreeBusy>> {
         let _ = worktree;
         Ok(None)
+    }
+
+    /// The worktree's current branch, `HEAD`, upstream and ahead/behind, as
+    /// git has them now: whatever the agent did with `git switch`, `commit`,
+    /// `rebase`, `push -u` shows here. Read only; `NotAWorktree` as the
+    /// other space calls.
+    async fn observe_worktree(&self, worktree: &Path) -> GitResult<WorktreeObservation> {
+        let _ = worktree;
+        Err(GitError::Unsupported("observe_worktree"))
+    }
+
+    /// The tip of `refs/heads/<branch>` on `repo_ref`'s remote, `None` when
+    /// the remote has no such branch. One `ls-remote`; nothing is fetched or
+    /// written (unlike `remote_branch`), so a branch the agent has checked
+    /// out is left alone.
+    async fn remote_tip(
+        &self,
+        repo: &Path,
+        repo_ref: &RepoRef,
+        branch: &str,
+    ) -> GitResult<Option<Sha>> {
+        let _ = (repo, repo_ref, branch);
+        Err(GitError::Unsupported("remote_tip"))
     }
 
     /// Whether two commits hold the same tree. By the shas by default (fakes).

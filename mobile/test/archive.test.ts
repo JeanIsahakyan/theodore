@@ -103,6 +103,19 @@ describe('archiveConfirm', () => {
     );
   });
 
+  it('counts the sub-spaces going along and says running ones stop', () => {
+    expect(archiveConfirm(space(), { unshipped: false, subs: 3 })).toEqual({
+      title: 'Archive “Fix the login bug” and its 3 sub-spaces?',
+      message:
+        'Running sub-spaces are stopped first. Its worktree is removed; the branch and PR stay.',
+      confirmLabel: 'Archive',
+      stopFirst: false,
+    });
+    expect(archiveConfirm(space(), { unshipped: false, subs: 1 }).title).toBe(
+      'Archive “Fix the login bug” and its 1 sub-space?',
+    );
+  });
+
   it('names a space by its branch, else "Untitled space"', () => {
     expect(
       archiveConfirm(space({ name: '' }), { unshipped: false }).title,

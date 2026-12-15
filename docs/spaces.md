@@ -367,7 +367,7 @@ worktree's index isn't written (`status --no-optional-locks`).
 │   ▸ 3 tool calls, 2 messages >_ ▤  │ ▾ src/routes/login.tsx               +12 −2  │
 │   I added a `next` param…          │   …                                         │
 │   ◆ turn 1 · a1b2c3 · 2 files      │                                             │
-│   1m 12s · 2:03 PM  copy  vote     │                                             │
+│   1m 12s · 2:03 PM  copy          │                                             │
 │   TS redirect.ts +30 −5  +1 more   │                                             │
 │ you  Also reject absolute URLs.    │                                             │
 │ claude                             │                                             │
@@ -399,7 +399,7 @@ running    every row flat and growing, a spinner on each call still going
 finished   ▸ 3 tool calls, 5 messages, 2 agents  >_ ▤   opens in place
            ✗ Run  cargo test                            always a row
            the reply
-           6m 46s · 3:37 PM  copy  vote  RS a.rs +3 −1  +56 more +6672 −275
+           6m 46s · 3:37 PM  copy  RS a.rs +3 −1  +56 more +6672 −275
 ```
 
 `RunLog` stays what the AI panel reads (`summarizeTools`), one line per call,
@@ -1140,14 +1140,15 @@ turn start ──┴─▶ agent · model · mode · effort ─▶ check
   - The agent's cwd is `~/.theodore/spaces/<id>`, a worktree of Theodore's own
     cache. The user's checkout and its `.git` are never written. A local
     folder project uses the existing mirror.
-  - Theodore never pushes, opens a PR or writes into a local folder unless
-    you ask: a click, or asking the agent, which calls the `ship` tool
-    (below). Either way it is the same ship, with the same guarantees.
-  - The prompt tells the agent to stay in its directory, to ship only
-    through `ship` (merging its PR included), and never to run `git push`,
-    `gh pr create`, `gh pr merge` or switch branches itself. After each turn Theodore points the space ref at a
-    snapshot on whatever `HEAD` is; the agent's own commits stay as it
-    made them.
+  - Theodore never pushes, opens a PR or writes into a local folder on its
+    own account unless you ask: a click, or asking the agent, which calls the
+    `ship` tool (below) or simply runs `git push` / `gh pr create` itself.
+    Theodore's own ship has the same guarantees either way.
+  - The prompt tells the agent to stay in its directory; it may run any
+    git or gh command (commit, branch, switch, rebase, push, open or merge a
+    PR), and Theodore observes the result (§6 "Agents run any git command").
+    After each turn Theodore points the space ref at a snapshot on whatever
+    `HEAD` is; the agent's own commits stay as it made them.
   - Theodore's secrets are stripped from the agent env (existing).
   - Every git command Theodore runs in the worktree first checks that git
     resolves exactly that worktree (§6 "Worktree guard"); otherwise nothing
@@ -1453,7 +1454,7 @@ configured commands, never a shell of the agent's choosing.
 | `read_logs` | the tail of `setup`, `run`, `check` or `archive` output (bounded); kind `theodore`: the last errors Theodore itself hit for this space (default 50, newest last; "Theodore's errors reach the agent", §7) |
 | `read_terminal` | one of the space's open terminals — id, title, running?, last lines (ANSI stripped); defaults to the most recently active one; a note, not an error, when none is open |
 | `space_info` | name, branch, base, worktree, ports, env variable names (not values), which commands are set |
-| `ship` | Open PR / Open as draft / Push / Merge (the PR, as the page's Merge does: now, auto-merge or the queue, §3) / Merge locally / Keep as branch, as the Ship menu does (§6): PR number and URL, for `merge` what happened and the method, or why it was refused |
+| `ship` | Open PR / Open as draft / Push / Merge (the PR, as the page's Merge does: now, auto-merge or the queue, §3) / Merge locally / Keep as branch, as the Ship menu does (§6): PR number and URL, for `merge` what happened and the method, or why it was refused. Optional `title`; for Open PR / Open as draft also `base` (the PR's target branch, e.g. a parent space's branch to stack: `set_base` first, then ship) and `body` (the description, replacing the filled template; the link footer is kept). A PR already open keeps its base: Theodore doesn't retarget it |
 | `get_space_diff` | the change vs the merge-base with the base, uncommitted edits included; one `file`, or `stat` for +/− per file |
 | `get_review_comments` | drafts, findings and threads on the space's review and its PR: `path:line`, who (you, an agent, a reviewer), state |
 | `add_review_comment` | a finding on a line of the space's review: shows in Review, "Send to agent" sends it back |
@@ -1646,7 +1647,7 @@ space_merge {child}   (own child · settled · same project · not shipped on it
 | `space_stop {space}` | stop the turn of a sub-space under this one (a child, or a child's child) | an Edit or Run turn, `spaces.sub_spaces` on |
 | `space_answer {space, ask, answer}` | answer the question waiting in any other space here; its agent reads `answered_by` | same |
 | `space_merge {space}` | a child's change into this worktree as uncommitted edits, three-way: `from`, `to`, files changed (+/−), `conflicts`, a `note`; the child is then merged into this space | same |
-| `space_archive {space, force?}` | archives a sub-space under this one (a child, or a child's child), as Archive does (§7): edits checkpointed, worktree removed, branch and PR kept, a live-children slot freed. With `force`, one already stopped is archived once its turn ended (≤ 45 s); one nobody stopped is still refused. Only when you ask to archive or clean up | same |
+| `space_archive {space, force?}` | archives a sub-space under this one (a child, or a child's child), as Archive does (§7), and its own sub-spaces with it (running ones stopped first): edits checkpointed, worktree removed, branch and PR kept, a live-children slot freed. With `force`, one already stopped is archived once its turn ended (≤ 45 s); one nobody stopped is still refused. Only when you ask to archive or clean up | same |
 | `space_unarchive {space}` | brings one of those back (§7 Unarchive) | same |
 
 | Rule | Refused with |
@@ -2083,6 +2084,111 @@ time would not.
 
 ---
 
+### Agents run any git command: git state is observed
+
+(owner, 2026-12-14.) The agent in a space may run **any** git command: commit,
+branch, switch, rebase, reset, tag, `git push`, `gh pr create`, `gh pr merge`.
+The prompt no longer forbids any of it and nothing blocks it. Theodore does not
+learn what happened from `ship` calls or from being told: it **looks**.
+
+```
+agent: git switch -c fix ─▶ git commit ─▶ git push -u origin fix ─▶ gh pr create
+                                   │
+Theodore (never asked)             ▼
+  turn ends ─┐                 observe_worktree  (local, ~3 git calls, no network)
+  poller     ├─▶ observe ─▶ branch · HEAD · upstream · ahead/behind ─▶ changed? ─no─▶ stop
+  sweep ─────┘                                                          │yes
+                                         remote_tip (ls-remote, once per change / 10 min)
+                                         PR for the branch: the poller's PR row when `space.pr`
+                                         is set (conditional requests, no extra call), else one
+                                         find_open_pr, only once the branch is on the remote
+                                                                         ▼
+                               Space.git = SpaceGit { …, phase }  ─ synced row ─▶ fleet, phone
+```
+
+**What is recorded** (`Space.git`, `SpaceGit`; written only when it changed):
+
+| Field | From |
+| --- | --- |
+| `branch` (`None` = detached), `head` | `symbolic-ref`, `rev-parse HEAD` in the worktree |
+| `upstream`, `ahead`, `behind` | `branch.<n>.remote/merge`; the counts from `rev-list --left-right --count HEAD...@{u}` when git resolves it (a bare cache rarely has tracking refs), else 0/0 when the remote's tip is `HEAD`, else none |
+| `remote_tip` | `git ls-remote --heads origin <branch>`: `Some` = the branch is on the remote |
+| `was_pushed` | sticky: the remote had the branch once (tells "deleted" from "never pushed") |
+| `on_base` | `branch == space.base`: the agent works on, or pushed to, the base branch |
+| `phase` | derived, below |
+
+**The phase is derived, never set by a ship call** (`space_git::derive_phase`,
+pure):
+
+| Observed | `phase` |
+| --- | --- |
+| the branch's PR is merged | `merged` |
+| the branch's PR is closed unmerged | `closed` |
+| the branch's PR is open (draft or not) | `pr_open` |
+| no PR, the branch is on the remote (or has an upstream, remote unreachable) | `pushed` |
+| no PR, not on the remote | `draft` |
+| detached `HEAD` | the phase of the space's recorded branch/PR; `detached: true` |
+| remote branch deleted after `was_pushed`, PR merged | `merged` (the PR says so) |
+| remote branch deleted after `was_pushed`, no PR / PR closed | `draft`, `remote_deleted: true` |
+
+Edge cases, one line each:
+
+| Case | What Theodore does |
+| --- | --- |
+| agent switches to another branch | records it; while nothing was shipped by Theodore (`shipped` is `None`) `space.branch` **follows** (a valid name that is not the base), else only `git.branch` differs and Ship keeps Theodore's name |
+| several branches | only the checked-out one is observed; the others are the agent's |
+| pushes to the base branch | `on_base: true`, phase `pushed`; Theodore never adopts the base as the space's branch and Ship is unchanged |
+| deletes the branch | `HEAD` goes detached or moves: the next observation says so; checkpoints keep every commit reachable |
+| detached `HEAD` | the normal state of a new space; phase from `space.branch`/`space.pr` |
+| branch renamed (`git branch -m`) | same as a switch: the new name is observed, followed, and its PR looked up by the new head |
+| offline / host down | the previous remote facts stay; phase from the local upstream |
+| a rebase or merge unfinished | observation still works (it only reads); the checkpoint waits, as before (§6 "Busy worktree") |
+
+**A PR the agent opened is the space's PR.** When `space.pr` is `None` and the
+branch is on the remote, one `find_open_pr` (same-repo PRs only) runs per
+change of the observation (and at most every 10 minutes while it finds none);
+a hit is linked exactly like a PR Theodore opened (`space_pr_opened`:
+fetched, `pr`, `pr_url`), so the space page switches to "in review" and the
+poller's merge detection (`sweep_spaces`) marks it done. A PR that was opened
+and merged between two observations is not found (the host lists open PRs only);
+the space then shows `pushed`/`draft` with `remote_deleted`. Accepted.
+
+**Checkpoints don't fight the agent.** They were already snapshots on top of
+whatever `HEAD` is (§6): the agent's commits, rebases and branch switches are
+kept as it made them, and the turn records `worktree_head`. What this section
+adds:
+
+- Theodore **never moves a branch ref backwards.** Undo (`space_reset`) used to
+  run `reset --mixed` on `HEAD`; on a branch that rewinds the agent's branch.
+  It now detaches first (`checkout --detach`, no file touched) when `HEAD` is a
+  branch, then resets: the branch stays where the agent left it. Update from
+  base and Continue only move forward (a merge commit on top).
+- Theodore **never force-pushes and never pushes the agent's branch.** Its own
+  pushes (Ship) still go to its own name with `commit-tree` squashes.
+- The project cache force-fetches `refs/heads/*` with `--prune`. A branch the
+  agent checked out is excluded from that fetch (`^refs/heads/<b>`, negative
+  refspec from `git worktree list`): it is neither refused nor pruned while
+  checked out. Branches and tags the agent made and never pushed are local to
+  the cache: once `HEAD` leaves them, the next refresh may prune them (their
+  commits stay reachable through the checkpoint refs). Push what must live.
+
+**`ship` stays, as the Ship button's own action.** The UI's Ship menu (Open PR,
+Push, Merge, Merge locally, Keep as branch) is a user action and is unchanged:
+squash, your identity, the trailer, the PR body with the space link. The MCP
+`ship` tool stays too, as an **optional convenience** (it opens a PR with the
+same body and trailer, and for a space on a phone-followed device it is the only
+Ship the user has), but the prompt no longer tells the agent that it must be
+used, and `git push` / `gh pr create` / `gh pr merge` are as good: Theodore sees
+the result either way. `set_base` stays for the same reason.
+
+**Fleet and mobile** read `Space.git` and `Space.pr` from the synced row, so a
+PR the agent opened shows on the phone like any other; nothing there needs the
+host to have run `ship`.
+
+**Where**: `crates/app/src/usecases/space_git.rs` (observe, derive, follow,
+link), `GitPort::observe_worktree` / `remote_tip`, called after the turn's
+checkpoint (`spaces.rs`) and from the poller's `sweep_spaces`.
+
 ## 7. Lifecycle and data
 
 New synced model `space` (core-owned, written only by commands):
@@ -2126,6 +2232,33 @@ worktree from the ref and reopens the live diff; archived spaces are found
 by searching ⌘K. A done space starts its auto-archive countdown again from
 the unarchive. If the ref is gone the worktree starts over at the base and
 the space says so (`failed`, "the checkpoints were gone").
+
+**Archive takes the sub-spaces along.** Archiving a space archives every
+live sub-space under it, at any depth, deepest first, then the space itself:
+
+```text
+archive P ──▶ P's own checks (turn running, rebase left over) ─▶ refused, nothing touched
+          └─▶ for each live descendant, deepest first
+                 ├─ local, running ─▶ stop (the normal Stop path), wait ≤ 45 s ─▶ archive
+                 ├─ local, idle     ─▶ archive (edits checkpointed, as any archive)
+                 └─ mirror of one on another device ─▶ the fleet path (stopped there,
+                                                        forgotten here; followers stop
+                                                        seeing it)
+              ─▶ P itself
+```
+
+Merged / shipped state of a child stays as it is (branch, PR, `shipped`).
+A failure stops the walk; what was archived stays archived. Every way in
+does it: the page and sidebar Archive, the phone (the host cascades), and
+the agent's `space_archive` (the target's own subtree; running children are
+stopped, not refused). When a space has sub-spaces, desktop asks first —
+"Archive this space and its 3 sub-spaces?" — and the phone's confirm names
+the count; a space without any archives at once, as before.
+**Unarchive does not cascade by itself** (a child archived by hand long ago
+should stay archived). The archived banner offers **Unarchive with N
+sub-spaces** (parent first, then nearest children first); on the phone,
+Undo after an archive brings back the space and the sub-spaces archived with
+it. `space_unarchive` stays one space.
 
 The same `archive_space` / `unarchive_space` run for the other ways in:
 

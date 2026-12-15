@@ -52,7 +52,7 @@ impl Core {
     /// as it is now; an opened PR lands on `space.pr` once the outbox item
     /// runs.
     pub async fn ship_space(&self, req: ShipSpaceRequest) -> AppResult<Space> {
-        self.ship_space_as(req, None).await
+        self.ship_space_as(req, None, None).await
     }
 
     /// `ship_space` asked for by the agent of the turn `turn` (the `ship`
@@ -61,10 +61,11 @@ impl Core {
         &self,
         req: ShipSpaceRequest,
         turn: Option<&str>,
+        body: Option<String>,
     ) -> AppResult<Space> {
         let how = crate::usecases::telemetry::wire_str(&req.action);
         let space = req.space.clone();
-        let result = self.ship_space_inner(req, turn).await;
+        let result = self.ship_space_inner(req, turn, body).await;
         match &result {
             Ok(shipped) => {
                 theodore_telemetry::product(theodore_telemetry::ProductEvent::SpaceShipped { how });
@@ -108,6 +109,7 @@ impl Core {
         &self,
         req: ShipSpaceRequest,
         turn: Option<&str>,
+        body_override: Option<String>,
     ) -> AppResult<Space> {
         let guard = self.0.ship_lock.lock().await;
         let mut space = self.space_row(&req.space).await?;
@@ -244,6 +246,7 @@ impl Core {
                         &head,
                         pr_body(&title, &about.goal),
                         closes,
+                        body_override,
                     )
                     .await;
                 let payload = CreateSpacePrPayload {
@@ -696,6 +699,9 @@ impl Core {
     /// merged also keeps `spaces.auto_archive_merged` on. Run by the
     /// poller.
     pub(crate) async fn sweep_spaces(&self) {
+        // What the agents did with git since the last sweep, seen before the
+        // PR states below are read (a PR an agent opened is linked here).
+        self.observe_spaces_git().await;
         let Ok(spaces) = self.local_spaces(None).await else {
             return;
         };

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Space } from '../../gen/contract';
 import {
+  archiveConfirmCopy,
   childStage,
   fromLabel,
   mergedIntoParent,
@@ -13,7 +14,9 @@ import {
   spaceRows,
   subSpacesOf,
   subtreeLabel,
+  subtreeOf,
   subtreeStats,
+  unarchiveWithCopy,
   type RemoteSub,
   type RemoteSubRow,
 } from './subspaces';
@@ -259,5 +262,35 @@ describe("a mirrored space's sub-spaces on its host", () => {
     expect(remoteRoot({ id: 'rs_1', remote })).toBe(true);
     expect(remoteRoot({ id: 'x', remote })).toBe(false);
     expect(remoteRoot({ id: 'rs_1', remote: null })).toBe(false);
+  });
+});
+
+describe('archive takes the subtree along', () => {
+  const all = [
+    space('p'),
+    child('a', 'p'),
+    child('g', 'a'),
+    child('old', 'p', { status: 'archived' }),
+    child('og', 'old', { status: 'archived' }),
+    space('other'),
+  ];
+  it('counts the live ones at any depth, archived and others aside', () => {
+    expect(subtreeOf('p', all, false).map((s) => s.id)).toEqual(['a', 'g']);
+  });
+  it('lists the archived ones for Unarchive, nearest first', () => {
+    expect(subtreeOf('p', all, true).map((s) => s.id)).toEqual(['old', 'og']);
+  });
+  it('walks a loop in the parent chain once', () => {
+    const loop = [child('x', 'y'), child('y', 'x')];
+    expect(subtreeOf('x', loop, false).map((s) => s.id)).toEqual(['y']);
+  });
+  it('words the confirmation and the offer', () => {
+    expect(archiveConfirmCopy(3)).toBe(
+      'Archive this space and its 3 sub-spaces?',
+    );
+    expect(archiveConfirmCopy(1)).toBe(
+      'Archive this space and its 1 sub-space?',
+    );
+    expect(unarchiveWithCopy(2)).toBe('Unarchive with 2 sub-spaces');
   });
 });
