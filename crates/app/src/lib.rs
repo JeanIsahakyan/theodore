@@ -9,6 +9,7 @@ mod core;
 mod deps;
 mod error;
 mod outbox;
+mod poll_plan;
 mod poller;
 mod reading;
 mod settings;
@@ -65,6 +66,8 @@ mod linear_tests;
 mod mirror_tests;
 #[cfg(test)]
 mod offline_tests;
+#[cfg(test)]
+mod poll_budget_tests;
 #[cfg(test)]
 mod projects_tests;
 #[cfg(test)]

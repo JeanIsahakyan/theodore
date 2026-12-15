@@ -218,10 +218,53 @@ pub fn mine_first(mine: Vec<TrackedIssue>, all: Vec<TrackedIssue>) -> Vec<Tracke
     out
 }
 
+/// What a host last said about the caller's API quota (GitHub's
+/// `x-ratelimit-*` headers). The app slows background polling as
+/// `remaining` runs low, before the host starts refusing calls.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RateStatus {
+    pub remaining: u64,
+    pub limit: u64,
+    /// When the window resets (ms since the epoch).
+    pub reset_at: Millis,
+}
+
+impl RateStatus {
+    /// Under a tenth of the window left: background work should back off.
+    pub fn is_low(&self) -> bool {
+        self.limit > 0 && self.remaining.saturating_mul(10) < self.limit
+    }
+}
+
+/// One call site's request counters: a REST endpoint template
+/// (`GET repos/{owner}/{repo}/pulls/{n}`) or a GraphQL operation
+/// (`query repository.reviewThreads`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CallSiteStat {
+    pub site: String,
+    pub requests: u64,
+    /// Answered `304 Not Modified`: free against the quota.
+    pub not_modified: u64,
+    pub errors: u64,
+    /// Quota points spent (GraphQL: the `x-ratelimit-used` delta).
+    pub points: u64,
+}
+
 #[async_trait]
 pub trait HostAdapter: Send + Sync {
     fn kind(&self) -> theodore_domain::HostKind;
     fn capabilities(&self) -> Capabilities;
+
+    /// The host's last word on the caller's API quota, if it reports one.
+    fn rate_status(&self) -> Option<RateStatus> {
+        None
+    }
+    /// Per-call-site request counters: since start (`window_ms: None`) or
+    /// the last `window_ms`, busiest first. Empty for a host that doesn't
+    /// count.
+    fn call_sites(&self, _window_ms: Option<Millis>) -> Vec<CallSiteStat> {
+        Vec::new()
+    }
 
     /// The authenticated user (validates the token).
     async fn viewer(&self) -> HostResult<Person> {

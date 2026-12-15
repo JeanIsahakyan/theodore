@@ -94,6 +94,11 @@ pub(crate) struct Inner {
     /// While the host is unreachable the pollers make no host calls; this
     /// paces the one probe that notices it's back (`poller::probe_host`).
     pub host_probe: std::sync::Mutex<crate::poller::HostProbe>,
+    /// Which open PRs are polled, and how often (`poll_plan`).
+    pub poll_plan: std::sync::Mutex<crate::poll_plan::PollPlan>,
+    /// A rate-limit episode is going: the warning was logged, and the next
+    /// one waits for a host read that gets through.
+    pub rate_episode: std::sync::atomic::AtomicBool,
     /// When each PR was last asked for its state because a search no longer
     /// returned it (`usecases/reconcile.rs`). Memory only: a restart asks again.
     pub reconciled: std::sync::Mutex<HashMap<PrId, i64>>,
@@ -208,6 +213,8 @@ impl Core {
             grouping_inflight: std::sync::Mutex::new(HashMap::new()),
             host_health: std::sync::Mutex::new((true, None, true, false)),
             host_probe: std::sync::Mutex::new(crate::poller::HostProbe::default()),
+            poll_plan: std::sync::Mutex::new(crate::poll_plan::PollPlan::default()),
+            rate_episode: std::sync::atomic::AtomicBool::new(false),
             reconciled: std::sync::Mutex::new(HashMap::new()),
             login: Mutex::new(None),
             linear_cache: std::sync::Mutex::new(HashMap::new()),
@@ -385,15 +392,95 @@ impl Core {
             .0
     }
 
+    /// The PR the user is looking at (opened, or any action on it): polled
+    /// every 15 s from now on, and at once if it had been left alone.
+    pub(crate) fn touch_pr(&self, pr: &PrId) {
+        let now = self.0.deps.clock.now();
+        self.0
+            .poll_plan
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .touch(pr, now);
+    }
+
+    /// What the host's API quota allows background reads right now: the
+    /// rate-limit reset the host last answered with, else its quota
+    /// headers (`HostAdapter::rate_status`).
+    pub(crate) fn poll_budget(&self) -> crate::poll_plan::Budget {
+        use crate::poll_plan::Budget;
+        let now = self.0.deps.clock.now();
+        let limited = self
+            .0
+            .host_health
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .1
+            .filter(|until| *until > now);
+        if let Some(until) = limited {
+            return Budget::Paused { until };
+        }
+        // A reading from a window that has since reset says nothing.
+        match self.0.deps.host.rate_status().filter(|s| s.reset_at > now) {
+            Some(s) if s.remaining == 0 => Budget::Paused { until: s.reset_at },
+            Some(s) if s.is_low() => Budget::Low,
+            _ => Budget::Normal,
+        }
+    }
+
+    /// The first rate-limit answer of an episode: one warning (docs/telemetry.md
+    /// `host.rate_limited`) saying which limit, when it resets and which call
+    /// sites spent the last ten minutes.
+    fn log_rate_limit_episode(&self, reset_at: i64) {
+        if self
+            .0
+            .rate_episode
+            .swap(true, std::sync::atomic::Ordering::SeqCst)
+        {
+            return;
+        }
+        let host = &self.0.deps.host;
+        let limit = match host.rate_status() {
+            Some(s) if s.remaining == 0 => "primary",
+            Some(_) => "secondary",
+            None => "unknown",
+        };
+        let top: Vec<String> = host
+            .call_sites(Some(10 * 60_000))
+            .iter()
+            .take(5)
+            .map(|s| {
+                format!(
+                    "{} x{} ({} not modified) {}pt",
+                    s.site, s.requests, s.not_modified, s.points
+                )
+            })
+            .collect();
+        tracing::warn!(
+            error.code = "host.rate_limited",
+            limit,
+            reset_at,
+            top_call_sites = %top.join("; "),
+            "host rate limit reached; background refresh paused until the reset"
+        );
+    }
+
     /// Reports a host read's outcome as host health, so the UI's offline,
     /// token and rate-limit banners reflect reads (inbox, polling, opening
     /// a PR) and not only outbox writes. Emits only when health changes.
     pub(crate) fn note_host<T>(&self, result: &theodore_ports::HostResult<T>) {
         use theodore_ports::HostError;
         let next = match result {
-            Ok(_) => (true, None, true, false),
+            Ok(_) => {
+                self.0
+                    .rate_episode
+                    .store(false, std::sync::atomic::Ordering::SeqCst);
+                (true, None, true, false)
+            }
             Err(HostError::Auth) => (true, None, false, false),
-            Err(HostError::RateLimited { reset_at }) => (true, Some(*reset_at), true, false),
+            Err(HostError::RateLimited { reset_at }) => {
+                self.log_rate_limit_episode(*reset_at);
+                (true, Some(*reset_at), true, false)
+            }
             Err(HostError::Network(_)) => (false, None, true, false),
             // It answered: up, but in trouble — not offline.
             Err(HostError::Server(_)) => (true, None, true, true),

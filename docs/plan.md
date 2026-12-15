@@ -422,17 +422,86 @@ content creation.
 ```
 GitHub:    GET /notifications  (If-Modified-Since, honours X-Poll-Interval)
               └─ something changed ─▶ GraphQL for the changed PRs only
-           open PR: every 10–30 s, three conditional GETs (304s are free):
+           open PR: three conditional GETs (304s are free), on the beat of
+              the API budget below:
               /pulls/{n} · /commits/{head}/check-runs · /commits/{head}/status
-              └─ any 200 ─▶ GraphQL detail
+              ├─ the PR resource moved ─▶ GraphQL detail (core + files + threads)
+              └─ only the checks moved ─▶ one small checks query, patched into
+                                          the detail built last time
               (a check finishing doesn't change the PR resource or its ETag)
-           your PRs: search author:@me is:open every 60 s (no notification
+           your PRs: search author:@me is:open every 3 min (no notification
               comes for your own actions); one it stopped returning ─▶
               GET /pulls/{n} with ETag
 GitLab:    ?updated_after=<cursor>
 Bitbucket: re-lists the viewer's involved PRs every poll — no indexed
            "updated after" filter cheap enough to use as a real delta probe
 ```
+
+### 6.6.1 API budget
+
+A review session used to spend the 5000 points an hour on polling: every PR
+opened since launch was polled every 15 s, for as long as the app ran, and a
+check finishing refetched the whole detail — including the review-threads page,
+26 points on its own. A measured hour (5 PRs open, one review of 60 files and
+30 comments, CI running, a 40-PR inbox; `crates/runtime/tests/github_budget.rs`):
+
+```
+                        requests   counted (not 304)   points
+before                      3899                 294     1569   (threads: 1326)
+after                        890                 136      136
+```
+
+```
+poll tiers (poll_plan.rs)        every
+  on screen (touched last)       15 s
+  warm (touched < 30 min ago)    2 min
+  cold                           5 min
+  merged / closed                never, until looked at again
+
+per PR, one poll (host-github get_pr):
+  GET pulls/{n} ─┬─ moved ──────────────▶ full detail (core, files, threads)
+                 └─ same ─┬─ checks pending, or idle minute up ─▶ probe runs + status
+                          │      └─ moved ─▶ checks-only query, patched in
+                          └─ checks all done, < 60 s since probe ─▶ nothing else
+
+what costs what                              points
+  REST, 200 / 304                            1 / 0
+  GraphQL core, files page, search page      1
+  GraphQL review threads                     1 (`reactors { totalCount }`;
+                                             `reactors(first: 1)` under
+                                             50 x 50 comments is 26)
+```
+
+- **Open PRs.** Opening a PR, or any action on it (`ensure_open`), makes it the
+  one on screen. `open_pr` keeps the etag of the fetch it just made, so the
+  first poll is a 304, not a second full fetch.
+- **Fan-out** is capped at 4 requests in flight per client (REST and GraphQL
+  each), so a burst never trips GitHub's secondary limit on concurrency.
+- **The inbox's search fallback** (fine-grained tokens, no notifications API)
+  reports only the PRs whose `updatedAt` or head moved since the last poll;
+  every poll used to list all of them, which refreshed the inbox each minute.
+- **Budget.** The client reads `x-ratelimit-*` on every answer; the app turns it
+  into one of three states (`HostAdapter::rate_status`, `poll_budget`):
+
+```
+Normal                    the tiers above
+Low   (< 10 % left)       the PR on screen once a minute; the inbox every
+                          5 min; authored/project/space sweeps wait
+Paused { until }          a 403/429, a secondary limit (a 403 whose body says so;
+                          no retry-after: wait 60 s), a GraphQL RATE_LIMITED, or
+                          nothing left: no host calls from any poller until the
+                          reset. The client itself refuses calls before
+                          retry-after / x-ratelimit-reset, so nothing retries early.
+```
+
+  Outbox writes wait for the same reset (`HostError::RateLimited { reset_at }`).
+- **UI.** The strip under the page says "GitHub limit reached — refreshing again
+  at HH:MM" (inbox and PR view alike); the cached rows stay on screen and the
+  poller resumes by itself — the first read that gets through clears it.
+- **Telemetry.** One `host.rate_limited` warning per episode (docs/telemetry.md)
+  names the limit, the reset and the call sites that spent the last ten
+  minutes. Call-site counters (`HostAdapter::call_sites`: REST endpoint
+  template or GraphQL operation, requests, 304s, points) are always on.
 
 GraphQL is POST, so it has no conditional requests: polling the inbox through
 GraphQL `search` is expensive, notifications are nearly free.
@@ -1430,7 +1499,7 @@ designed in `docs/spaces.md` and ship hidden behind `FEATURES.buildMode`.
 | Grouping quality, latency or cost is not good enough | M1 is a gate: measure before building the rest |
 | CLI output formats change | pinned minimum versions, fixture tests, one normalizer per CLI |
 | A CLI lacks HTTP MCP | stdio bridge in our binary |
-| GitHub rate limits with many PRs | notifications + ETag (304s are free), adaptive poll intervals, one-mutation reviews |
+| GitHub rate limits with many PRs | notifications + ETag (304s are free), tiered poll intervals and a quota-aware budget (§6.6.1), one-mutation reviews |
 | Huge PRs (10k+ lines) freeze the UI | virtualized diff, size limits, lazy hunk loading |
 | Anchors drift after force-push | remap via diff; fall back to "outdated" like GitHub |
 | Agents touching files they shouldn't | read-only allowlist for review, edits only in the worktree |

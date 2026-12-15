@@ -47,6 +47,14 @@ export function formatCountdown(ms: number): string {
   return rem ? `${hrs}h ${rem}m` : `${hrs}h`;
 }
 
+/** The wall-clock time a limit lifts, as "HH:MM" in the user's locale. */
+export function formatResumeTime(at: number): string {
+  return new Date(at).toLocaleTimeString([], {
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
 /** Re-renders once a second while mounted — just enough for a countdown. */
 function useNow(activeMs: number | null): number {
   const [now, setNow] = useState(() => Date.now());
@@ -132,10 +140,14 @@ export const StatusBanners = observer(function StatusBanners() {
       <Alert status="warning" className="status-banner status-rate">
         <Alert.Indicator />
         <Alert.Content>
-          <Alert.Title>GitHub rate limit reached</Alert.Title>
+          <Alert.Title>
+            GitHub limit reached — refreshing again at{' '}
+            {formatResumeTime(host.rateLimitedUntil!)}
+          </Alert.Title>
           <Alert.Description>
-            Resets in {formatCountdown(host.rateLimitedUntil! - now)}. Reads
-            fall back to cached data until then.
+            What you have stays visible; Theodore pauses background refresh and
+            writes wait, then it all goes on by itself (in{' '}
+            {formatCountdown(host.rateLimitedUntil! - now)}).
           </Alert.Description>
         </Alert.Content>
       </Alert>

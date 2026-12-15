@@ -1,4 +1,5 @@
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use theodore_domain::{
@@ -21,6 +22,43 @@ pub struct GithubAdapter {
     rest: HttpClient,
     graphql: HttpClient,
     token: Arc<dyn TokenSource>,
+    clock: Arc<dyn Clock>,
+    /// The last detail `get_pr` built per PR, so a poll that finds only the
+    /// checks moved can patch them in instead of refetching everything.
+    cache: Mutex<HashMap<(String, u64), CachedPr>>,
+    /// `updated_at` per PR as the search fallback last saw it
+    /// (`changed_since_via_search`): only a PR that moved counts as changed.
+    search_seen: Mutex<HashMap<String, String>>,
+}
+
+/// A PR whose checks all finished is asked about them again at most this
+/// often while nothing else about it moved: a re-run or a late status is
+/// seen within a minute, and an idle PR costs no probes in between.
+const IDLE_CHECKS_PROBE_MS: Millis = 60_000;
+/// PRs kept in `cache`: the ones open in this session, with room to spare.
+const CACHE_CAP: usize = 64;
+/// Without the notifications API the inbox is a search; once a minute.
+const SEARCH_FALLBACK_POLL_MS: i64 = 60_000;
+
+struct CachedPr {
+    /// The etag `get_pr` handed out with `detail`: valid only against it.
+    etag: PrEtag,
+    detail: PrDetail,
+    /// When the check probes last ran (they are skipped while idle).
+    checks_probed_at: Millis,
+}
+
+impl CachedPr {
+    /// Checks still running (or a status still pending): worth probing on
+    /// every poll, since they are about to change.
+    fn checks_pending(&self) -> bool {
+        self.detail.summary.checks == CheckRollup::Pending
+            || self
+                .detail
+                .checks
+                .iter()
+                .any(|c| c.status == CheckStatus::Pending)
+    }
 }
 
 impl GithubAdapter {
@@ -44,8 +82,11 @@ impl GithubAdapter {
     ) -> Self {
         Self {
             rest: HttpClient::new(rest_base, token.clone(), clock.clone()),
-            graphql: HttpClient::new(graphql_url, token.clone(), clock),
+            graphql: HttpClient::new(graphql_url, token.clone(), clock.clone()),
             token,
+            clock,
+            cache: Mutex::new(HashMap::new()),
+            search_seen: Mutex::new(HashMap::new()),
         }
     }
 
@@ -94,15 +135,35 @@ impl GithubAdapter {
 
     async fn changed_since_via_search(&self) -> HostResult<Changes> {
         let found = graphql::search_prs(&self.graphql, "is:pr is:open involves:@me").await?;
-        let prs = found
-            .nodes
-            .iter()
-            .filter_map(search_node_to_pr_ref)
-            .collect();
+        // Every poll lists all the PRs; only one that moved since the last
+        // poll is a change (else the app refreshes the whole inbox, and
+        // toasts "N PRs updated", once a poll).
+        let prs = {
+            let mut seen = self.search_seen.lock().unwrap_or_else(|p| p.into_inner());
+            let mut changed = Vec::new();
+            for node in &found.nodes {
+                let Some(pr_ref) = search_node_to_pr_ref(node) else {
+                    continue;
+                };
+                let stamp = format!(
+                    "{}|{}",
+                    node.updated_at.as_deref().unwrap_or_default(),
+                    node.head_ref_oid.as_deref().unwrap_or_default()
+                );
+                let key = format!(
+                    "{}/{}#{}",
+                    pr_ref.repo.owner, pr_ref.repo.name, pr_ref.number
+                );
+                if seen.insert(key, stamp.clone()).as_deref() != Some(stamp.as_str()) {
+                    changed.push(pr_ref);
+                }
+            }
+            changed
+        };
         Ok(Changes {
             prs,
             cursor: "search-fallback".to_string(),
-            poll_after_ms: Some(60_000),
+            poll_after_ms: Some(SEARCH_FALLBACK_POLL_MS),
         })
     }
 
@@ -287,6 +348,27 @@ impl HostAdapter for GithubAdapter {
         Ok(graphql::viewer(&self.graphql).await?.into_person())
     }
 
+    /// The tighter of the REST and GraphQL quotas (they are separate
+    /// buckets on GitHub), by the fraction left.
+    fn rate_status(&self) -> Option<theodore_ports::RateStatus> {
+        [self.rest.rate_status(), self.graphql.rate_status()]
+            .into_iter()
+            .flatten()
+            .min_by_key(|s| s.remaining * 1000 / s.limit.max(1))
+    }
+
+    fn call_sites(&self, window_ms: Option<Millis>) -> Vec<theodore_ports::CallSiteStat> {
+        let mut all = self.rest.call_sites(window_ms);
+        all.extend(self.graphql.call_sites(window_ms));
+        all.sort_by(|a, b| {
+            b.points
+                .cmp(&a.points)
+                .then(b.requests.cmp(&a.requests))
+                .then(a.site.cmp(&b.site))
+        });
+        all
+    }
+
     fn capabilities(&self) -> Capabilities {
         Capabilities {
             viewed: true,
@@ -368,8 +450,20 @@ impl HostAdapter for GithubAdapter {
         let prev = PrEtag::parse(etag);
         let mut next = prev.clone();
         let (owner, repo) = (pr.repo.owner.as_str(), pr.repo.name.as_str());
+        let key = (format!("{owner}/{repo}"), pr.number);
+        let now = self.clock.now();
+        // The cached detail only counts against the etag it was handed out
+        // with: a caller holding another (or none) gets a full fetch.
+        let cached_idle = {
+            let cache = self.cache.lock().unwrap_or_else(|p| p.into_inner());
+            cache
+                .get(&key)
+                .filter(|c| c.etag == prev)
+                .map(|c| !c.checks_pending() && now - c.checks_probed_at < IDLE_CHECKS_PROBE_MS)
+        };
+
         let path = format!("repos/{owner}/{repo}/pulls/{}", pr.number);
-        let mut changed = match self
+        let pull_changed = match self
             .rest
             .get_conditional::<serde_json::Value>(&path, prev.pull.as_deref())
             .await?
@@ -382,14 +476,24 @@ impl HostAdapter for GithubAdapter {
                 true
             }
         };
-        if let Some(head) = next.head.clone().filter(|_| !next.no_checks) {
+        let mut checks_changed = false;
+        let mut probed = false;
+        // Nothing running and nothing new on the PR: the checks are not
+        // asked about again until the idle interval is up.
+        let skip_checks = !pull_changed && cached_idle == Some(true);
+        if let Some(head) = next
+            .head
+            .clone()
+            .filter(|_| !next.no_checks && !skip_checks)
+        {
+            probed = true;
             let runs = format!("repos/{owner}/{repo}/commits/{head}/check-runs?per_page=100");
             let statuses = format!("repos/{owner}/{repo}/commits/{head}/status?per_page=100");
             match self.probe(&runs, next.runs.as_deref()).await? {
                 Probe::Same => {}
                 Probe::Changed(etag) => {
                     next.runs = etag;
-                    changed = true;
+                    checks_changed = true;
                 }
                 Probe::Refused => next.no_checks = true,
             }
@@ -398,7 +502,7 @@ impl HostAdapter for GithubAdapter {
                     Probe::Same => {}
                     Probe::Changed(etag) => {
                         next.statuses = etag;
-                        changed = true;
+                        checks_changed = true;
                     }
                     Probe::Refused => next.no_checks = true,
                 }
@@ -406,10 +510,71 @@ impl HostAdapter for GithubAdapter {
         }
         // A refusal is remembered even when nothing else moved: once per
         // head, not a refused request every poll.
-        if !changed && next.no_checks == prev.no_checks {
+        if !pull_changed && !checks_changed && next.no_checks == prev.no_checks {
+            if probed
+                && let Some(c) = self
+                    .cache
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .get_mut(&key)
+                    .filter(|c| c.etag == prev)
+            {
+                c.checks_probed_at = now;
+            }
             return Ok(Fetched::NotModified);
         }
+
+        // Only the checks moved (same PR resource, same head): patch them
+        // into the detail built last time — one small query — instead of
+        // refetching the PR, its files and every review thread.
+        if !pull_changed && next.head == prev.head {
+            let have_detail = {
+                let cache = self.cache.lock().unwrap_or_else(|p| p.into_inner());
+                cache.get(&key).is_some_and(|c| c.etag == prev)
+            };
+            if have_detail {
+                let fresh = graphql::fetch_pr_checks(&self.graphql, owner, repo, pr.number).await?;
+                let mut cache = self.cache.lock().unwrap_or_else(|p| p.into_inner());
+                if let Some(c) = cache.get_mut(&key).filter(|c| c.etag == prev) {
+                    c.detail.checks = fresh
+                        .as_ref()
+                        .map(|r| r.contexts.iter().map(map_check_context).collect())
+                        .unwrap_or_default();
+                    c.detail.summary.checks = fresh
+                        .as_ref()
+                        .map(|r| map_check_rollup(&r.state))
+                        .unwrap_or(CheckRollup::None);
+                    c.etag = next.clone();
+                    c.checks_probed_at = now;
+                    return Ok(Fetched::Modified {
+                        etag: Some(next.encode()),
+                        value: c.detail.clone(),
+                    });
+                }
+            }
+        }
+
         let detail = self.fetch_pr_detail(pr).await?;
+        {
+            let mut cache = self.cache.lock().unwrap_or_else(|p| p.into_inner());
+            if cache.len() >= CACHE_CAP
+                && !cache.contains_key(&key)
+                && let Some(oldest) = cache
+                    .iter()
+                    .min_by_key(|(_, c)| c.checks_probed_at)
+                    .map(|(k, _)| k.clone())
+            {
+                cache.remove(&oldest);
+            }
+            cache.insert(
+                key,
+                CachedPr {
+                    etag: next.clone(),
+                    detail: detail.clone(),
+                    checks_probed_at: now,
+                },
+            );
+        }
         Ok(Fetched::Modified {
             etag: Some(next.encode()),
             value: detail,

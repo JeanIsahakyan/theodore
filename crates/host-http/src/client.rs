@@ -5,10 +5,11 @@ use reqwest::header::HeaderMap;
 use reqwest::{Method, StatusCode};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use theodore_ports::{Clock, Fetched, HostError, HostResult};
+use theodore_ports::{CallSiteStat, Clock, Fetched, HostError, HostResult, RateStatus};
 
 use crate::rate::{RateState, is_rate_limited_403, reset_at_from_headers};
 use crate::redact::redact;
+use crate::stats::{CallStats, Outcome as StatOutcome, rest_site};
 use crate::token::TokenSource;
 
 /// Retry policy for 5xx and network errors. 4xx (including 429, which maps to
@@ -56,6 +57,15 @@ pub struct RawResponse {
     pub headers: HeaderMap,
 }
 
+/// Requests in flight at once, per client. A burst of fan-out work (every
+/// PR of a project, every marker of a review) queues here instead of
+/// tripping GitHub's secondary limit on concurrent requests.
+pub const MAX_IN_FLIGHT: usize = 4;
+
+/// When a 403 carries no `retry-after`, a secondary limit is waited out for
+/// this long (GitHub: "wait at least one minute").
+const SECONDARY_LIMIT_WAIT_MS: i64 = 60_000;
+
 /// Time to open a connection (DNS + TCP + TLS) before giving up.
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// Whole-request budget, body included. Host API answers are JSON pages
@@ -87,6 +97,8 @@ pub struct HttpClient {
     token: Arc<dyn TokenSource>,
     clock: Arc<dyn Clock>,
     rate: Mutex<RateState>,
+    stats: CallStats,
+    gate: tokio::sync::Semaphore,
     retry: RetryConfig,
     user_agent: String,
     /// `accept` sent with requests that carry a body.
@@ -113,6 +125,8 @@ impl HttpClient {
             token,
             clock,
             rate: Mutex::new(RateState::default()),
+            stats: CallStats::default(),
+            gate: tokio::sync::Semaphore::new(MAX_IN_FLIGHT),
             retry: RetryConfig::default(),
             user_agent: "theodore".to_string(),
             accept: "application/vnd.github+json".to_string(),
@@ -150,6 +164,37 @@ impl HttpClient {
     /// `now + 60s` this client uses for a 403/429 with no reset header.
     pub fn now(&self) -> i64 {
         self.clock.now()
+    }
+
+    /// The quota as the host last reported it (`None` until a response
+    /// carried the headers, or once that window has reset).
+    pub fn rate_status(&self) -> Option<RateStatus> {
+        self.rate.lock().expect("rate lock").status(self.now())
+    }
+
+    /// Until when this client refuses calls without asking the host (an
+    /// earlier 403/429 said to wait).
+    pub fn blocked_until(&self) -> Option<i64> {
+        self.rate
+            .lock()
+            .expect("rate lock")
+            .blocked_until(self.now())
+    }
+
+    /// Refuses calls until `reset_at`, for a limit the caller found in a
+    /// response body (GraphQL's `RATE_LIMITED` arrives as a 200).
+    pub fn block_until(&self, reset_at: i64) {
+        let token = self.token.token();
+        self.rate
+            .lock()
+            .expect("rate lock")
+            .block_until(reset_at, token.as_deref());
+    }
+
+    /// Request counters per call site: since start, or the last
+    /// `window_ms`, the biggest spenders first.
+    pub fn call_sites(&self, window_ms: Option<i64>) -> Vec<CallSiteStat> {
+        self.stats.snapshot(self.now(), window_ms)
     }
 
     /// For callers outside `execute` (`decode`, on a successful response)
@@ -231,6 +276,33 @@ impl HttpClient {
         body: &B,
     ) -> HostResult<HttpResponse<T>> {
         self.body_request(Method::POST, path, body, &[]).await
+    }
+
+    /// `post_json` with a call-site label for the counters (a GraphQL
+    /// operation: every query shares one URL, so the path says nothing).
+    pub async fn post_json_as<B: Serialize + ?Sized, T: DeserializeOwned>(
+        &self,
+        path: &str,
+        body: &B,
+        site: &str,
+    ) -> HostResult<HttpResponse<T>> {
+        let json =
+            serde_json::to_string(body).map_err(|e| HostError::Protocol(format!("encode: {e}")))?;
+        match self
+            .execute_labeled(Method::POST, path, Some(json), &[], &[], Some(site))
+            .await?
+        {
+            Outcome::Ok { body, headers } => {
+                let value = self.decode(&body)?;
+                let etag = extract_etag(&headers);
+                Ok(HttpResponse {
+                    value,
+                    etag,
+                    headers,
+                })
+            }
+            Outcome::NotModified(_) => unreachable!("no conditional header sent"),
+        }
     }
 
     /// `post_json` for a caller that handles `expected` failure statuses
@@ -344,6 +416,22 @@ impl HttpClient {
         extra_headers: &[(&str, String)],
         expected: &[StatusCode],
     ) -> HostResult<Outcome> {
+        self.execute_labeled(method, path, body, extra_headers, expected, None)
+            .await
+    }
+
+    /// `execute`, counted under `site` (default: the REST path template).
+    /// A request waits for one of `MAX_IN_FLIGHT` slots; a block set by an
+    /// earlier 403/429 refuses it before any slot is taken.
+    async fn execute_labeled(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<String>,
+        extra_headers: &[(&str, String)],
+        expected: &[StatusCode],
+        site: Option<&str>,
+    ) -> HostResult<Outcome> {
         let token = self.token.token();
         if let Some(until) = self
             .rate
@@ -353,10 +441,26 @@ impl HttpClient {
         {
             return Err(HostError::RateLimited { reset_at: until });
         }
+        // A labelled request is a GraphQL operation, whose cost varies; a
+        // REST call is one point.
+        let labelled = site.is_some();
+        let site = site
+            .map(str::to_string)
+            .unwrap_or_else(|| rest_site(&method, path));
 
         let url = self.url_for(path)?;
         let mut attempt: u32 = 0;
         let started = std::time::Instant::now();
+        let _slot = self.gate.acquire().await.expect("gate is never closed");
+        // The wait for a slot can outlast a block another request just set.
+        if let Some(until) = self
+            .rate
+            .lock()
+            .expect("rate lock")
+            .preemptive_block(self.now(), token.as_deref())
+        {
+            return Err(HostError::RateLimited { reset_at: until });
+        }
         loop {
             let mut req = self
                 .client
@@ -383,9 +487,11 @@ impl HttpClient {
                 Ok(resp) => {
                     let status = resp.status();
                     let headers = resp.headers().clone();
-                    self.rate.lock().expect("rate lock").observe(&headers);
+                    let cost = self.rate.lock().expect("rate lock").observe(&headers);
 
                     if status == StatusCode::NOT_MODIFIED {
+                        self.stats
+                            .record(self.now(), &site, StatOutcome::NotModified, 0);
                         return Ok(Outcome::NotModified(headers));
                     }
 
@@ -404,7 +510,36 @@ impl HttpClient {
                         continue;
                     }
 
-                    if let Some(err) = self.classify(status, &headers, token.as_deref()) {
+                    // A 403 with neither `retry-after` nor an empty quota is
+                    // an auth refusal — unless GitHub's words say it is a
+                    // (secondary) rate limit, which it does in the body only.
+                    if status == StatusCode::FORBIDDEN && !is_rate_limited_403(&headers) {
+                        let text = resp.text().await.unwrap_or_default();
+                        let err = if is_secondary_limit(&text) {
+                            let reset_at = self.now() + SECONDARY_LIMIT_WAIT_MS;
+                            self.rate
+                                .lock()
+                                .expect("rate lock")
+                                .block_until(reset_at, token.as_deref());
+                            HostError::RateLimited { reset_at }
+                        } else {
+                            HostError::Auth
+                        };
+                        self.stats.record(self.now(), &site, StatOutcome::Error, 0);
+                        log_status(
+                            &method,
+                            &url,
+                            status,
+                            attempt,
+                            started,
+                            matches!(err, HostError::RateLimited { .. }),
+                            expected.contains(&status),
+                        );
+                        return Err(self.attach_body(err, &text, token.as_deref()));
+                    }
+                    let err = self.classify(status, &headers, token.as_deref());
+                    if let Some(err) = err {
+                        self.stats.record(self.now(), &site, StatOutcome::Error, 0);
                         log_status(
                             &method,
                             &url,
@@ -419,6 +554,7 @@ impl HttpClient {
                     }
 
                     if status.is_server_error() {
+                        self.stats.record(self.now(), &site, StatOutcome::Error, 0);
                         tracing::warn!(
                             error.code = "host.server_error",
                             method = %method,
@@ -434,6 +570,11 @@ impl HttpClient {
                     let text = resp.text().await.map_err(|e| {
                         HostError::Network(redact(token.as_deref(), &e.to_string()))
                     })?;
+                    // A GraphQL call costs what the quota headers say (one
+                    // when they don't).
+                    let points = if labelled { cost.unwrap_or(1) } else { 1 };
+                    self.stats
+                        .record(self.now(), &site, StatOutcome::Ok, points);
                     return Ok(Outcome::Ok {
                         body: text,
                         headers,
@@ -451,6 +592,7 @@ impl HttpClient {
                     self.backoff(attempt).await;
                 }
                 Err(e) => {
+                    self.stats.record(self.now(), &site, StatOutcome::Error, 0);
                     let msg = redact(token.as_deref(), &e.to_string());
                     tracing::warn!(
                         error.code = "host.network",
@@ -624,13 +766,15 @@ fn log_status(
             duration_ms = ms,
             "host refused the request; the caller handles it"
         ),
-        _ if rate_limited => tracing::warn!(
-            error.code = code,
+        // Info, without `error.code`: the app logs the one warning per
+        // rate-limit episode (`host.rate_limited`, docs/telemetry.md) with
+        // the limit, the reset and the call sites that spent the quota.
+        _ if rate_limited => tracing::info!(
             method = %method,
             url = url.path(),
             status = status.as_u16(),
             duration_ms = ms,
-            "host rate limit reached"
+            "host rate limit answered"
         ),
         StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN | StatusCode::TOO_MANY_REQUESTS => {
             tracing::warn!(
@@ -652,6 +796,13 @@ fn log_status(
             "host answered with an error status"
         ),
     }
+}
+
+/// GitHub's secondary limits answer 403 with the reason in the body only
+/// ("You have exceeded a secondary rate limit…", "abuse detection").
+fn is_secondary_limit(body: &str) -> bool {
+    let b = body.to_ascii_lowercase();
+    b.contains("rate limit") || b.contains("abuse detection")
 }
 
 fn extract_etag(headers: &HeaderMap) -> Option<String> {

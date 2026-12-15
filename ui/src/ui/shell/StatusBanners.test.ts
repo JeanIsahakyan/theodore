@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { HostStatus } from '../../stores/EphemeralStore';
-import { formatCountdown, statusKind } from './StatusBanners';
+import { formatCountdown, formatResumeTime, statusKind } from './StatusBanners';
 
 const host = (overrides: Partial<HostStatus> = {}): HostStatus => ({
   online: true,
@@ -92,5 +92,12 @@ describe('formatCountdown', () => {
     expect(formatCountdown(150_000)).toBe('3 min');
     expect(formatCountdown(140_000)).toBe('2 min');
     expect(formatCountdown(3_900_000)).toBe('1h 5m');
+  });
+});
+
+describe('formatResumeTime', () => {
+  it('names the minute the limit lifts, in the local clock', () => {
+    const at = new Date(2026, 11, 13, 14, 5).getTime();
+    expect(formatResumeTime(at)).toMatch(/^(14:05|0?2:05\s?PM)$/i);
   });
 });

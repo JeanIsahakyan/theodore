@@ -300,13 +300,9 @@ async fn classify_host_error(core: &Core, item: &OutboxItem, err: HostError) -> 
     };
     match err {
         HostError::RateLimited { reset_at } => {
-            // The UI's rate-limit banner counts down to this.
-            core.emit(Ephemeral::HostStatus {
-                online: true,
-                rate_limited_until: Some(reset_at),
-                auth_ok: true,
-                server_trouble: false,
-            });
+            // The UI's rate-limit banner counts down to this, and the
+            // pollers hold their reads until then (host health).
+            core.note_host::<()>(&Err(HostError::RateLimited { reset_at }));
             retry(reset_at, &err)
         }
         HostError::Network(_) | HostError::Server(_) => {
