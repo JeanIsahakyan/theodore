@@ -18,6 +18,8 @@ pub(crate) enum Outcome {
     Ok,
     NotModified,
     Error,
+    /// Answered from a request already in flight or just made: no request.
+    Shared,
 }
 
 #[derive(Debug, Clone)]
@@ -98,12 +100,17 @@ impl CallStats {
 }
 
 fn bump(stat: &mut CallSiteStat, outcome: Outcome, points: u64) {
+    if outcome == Outcome::Shared {
+        stat.shared += 1;
+        return;
+    }
     stat.requests += 1;
     stat.points += points;
     match outcome {
         Outcome::Ok => {}
         Outcome::NotModified => stat.not_modified += 1,
         Outcome::Error => stat.errors += 1,
+        Outcome::Shared => {}
     }
 }
 
