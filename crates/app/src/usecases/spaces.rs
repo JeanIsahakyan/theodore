@@ -308,6 +308,7 @@ impl Core {
                 .and_then(|(_, d)| d.as_ref())
                 .map(|d| d.summary.url.clone()),
             source,
+            git: None,
         };
         self.apply(vec![NewAction {
             model: models::SPACE.into(),
@@ -2721,6 +2722,17 @@ async fn drive_turn(core: &Core, turn: Turn) {
         core.sync_mirror_after_turn(&space).await;
     }
 
+    // Whatever git did in the worktree this turn (a branch, a push, a PR the
+    // agent opened itself) is read, not told (docs/spaces.md "Agents run any
+    // git command"). Bounded: the remote may be slow.
+    if !checking {
+        let _ = tokio::time::timeout(
+            std::time::Duration::from_secs(20),
+            core.observe_space_git(&space.id, true),
+        )
+        .await;
+    }
+
     if checking {
         // A restart during the check stops the check; the agent had
         // finished, so there is nothing to resume: the marker goes.
@@ -2987,8 +2999,8 @@ pub(crate) const SPACE_TOOLS_PROMPT: &str = "Theodore's space-tools MCP server r
      (or a draft), merge the PR, or merge or keep it as a branch in a local folder, call \
      ship (open_pr, open_draft_pr, push, merge; merge_locally, keep_branch) and tell them \
      what it returns (the PR link; for merge whether it merged now, auto-merge is on or \
-     it joined the merge queue; or why it was refused). Never run gh pr merge yourself: \
-     when the user asks to merge the PR, call ship with merge. get_space_diff shows your change against the \
+     it joined the merge queue; or why it was refused). ship is a convenience: git push, \
+     gh pr create and gh pr merge work as well, and Theodore sees the result either way. get_space_diff shows your change against the \
      base, uncommitted edits included; get_review_comments reads the review's comments \
      and add_review_comment leaves one on a line; set_base changes the base branch when \
      the user asks; update_progress shows your plan above the user's message box, for \
@@ -3066,28 +3078,31 @@ fn system_prompt(
     prompt
 }
 
-/// Where the user ships from, for the agent without the ship tool.
-fn ship_hint(hosted_on: Option<&str>) -> String {
+/// Where the user follows the space from, when it runs for another device.
+fn follow_hint(hosted_on: Option<&str>) -> String {
     match hosted_on {
-        None => "point the user to Ship in the space's header".to_string(),
+        None => String::new(),
         Some(name) => format!(
-            "tell the user it ships from Theodore on {name}, where this space runs \
-             (they follow it from another device, which has no Ship)"
+            " The user follows this space from another device, which has no Ship button: \
+             when they ask you to push, open a PR or merge, do it yourself (it runs on \
+             Theodore on {name})."
         ),
     }
 }
 
 fn base_system_prompt(space: &Space, hosted_on: Option<&str>) -> String {
-    let ship = ship_hint(hosted_on);
+    let follow = follow_hint(hosted_on);
     format!(
         "You are working in a Theodore space: an isolated git worktree for one change.\n\
          Goal: {goal}\n\
          Base branch: {base}. The change will be shipped as branch {branch}.\n\
-         Rules: work only inside the current directory. Shipping goes through Theodore: \
-         never run git push, gh pr create, gh pr merge or another PR command, and do not switch, create \
-         or rebase branches or rewrite history yourself; without the ship tool, {ship}. \
-         Theodore commits your edits after every turn, \
-         so you don't need to. End each turn with a short summary of what you \
+         Rules: work only inside the current directory. You may run any git or gh command \
+         (commit, branch, switch, rebase, push, open or merge a PR): Theodore reads the \
+         worktree's branch, its remote and its PR by itself, and follows the branch you \
+         work on, so you never need to report it. The user's Ship button in the space's \
+         header is an option for them, not a duty for you.{follow} Theodore snapshots your \
+         edits after every turn (private checkpoints, your commits and branches are left \
+         as you made them), so you don't need to commit. End each turn with a short summary of what you \
          changed and anything left to do.",
         goal = if space.blank {
             "not stated yet; the user's messages say what this space is for"
@@ -3322,14 +3337,14 @@ mod tests {
 }
 
 #[cfg(test)]
-mod ship_hint_tests {
-    use super::ship_hint;
+mod follow_hint_tests {
+    use super::follow_hint;
 
     #[test]
-    fn a_space_run_for_another_device_ships_from_its_host() {
-        assert!(ship_hint(None).contains("Ship in the space's header"));
-        let hosted = ship_hint(Some("mac-A"));
-        assert!(hosted.contains("ships from Theodore on mac-A"));
-        assert!(!hosted.contains("header"));
+    fn a_space_run_for_another_device_ships_itself() {
+        assert!(follow_hint(None).is_empty());
+        let hosted = follow_hint(Some("mac-A"));
+        assert!(hosted.contains("no Ship button"));
+        assert!(hosted.contains("mac-A"));
     }
 }

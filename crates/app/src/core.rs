@@ -82,6 +82,10 @@ pub(crate) struct Inner {
     /// Serializes shipping spaces (Open PR / Push / Merge locally): two
     /// clicks never squash and push the same space twice.
     pub ship_lock: tokio::sync::Mutex<()>,
+    /// When each space's remote (ls-remote, PR lookup) was last asked by
+    /// the git observer (docs/spaces.md "Agents run any git command"):
+    /// in memory only, so a quiet space costs no row write.
+    pub git_remote_checked: std::sync::Mutex<HashMap<String, i64>>,
     /// PRs whose grouping is running, so a PR is never grouped twice at
     /// once; `true` when another run was asked for meanwhile (a push), to
     /// run on the then-current head once this one ends
@@ -216,6 +220,7 @@ impl Core {
             shutdown: CancellationToken::new(),
             open_lock: tokio::sync::Mutex::new(()),
             ship_lock: tokio::sync::Mutex::new(()),
+            git_remote_checked: std::sync::Mutex::new(HashMap::new()),
             grouping_inflight: std::sync::Mutex::new(HashMap::new()),
             host_health: std::sync::Mutex::new((true, None, true, false)),
             host_probe: std::sync::Mutex::new(crate::poller::HostProbe::default()),

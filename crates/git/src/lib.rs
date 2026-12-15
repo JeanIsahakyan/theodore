@@ -23,6 +23,7 @@ mod local;
 mod locks;
 mod meta;
 mod mirror;
+mod observe;
 mod parse;
 mod process;
 pub use process::isolate_from_user_config;
@@ -200,11 +201,16 @@ impl GitCli {
 
         if dir.join("HEAD").exists() {
             let started = Instant::now();
+            // A branch an agent checked out in a space is its own: git
+            // refuses to fetch into it, and `--prune` would not spare one
+            // never pushed. Excluded for as long as it is checked out.
+            let skip = self.checked_out_branches(dir, &askpass).await;
             let mut args = vec![
                 "fetch",
                 remote.as_deref().unwrap_or("origin"),
                 "+refs/heads/*:refs/heads/*",
             ];
+            args.extend(skip.iter().map(String::as_str));
             args.extend(extra);
             args.extend(["--prune", "--tags"]);
             self.full_fetches.fetch_add(1, Ordering::Relaxed);
@@ -232,6 +238,22 @@ impl GitCli {
             .unwrap_or_else(|p| p.into_inner())
             .insert(dir.to_path_buf(), started);
         Ok(())
+    }
+
+    /// `^refs/heads/<b>` for every branch some worktree of the cache `dir`
+    /// has checked out (negative refspecs). Best effort: none on failure.
+    async fn checked_out_branches(&self, dir: &Path, askpass: &Path) -> Vec<String> {
+        let listed = GitProc {
+            cwd: dir,
+            askpass,
+            args: &["worktree", "list", "--porcelain"],
+            token: None,
+            stdin: None,
+        }
+        .run_text()
+        .await
+        .unwrap_or_default();
+        checked_out_refspecs(&listed)
     }
 
     async fn clone_locked(
@@ -549,6 +571,22 @@ impl GitPort for GitCli {
         self.space_fingerprint_op(worktree).await
     }
 
+    async fn observe_worktree(
+        &self,
+        worktree: &Path,
+    ) -> GitResult<theodore_ports::WorktreeObservation> {
+        self.observe_worktree_op(worktree).await
+    }
+
+    async fn remote_tip(
+        &self,
+        repo: &Path,
+        repo_ref: &RepoRef,
+        branch: &str,
+    ) -> GitResult<Option<Sha>> {
+        self.remote_tip_op(repo, repo_ref, branch).await
+    }
+
     async fn worktree_busy(
         &self,
         worktree: &Path,
@@ -741,8 +779,25 @@ pub fn parse_patch(
     }
 }
 
+/// The `branch refs/heads/<b>` lines of `git worktree list --porcelain`, as
+/// negative refspecs.
+fn checked_out_refspecs(porcelain: &str) -> Vec<String> {
+    porcelain
+        .lines()
+        .filter_map(|l| l.strip_prefix("branch "))
+        .filter(|b| b.starts_with("refs/heads/"))
+        .map(|b| format!("^{b}"))
+        .collect()
+}
+
 #[cfg(test)]
 mod fetch_tests {
+    #[test]
+    fn checked_out_branches_become_negative_refspecs() {
+        let text = "worktree /x/a.git\nbare\n\nworktree /s/1\nHEAD abc\nbranch refs/heads/fix\n\nworktree /s/2\nHEAD def\ndetached\n";
+        assert_eq!(super::checked_out_refspecs(text), vec!["^refs/heads/fix"]);
+    }
+
     use super::*;
     use std::process::Command;
     use theodore_domain::HostKind;

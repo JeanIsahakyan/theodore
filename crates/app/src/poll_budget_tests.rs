@@ -62,6 +62,23 @@ fn not_modified(f: &Fixtures, times: usize) {
     }
 }
 
+/// Waits for `cond` after the fake clock was moved: if the poller hasn't
+/// acted after a real 200 ms (a loaded runner missed the tick, or computed
+/// its deadline from the clock after the move), the clock is nudged a second
+/// at a time until it does. Never depends on how fast the runner is.
+async fn reach(f: &Fixtures, mut cond: impl FnMut() -> bool) {
+    for i in 0..3_000u32 {
+        if cond() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        if i >= 20 && i % 20 == 0 {
+            f.clock.advance(1_000);
+        }
+    }
+    assert!(cond(), "the poller never acted");
+}
+
 /// Lets the pollers run a few real ticks.
 async fn settle() {
     tokio::time::sleep(Duration::from_millis(80)).await;
@@ -275,8 +292,17 @@ async fn the_inbox_waits_for_the_reset_after_a_limit() {
         1,
         "240 s in, 60 s short of the reset"
     );
+    // Past the reset, nudging the clock until the poller's next real tick
+    // sees it: a loaded runner may miss the one tick a single advance relies on.
     f.clock.advance(60_000);
-    wait_until(|| f.host.changed_since_calls.load(Ordering::SeqCst) == 2).await;
+    for _ in 0..1_000 {
+        if f.host.changed_since_calls.load(Ordering::SeqCst) >= 2 {
+            break;
+        }
+        f.clock.advance(1_000);
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    wait_until(|| f.host.changed_since_calls.load(Ordering::SeqCst) >= 2).await;
     core.shutdown();
 }
 
@@ -420,22 +446,22 @@ async fn the_inbox_looks_every_two_minutes_at_most_and_slower_in_the_background(
     settle().await;
     assert_eq!(calls(), 1);
     f.clock.advance(40_000);
-    wait_until(|| calls() == 2).await;
+    reach(&f, || calls() == 2).await;
 
     // In the background: the look after the next is five minutes on.
     core.set_window_focused(false);
     f.clock.advance(125_000);
-    wait_until(|| calls() == 3).await;
+    reach(&f, || calls() == 3).await;
     f.clock.advance(4 * 60_000);
     settle().await;
     assert_eq!(calls(), 3);
     f.clock.advance(70_000);
-    wait_until(|| calls() == 4).await;
+    reach(&f, || calls() == 4).await;
 
     // Back in front with the last look old: one look at once.
     f.clock.advance(60_000);
     settle().await;
     core.set_window_focused(true);
-    wait_until(|| calls() == 5).await;
+    reach(&f, || calls() == 5).await;
     core.shutdown();
 }

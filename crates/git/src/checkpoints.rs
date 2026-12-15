@@ -502,6 +502,13 @@ impl GitCli {
             }
             write_paths(&git, &git_dir, &target, &write).await?;
         }
+        // The agent may have `HEAD` on a branch of its own (docs/spaces.md
+        // "Agents run any git command"): Undo never rewinds a branch, so it
+        // detaches first (same commit, no file touched) and only then moves.
+        let on_branch = git.run_raw(&["symbolic-ref", "-q", "HEAD"]).await?.status == 0;
+        if on_branch {
+            git.run(&["checkout", "-q", "--detach"]).await?;
+        }
         // The index follows `HEAD`, the files stay as written above.
         git.run(&["reset", "-q", "--mixed", to.head.as_str()])
             .await?;

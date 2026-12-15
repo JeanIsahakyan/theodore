@@ -615,6 +615,11 @@ pub struct FakeGit {
     pub fingerprint: Mutex<String>,
     /// Shipping a space: identity, squashed commits, pushes, folder ops.
     pub ship: Mutex<FakeShip>,
+    /// `observe_worktree`'s answer (what the agent's git left); `None`:
+    /// `Unsupported`.
+    pub observation: Mutex<Option<theodore_ports::WorktreeObservation>>,
+    /// How many times `remote_tip` was asked.
+    pub remote_tip_calls: std::sync::atomic::AtomicUsize,
     // ── mirroring a space into a local folder (docs/spaces.md) ──────────
     /// `(folder, space, to, from)` of every `mirror_sync`; empty queue: it
     /// answers `Ok(vec![])` (nothing changed).
@@ -753,6 +758,8 @@ impl FakeGit {
             space_heads: Mutex::new(HashMap::new()),
             restored: Mutex::new(Vec::new()),
             fingerprint: Mutex::new(String::new()),
+            observation: Mutex::new(None),
+            remote_tip_calls: std::sync::atomic::AtomicUsize::new(0),
             ship: Mutex::new(FakeShip {
                 identity: Some(theodore_ports::Identity {
                     name: "Ada Lovelace".into(),
@@ -1548,6 +1555,29 @@ impl GitPort for FakeGit {
         }
         ship.commits.push((space.to_string(), c.clone()));
         Ok(Sha::new(format!("squash{}", ship.commits.len())))
+    }
+
+    async fn observe_worktree(
+        &self,
+        _worktree: &Path,
+    ) -> GitResult<theodore_ports::WorktreeObservation> {
+        self.observation
+            .lock()
+            .unwrap()
+            .clone()
+            .ok_or(GitError::Unsupported("observe_worktree"))
+    }
+
+    async fn remote_tip(
+        &self,
+        _repo: &Path,
+        _repo_ref: &RepoRef,
+        branch: &str,
+    ) -> GitResult<Option<Sha>> {
+        self.remote_tip_calls
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.network("remote_tip").await?;
+        Ok(self.ship.lock().unwrap().remote.get(branch).cloned())
     }
 
     async fn remote_branch(

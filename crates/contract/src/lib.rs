@@ -1243,6 +1243,8 @@ pub fn types() -> specta::Types {
         .register::<MergeSpaceRequest>()
         .register::<MergeSpaceResult>()
         .register::<SpaceRound>()
+        .register::<SpaceGit>()
+        .register::<SpaceGitPhase>()
         .register::<SpaceTurn>()
         .register::<RewindSpaceRequest>()
         .register::<SpaceRevertFrom>()
