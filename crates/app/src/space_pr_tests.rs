@@ -503,14 +503,21 @@ async fn the_agents_merge_merges_the_pr_from_its_own_turn() {
 
     // Another turn's call waits for the one that holds the space.
     let err = core
-        .space_tool_ship(&s.id, "space:t:other", ShipToolAction::Merge, None)
+        .space_tool_ship(
+            &s.id,
+            "space:t:other",
+            ShipToolAction::Merge,
+            None,
+            None,
+            None,
+        )
         .await
         .unwrap_err();
     assert!(err.to_string().contains("still working"), "{err}");
     assert!(f.host.merge_calls().is_empty());
 
     let out = core
-        .space_tool_ship(&s.id, "space:t:1", ShipToolAction::Merge, None)
+        .space_tool_ship(&s.id, "space:t:1", ShipToolAction::Merge, None, None, None)
         .await
         .unwrap();
     assert_eq!(out.action, ShipToolAction::Merge);
@@ -543,7 +550,7 @@ async fn the_agents_merge_reports_auto_merge_and_the_queue() {
     blocked.auto_merge_allowed = true;
     f.host.push_merge_status(Ok(blocked));
     let out = core
-        .space_tool_ship(&s.id, "space:t:1", ShipToolAction::Merge, None)
+        .space_tool_ship(&s.id, "space:t:1", ShipToolAction::Merge, None, None, None)
         .await
         .unwrap();
     assert!(out.merge.as_ref().is_some_and(|m| m.auto && !m.queue));
@@ -557,7 +564,7 @@ async fn the_agents_merge_reports_auto_merge_and_the_queue() {
     queued.merge_queue = true;
     f.host.push_merge_status(Ok(queued));
     let out = core
-        .space_tool_ship(&s.id, "space:t:1", ShipToolAction::Merge, None)
+        .space_tool_ship(&s.id, "space:t:1", ShipToolAction::Merge, None, None, None)
         .await
         .unwrap();
     assert!(out.merge.as_ref().is_some_and(|m| m.queue && !m.auto));
@@ -571,7 +578,7 @@ async fn the_agents_merge_reports_auto_merge_and_the_queue() {
     f.host
         .push_merge_status(Ok(status(MergeState::Blocked, Some(true))));
     let err = core
-        .space_tool_ship(&s.id, "space:t:1", ShipToolAction::Merge, None)
+        .space_tool_ship(&s.id, "space:t:1", ShipToolAction::Merge, None, None, None)
         .await
         .unwrap_err();
     assert!(err.to_string().contains("auto-merge"), "{err}");
@@ -586,7 +593,7 @@ async fn the_agents_merge_is_refused_without_a_pr_or_with_edits_not_pushed() {
     let s = one_turn(&f, &core, &project, "Retry on 429").await;
     running(&f, &s.id, "space:t:1");
     let err = core
-        .space_tool_ship(&s.id, "space:t:1", ShipToolAction::Merge, None)
+        .space_tool_ship(&s.id, "space:t:1", ShipToolAction::Merge, None, None, None)
         .await
         .unwrap_err();
     assert_eq!(err.to_string(), "this space has no PR to merge");
@@ -595,7 +602,7 @@ async fn the_agents_merge_is_refused_without_a_pr_or_with_edits_not_pushed() {
         etag: None,
         value: sample_pr_detail(&pr_ref(100), &Sha::new("base000"), &Sha::new("squash1")),
     }));
-    core.space_tool_ship(&s.id, "space:t:1", ShipToolAction::OpenPr, None)
+    core.space_tool_ship(&s.id, "space:t:1", ShipToolAction::OpenPr, None, None, None)
         .await
         .unwrap();
     wait_until(|| space(&f, &s.id).pr.is_some()).await;
@@ -604,7 +611,7 @@ async fn the_agents_merge_is_refused_without_a_pr_or_with_edits_not_pushed() {
     f.host
         .push_merge_status(Ok(status(MergeState::Clean, Some(true))));
     let err = core
-        .space_tool_ship(&s.id, "space:t:1", ShipToolAction::Merge, None)
+        .space_tool_ship(&s.id, "space:t:1", ShipToolAction::Merge, None, None, None)
         .await
         .unwrap_err();
     assert!(
@@ -615,7 +622,7 @@ async fn the_agents_merge_is_refused_without_a_pr_or_with_edits_not_pushed() {
 
     // Pushed (the snapshot is the checkpoint again): it merges.
     f.git.ship.lock().unwrap().snapshot = None;
-    core.space_tool_ship(&s.id, "space:t:1", ShipToolAction::Merge, None)
+    core.space_tool_ship(&s.id, "space:t:1", ShipToolAction::Merge, None, None, None)
         .await
         .unwrap();
     wait_until(|| !f.host.merge_calls().is_empty()).await;
@@ -1308,4 +1315,67 @@ async fn a_message_to_a_merged_space_fails_when_it_cant_continue_and_the_agent_h
         prompt.starts_with("Theodore: a message wasn't sent: its PR merged, and continuing"),
         "{prompt}"
     );
+}
+
+/// `ship` with `base` and `body` (#345): one call opens a PR on the named
+/// branch with the agent's own description, footer kept; both are refused
+/// where a PR already exists.
+#[tokio::test]
+async fn the_ship_tool_takes_a_base_branch_and_a_body_for_the_new_pr() {
+    let f = fixtures();
+    let spaces = tempfile::tempdir().unwrap();
+    f.git.set_space_root(spaces.path());
+    f.git
+        .set_resolve("refs/heads/parent-space", Sha::new("par000"));
+    f.git.set_resolve("par000", Sha::new("par000"));
+    let (core, _recv, project) = host_project(&f).await;
+    let s = one_turn(&f, &core, &project, "Retry on 429").await;
+    running(&f, &s.id, "space:t:1");
+
+    // Not on a PR-less action: Push / Merge keep the PR's base and body.
+    let err = core
+        .space_tool_ship(
+            &s.id,
+            "space:t:1",
+            ShipToolAction::Push,
+            None,
+            Some("parent-space".into()),
+            None,
+        )
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("`base` only applies"), "{err}");
+    let err = core
+        .space_tool_ship(
+            &s.id,
+            "space:t:1",
+            ShipToolAction::Push,
+            None,
+            None,
+            Some("text".into()),
+        )
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("`body` only applies"), "{err}");
+
+    f.host.push_get_pr(Ok(theodore_ports::Fetched::Modified {
+        etag: None,
+        value: sample_pr_detail(&pr_ref(100), &Sha::new("par000"), &Sha::new("squash1")),
+    }));
+    core.space_tool_ship(
+        &s.id,
+        "space:t:1",
+        ShipToolAction::OpenPr,
+        None,
+        Some("parent-space".into()),
+        Some("## Why\nBecause.".into()),
+    )
+    .await
+    .unwrap();
+    let calls = f.host.create_pr_calls.lock().unwrap().clone();
+    assert_eq!(calls.len(), 1);
+    let pr = &calls[0].1;
+    assert_eq!(pr.base, "parent-space");
+    assert!(pr.body.starts_with("## Why\nBecause."), "{}", pr.body);
+    assert!(pr.body.contains(&s.id), "the footer still links back");
 }

@@ -67,14 +67,21 @@ async fn ship_runs_from_the_agents_own_turn_only() {
     // Another run's call: the turn holds the space.
     let err = e
         .core
-        .space_tool_ship(&s.id, "space:t:other", ShipToolAction::MergeLocally, None)
+        .space_tool_ship(
+            &s.id,
+            "space:t:other",
+            ShipToolAction::MergeLocally,
+            None,
+            None,
+            None,
+        )
         .await
         .unwrap_err();
     assert!(text(err).contains("still working"));
     // A host action in a local folder: refused, nothing pushed.
     let err = e
         .core
-        .space_tool_ship(&s.id, "space:t:1", ShipToolAction::OpenPr, None)
+        .space_tool_ship(&s.id, "space:t:1", ShipToolAction::OpenPr, None, None, None)
         .await
         .unwrap_err();
     assert_eq!(
@@ -89,6 +96,8 @@ async fn ship_runs_from_the_agents_own_turn_only() {
             "space:t:1",
             ShipToolAction::MergeLocally,
             Some("Fix the login".into()),
+            None,
+            None,
         )
         .await
         .unwrap();
@@ -105,7 +114,14 @@ async fn ship_runs_from_the_agents_own_turn_only() {
 
     let err = e
         .core
-        .space_tool_ship(&s.id, "space:t:1", ShipToolAction::MergeLocally, None)
+        .space_tool_ship(
+            &s.id,
+            "space:t:1",
+            ShipToolAction::MergeLocally,
+            None,
+            None,
+            None,
+        )
         .await
         .unwrap_err();
     assert!(text(err).contains("no new turns"), "nothing new to merge");
