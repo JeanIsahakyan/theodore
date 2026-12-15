@@ -107,7 +107,9 @@ export type ModalName =
   | 'whats-collected'
   /** Build mode only; targets `['elsewhere']` open it on "Run on" another
    *  device (docs/fleet.md). */
-  | 'new-space';
+  | 'new-space'
+  /** Archive of a space with sub-spaces; targets `[space id]`. */
+  | 'archive-space';
 
 export const sameRoute = (a: Route, b: Route): boolean =>
   JSON.stringify(a) === JSON.stringify(b);

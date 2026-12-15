@@ -220,6 +220,45 @@ export function subSpacesOf(space: string, all: readonly Space[]): Space[] {
     );
 }
 
+/** Every space under `id` at any depth, nearest first, that is `archived`
+ *  (or not): what Archive takes along, and what Unarchive may bring back.
+ *  A loop in the parent chain is walked once. */
+export function subtreeOf(
+  id: string,
+  all: readonly Space[],
+  archived: boolean,
+): Space[] {
+  const seen = new Set([id]);
+  let level = [id];
+  const out: Space[] = [];
+  while (level.length > 0) {
+    const next: string[] = [];
+    for (const s of all) {
+      const up = parentId(s);
+      if (!up || !level.includes(up) || seen.has(s.id)) continue;
+      seen.add(s.id);
+      next.push(s.id);
+      if ((s.status === 'archived') === archived) out.push(s);
+    }
+    level = next;
+  }
+  return out;
+}
+
+/** The confirmation Archive asks when sub-spaces go with the space. */
+export function archiveConfirmCopy(subs: number): string {
+  return `Archive this space and its ${subs} sub-space${subs === 1 ? '' : 's'}?`;
+}
+
+/** What the archive confirmation adds, once: running ones are stopped. */
+export const ARCHIVE_SUBS_NOTE =
+  'Running sub-spaces are stopped first. Their transcripts and checkpoints are kept.';
+
+/** Unarchive's offer to bring the sub-spaces back too. */
+export function unarchiveWithCopy(subs: number): string {
+  return `Unarchive with ${subs} sub-space${subs === 1 ? '' : 's'}`;
+}
+
 // ── a followed space's sub-spaces on its host ──────────────────────────────
 //
 // A space hosted on another computer can start sub-spaces there; they reach

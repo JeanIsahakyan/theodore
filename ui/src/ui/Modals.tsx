@@ -20,6 +20,7 @@ import { AddProjectModal } from './Projects';
 import { ManageProjectsModal } from './project/ManageProjects';
 import { isBuildMode } from './space/mode';
 import { NewSpaceModal } from './space/SpacePage';
+import { ArchiveSpaceModal } from './space/ArchiveSpaceModal';
 import { ReportProblemModal } from './ReportProblem';
 import { WhatsCollectedModal } from './WhatsCollected';
 
@@ -258,6 +259,8 @@ export const Modals = observer(function Modals() {
       return <ManageProjectsModal />;
     case 'new-space':
       return isBuildMode(store) ? <NewSpaceModal /> : null;
+    case 'archive-space':
+      return <ArchiveSpaceModal />;
     case 'sign-in':
       return <SignInModal />;
     case 'report-problem':

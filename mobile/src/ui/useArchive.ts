@@ -16,6 +16,7 @@ import { showToast } from '../state/toast';
 import { track } from '../telemetry/log';
 import { archiveSpaceFlow, type ArchiveSurface } from './archiveFlow';
 import { confirm } from './native';
+import { subSpaceRows } from './subSpaceTree';
 
 export type { ArchiveSurface } from './archiveFlow';
 
@@ -30,6 +31,11 @@ export function useArchive(
         {
           fleet,
           row: (id) => useFleetState.getState().mirrors[id]?.space ?? null,
+          subs: (id) =>
+            subSpaceRows(
+              id,
+              useFleetState.getState().mirrors[id]?.subSpaces ?? {},
+            ).map((r) => r.sub.space),
           confirm,
           showToast,
           track,

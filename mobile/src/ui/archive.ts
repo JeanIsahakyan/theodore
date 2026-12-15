@@ -8,6 +8,7 @@
  *              ∧ status ≠ starting
  * confirm      Archive “<title>”?
  *              [The agent is still working: it is stopped first. ]
+ *              [N sub-spaces go with it (running ones are stopped first).]
  *              Its worktree is removed; the branch and PR stay.
  *              [ It has changes that were not pushed or merged.]
  *              (Stop and archive | Archive)
@@ -55,17 +56,22 @@ export interface ArchiveConfirm {
 
 export function archiveConfirm(
   space: SpaceView,
-  opts: { unshipped: boolean },
+  opts: { unshipped: boolean; subs?: number },
 ): ArchiveConfirm {
   const title = spaceTitle(space) || 'Untitled space';
   const stopFirst = canStop(space.status);
+  const subs = opts.subs ?? 0;
   const parts = [
     stopFirst ? 'The agent is still working: it is stopped first.' : null,
+    subs > 0 ? 'Running sub-spaces are stopped first.' : null,
     'Its worktree is removed; the branch and PR stay.',
     opts.unshipped ? 'It has changes that were not pushed or merged.' : null,
   ].filter((s): s is string => s !== null);
   return {
-    title: `Archive “${title}”?`,
+    title:
+      subs > 0
+        ? `Archive “${title}” and its ${subs} sub-space${subs === 1 ? '' : 's'}?`
+        : `Archive “${title}”?`,
     message: parts.join(' '),
     confirmLabel: stopFirst ? 'Stop and archive' : 'Archive',
     stopFirst,
