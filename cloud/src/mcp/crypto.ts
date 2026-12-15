@@ -191,6 +191,21 @@ function opInOrder(op: RemoteOp): RemoteOp {
         ask_id: op.ask_id,
         answers: op.answers,
       };
+    case 'answer_secret':
+      return {
+        op: 'answer_secret',
+        space: op.space,
+        ask_id: op.ask_id,
+        save: op.save,
+        sealed: op.sealed,
+      };
+    case 'put_secret':
+      return {
+        op: 'put_secret',
+        space: op.space,
+        name: op.name,
+        sealed: op.sealed,
+      };
     case 'confirm':
       return { op: 'confirm', confirm_id: op.confirm_id, allow: op.allow };
     case 'set_mcp_auto':

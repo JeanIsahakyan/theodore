@@ -1367,6 +1367,42 @@ limits".
   0600 in a 0700 dir, plain text, one warning logged; chosen once per process,
   never migrated. Windows: not supported yet (calls return an error).
 
+- **Project secrets** (docs/spaces.md "Secrets"; issue #340, first slice).
+  Agents need keys; the chat and the model must never see them.
+
+  ```text
+  agent ─▶ secret_request{NAME, why} ─▶ masked card ─▶ you ─▶ keychain / memory
+     ▲                                                          │
+     └── "stored as $NAME" (no value)   env of commands + next turns ◀─┘
+  paste of a key in the composer ─▶ warning ─▶ "Store as secret" ─▶ $NAME in the text
+  ```
+
+  - **Store:** the keychain item above, one JSON key per value
+    (`space.secret:<project>:<NAME>`) plus a names index
+    (`space.secrets:<project>`), behind the `Secrets` port (a fake in tests).
+    One item, not one per secret: one ACL prompt, and it survives rebuilds.
+    Scope is the project; space and global scopes are later. "Use once" is
+    memory only, per space, gone at quit.
+  - **Reaching the agent:** an environment variable, added last in
+    `space_command_env` (so for setup/run/check, terminals, `run_check` and
+    every agent turn). Never the prompt, the transcript or a tool result. The
+    environment of a running process can't change: the agent's own shell gets
+    it from the next turn; Theodore-run commands at once.
+  - **Redaction:** values are registered with `telemetry::redact` (exact-match
+    masking in logs, telemetry, reports, command logs and stored tool output);
+    token shapes were masked already. The composer detects the same shapes plus
+    long random tokens (`ui/src/ui/secrets.ts`) and holds the send behind a
+    warning. A detector is a hint, never a promise.
+  - **Fleet and mobile:** a phone or another desktop enters it too. The
+    request reaches them as an option-less question `NAME: reason`; they show
+    the same masked card and send the value sealed (`theodore-secret-v1`:
+    X25519 from the host's pinned ed25519 key, HKDF-SHA256, XChaCha20-Poly1305,
+    bound to the space and question, padded to hide its length) inside a signed
+    `answer_secret` request (protocol 16; `put_secret` for the composer's "Store
+    as secret instead"). The cloud hub relays ciphertext only; the host opens it
+    with its device key and stores it like a local entry. The sender keeps
+    nothing: no store, draft sync, log or report (docs/fleet.md "Secrets").
+
 ---
 
 ## 10. UI

@@ -88,6 +88,8 @@ export interface SpaceQuestion {
   run: string;
   questions: SpaceQuestionItem[];
   asked_at: number;
+  /** A `secret_request`: entered on the computer, never over the fleet. */
+  secret?: { name: string; reason: string } | null;
 }
 
 export interface SpaceTurn {

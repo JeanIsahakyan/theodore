@@ -256,6 +256,10 @@ the file included.
   JWTs, private keys, `Authorization`/`Cookie`/`Private-Token` headers,
   `code=`/`state=`/`token=`/`key=`… query parameters, `token=`/`"secret": …`/`password: …`
   pairs, and env-style `*_KEY=`/`*_PAT=`/`*_PASS=`/`*_AUTH=`/`*_DSN=` assignments.
+- **Stored secrets:** every value Theodore holds as a project secret
+  (docs/spaces.md "Secrets") is registered with the redactor when stored or put in an
+  environment and masked as `[redacted:secret]` wherever it appears, whatever its shape
+  (`register_secret`, `scrub_secrets`; also on the space command logs and stored tool output).
 - **Credential fields:** any field named or segmented `token`, `secret`, `password`,
   `authorization`, `cookie`, `code_verifier`, `api_key`, `credential(s)` → `[redacted]`.
 - **Content fields:** `diff`, `hunk(s)`, `patch`, `body`, `comment(s)`, `content(s)`,

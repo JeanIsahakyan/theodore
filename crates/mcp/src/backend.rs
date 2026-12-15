@@ -56,6 +56,7 @@ pub const SPACE_TOOL_NAMES: &[&str] = &[
     "set_base",
     "update_progress",
     "ask_user",
+    "secret_request",
     "theodore_version",
     "theodore_update",
 ];
@@ -577,6 +578,19 @@ pub trait SpaceToolsBackend: Send + Sync {
         questions: Vec<UserQuestion>,
     ) -> Result<Vec<UserAnswer>, SpaceToolError> {
         let _ = (space, run_id, questions);
+        Err(unavailable())
+    }
+    /// Shows a masked field for the environment variable `name` and waits
+    /// for the user to fill it: the value goes to the keychain, never
+    /// through here. Returns what to tell the agent ("stored as $NAME").
+    async fn secret_request(
+        &self,
+        space: &str,
+        run_id: &RunId,
+        name: &str,
+        reason: &str,
+    ) -> Result<String, SpaceToolError> {
+        let _ = (space, run_id, name, reason);
         Err(unavailable())
     }
     /// `theodore_version`: the running build and where an update stands

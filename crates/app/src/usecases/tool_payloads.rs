@@ -353,6 +353,10 @@ fn read_tail(path: &Path) -> Option<(CappedText, u64)> {
 
 /// The start and the end of a long text, the cut marked in it.
 fn capped_text(text: &str) -> CappedText {
+    // What the row shows when opened is kept: a stored secret a command
+    // printed doesn't stay in it.
+    let masked = theodore_telemetry::redact::mask_registered(text);
+    let text = masked.as_str();
     if text.len() <= TEXT_MAX {
         return CappedText {
             text: text.to_string(),

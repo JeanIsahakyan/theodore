@@ -751,6 +751,7 @@ pub(crate) fn tool_label(name: &str) -> &str {
         .unwrap_or(name);
     match own {
         "ask_user" => "ask you",
+        "secret_request" => "ask you for a secret",
         "run_check" => "run the check",
         "start_app" => "start the app",
         "stop_app" => "stop the app",

@@ -332,6 +332,18 @@ impl SpaceToolsBackend for CoreTools {
             .await
     }
 
+    async fn secret_request(
+        &self,
+        space: &str,
+        run_id: &RunId,
+        name: &str,
+        reason: &str,
+    ) -> Result<String, SpaceToolError> {
+        self.space_core()?
+            .space_tool_secret_request(space, &run_id.0, name, reason)
+            .await
+    }
+
     async fn theodore_version(&self, space: &str) -> Result<TheodoreVersion, SpaceToolError> {
         self.space_core()?.space_tool_theodore_version(space).await
     }

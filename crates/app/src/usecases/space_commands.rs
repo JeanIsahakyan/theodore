@@ -455,7 +455,14 @@ impl Core {
             worktree: space.worktree.clone(),
             branch: space.branch.clone(),
         };
-        space_env(&vars, &cfg.env(), inherited_env())
+        let mut env = space_env(&vars, &cfg.env(), inherited_env());
+        // The space's secrets (docs/spaces.md "Secrets"): last, so a secret
+        // wins over a same-named config variable.
+        for (k, v) in self.space_secret_env(&project.id, &space.id) {
+            env.retain(|(n, _)| *n != k);
+            env.push((k, v));
+        }
+        env
     }
 
     /// `n` free ports no other live space holds. The caller holds
@@ -476,6 +483,9 @@ impl Core {
     }
 
     pub(crate) fn push_log(&self, space: &str, kind: SpaceCommandKind, line: String, stderr: bool) {
+        // A command may print what it was given: stored secrets are masked
+        // before the line is kept, shown, or read by the agent.
+        let line = theodore_telemetry::redact::scrub_secrets(&line);
         let entry = SpaceLogLine {
             kind,
             line,
