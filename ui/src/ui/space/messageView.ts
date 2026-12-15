@@ -6,6 +6,7 @@ import {
   actionablePlan,
   plansByReply,
   undoState,
+  remoteFilesNote,
   remoteOf,
   undoneMessages,
 } from './spaces';
@@ -22,6 +23,8 @@ export interface MessageView {
   /** "Back to here" sits here. */
   back: boolean;
   check: SpaceCheck | null;
+  /** Its files are on another device: why a file chip shows no preview. */
+  filesNote: string | null;
 }
 
 export function messageView(
@@ -32,7 +35,8 @@ export function messageView(
   const undone = undoneMessages(space).has(m.id);
   const undo = undoState(space);
   // A remote space's checkpoints are the host's: no Undo or Back to here.
-  const local = remoteOf(space) == null;
+  const remote = remoteOf(space);
+  const local = remote == null;
   const undoHere =
     local && undo.turn?.reply === m.id && space.status !== 'archived';
   return {
@@ -42,6 +46,7 @@ export function messageView(
     plan: agent && !undone && plansByReply(space.turn_log).has(m.id),
     planHere: agent && actionablePlan(space) === m.id,
     back: local && agent && !undone && !undoHere,
+    filesNote: remote ? remoteFilesNote(remote) : null,
     check: agent ? (checksByReply(space.turn_log).get(m.id) ?? null) : null,
   };
 }

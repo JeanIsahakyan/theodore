@@ -26,7 +26,7 @@ import { SpaceMessage } from './SpaceMessage';
 import { BackgroundCallsContext } from '../backgroundCalls';
 import { runningCalls } from './backgroundTaskRows';
 import { QuestionCard } from './SpacePlan';
-import { spaceChatKey } from './spaces';
+import { remoteFilesNote, spaceChatKey } from './spaces';
 import { VirtualChat, type VirtualChatControl } from './VirtualChat';
 
 const EMPTY_SENDS: readonly SpaceSend[] = [];
@@ -240,7 +240,11 @@ const SpaceLive = observer(function SpaceLive({
   // Before its run starts: the agent you picked for it.
   const sending = ephemeral.spaceSends.get(spaceId)?.find((s) => !s.queued);
   return (
-    <FilePreviewScope space={spaceId} reply={null}>
+    <FilePreviewScope
+      space={spaceId}
+      reply={null}
+      unreachable={space.remote ? remoteFilesNote(space.remote) : null}
+    >
       <ChatLive
         run={run}
         agent={run ? space.agent : (sending?.agent ?? space.agent)}
