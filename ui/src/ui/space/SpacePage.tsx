@@ -108,12 +108,14 @@ import { setTerminalOpenFor, terminalOpenFor } from './terminalOpen';
 import { runControl, settingUp } from './commands';
 import { SpaceSetupAssistHint } from './ConfigSection';
 import { SpaceAgents, SubSpaceBanner } from './SpaceAgents';
+import { subtreeOf, unarchiveWithCopy } from './subspaces';
 import { SpacePaused } from './SpacePaused';
 import { SpaceResuming } from './SpaceResuming';
 import { SpaceProgress } from './SpaceProgress';
 import { BaseMoved, UpdatingBanner } from './BaseUpdate';
 import {
   archive,
+  subsGoingAlong,
   MergedChip,
   openSpacePr,
   SpaceMergeButton,
@@ -338,7 +340,8 @@ export const SpacePage = observer(function SpacePage({ id }: { id: string }) {
           ui.toggleHideWhitespace();
           return;
         case 'archive':
-          if (!running && !archived) archive(ui, space);
+          if (!running && !archived)
+            archive(ui, space, subsGoingAlong(store, space));
           return;
         default:
           return false;
@@ -531,7 +534,17 @@ const NoSpace = observer(function NoSpace({ id }: { id: string }) {
   );
 });
 
-function ArchivedBanner({
+/** Unarchive the space, then the sub-spaces that were archived under it,
+ *  nearest first (a child needs its parent's worktree base). */
+export async function unarchiveWithSubs(
+  space: Pick<Space, 'id'>,
+  subs: Pick<Space, 'id'>[],
+): Promise<void> {
+  await unarchive(space);
+  for (const s of subs) await unarchive(s);
+}
+
+const ArchivedBanner = observer(function ArchivedBanner({
   space,
   canUnarchive,
 }: {
@@ -539,7 +552,14 @@ function ArchivedBanner({
   /** Not a remote space: archiving forgot its copy here. */
   canUnarchive: boolean;
 }) {
+  const store = useRootStore();
   const [busy, setBusy] = useState(false);
+  // Archive took these along; they come back on request, not on their own.
+  const subs = canUnarchive
+    ? subtreeOf(space.id, store.models.spaces.all(), true).filter(
+        (s) => !s.remote,
+      )
+    : [];
   return (
     <Alert status="accent" className="m-3 w-auto shrink-0 items-center">
       <Alert.Content>
@@ -562,9 +582,24 @@ function ArchivedBanner({
           Unarchive
         </Button>
       )}
+      {canUnarchive && subs.length > 0 && (
+        <Button
+          size="sm"
+          variant="secondary"
+          className="space-unarchive-with-subs shrink-0"
+          isPending={busy}
+          onPress={() => {
+            setBusy(true);
+            void unarchiveWithSubs(space, subs).finally(() => setBusy(false));
+          }}
+        >
+          <ArrowUturnCcwLeft className="size-3.5" />
+          {unarchiveWithCopy(subs.length)}
+        </Button>
+      )}
     </Alert>
   );
-}
+});
 
 const SpaceHeader = observer(function SpaceHeader({
   space,
@@ -668,7 +703,7 @@ const SpaceHeader = observer(function SpaceHeader({
             isIconOnly
             className="space-archive shrink-0"
             isDisabled={running || archived}
-            onPress={() => archive(ui, space)}
+            onPress={() => archive(ui, space, subsGoingAlong(store, space))}
           >
             <Archive className="size-4" />
           </Button>

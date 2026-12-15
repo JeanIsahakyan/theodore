@@ -153,6 +153,21 @@ describe('archiveSpaceFlow from the row menu', () => {
     });
   });
 
+  it('with sub-spaces: the confirm counts them, Undo brings them back', async () => {
+    const t = deps();
+    t.d.subs = () => ['rs_2', 'rs_3'];
+    await archiveSpaceFlow(t.d, 'row_menu', space());
+    expect(t.confirms[0]?.title).toBe(
+      'Archive “Fix the login bug” and its 2 sub-spaces?',
+    );
+    expect(t.archiveSpace).toHaveBeenCalledTimes(1);
+    t.toasts[0]!.action!.onPress();
+    await vi.waitFor(() => expect(t.events).toHaveLength(2));
+    expect(t.unarchiveSpace.mock.calls.map((c) => (c as unknown[])[0])).toEqual(
+      ['rs_1', 'rs_2', 'rs_3'],
+    );
+  });
+
   it('a running space: "Stop and archive", stopped first', async () => {
     const t = deps();
     await archiveSpaceFlow(t.d, 'row_menu', space({ status: 'running' }));

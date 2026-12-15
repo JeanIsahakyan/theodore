@@ -1221,6 +1221,12 @@ impl Core {
     /// A mirrored space (docs/fleet.md): its turn stopped on the host if
     /// one runs, then the copy here forgotten and unfollowed.
     pub async fn archive_space(&self, space: &str) -> AppResult<()> {
+        self.archive_space_with(space, true).await
+    }
+
+    /// `archive_space`; `cascade` false for a sub-space that
+    /// `archive_descendants` already walks (its own are done before it).
+    async fn archive_space_with(&self, space: &str, cascade: bool) -> AppResult<()> {
         if let Some(r) = self.space_remote_of(space).await {
             return self.remote_space_archive(&r).await;
         }
@@ -1249,6 +1255,11 @@ impl Core {
                 .await
         {
             return Err(theodore_ports::GitError::Busy(busy).into());
+        }
+        // Its sub-spaces go first, deepest first: a child's worktree is cut
+        // from this space's work and its agent reports to this one.
+        if cascade {
+            self.archive_descendants(&space.id).await?;
         }
         // A kept process writes into the worktree being removed.
         self.kill_parked(&space.id, NOTE_ARCHIVE).await;
@@ -1313,6 +1324,72 @@ impl Core {
         )
         .await;
         Ok(())
+    }
+
+    /// The not archived sub-spaces under `id` at any depth, mirrors of
+    /// ones on other devices included, deepest first.
+    pub async fn live_descendants(&self, id: &str) -> AppResult<Vec<Space>> {
+        let all = self.list_spaces(None).await?;
+        let mut seen = std::collections::HashSet::from([id.to_string()]);
+        let mut level = vec![id.to_string()];
+        let mut found: Vec<Space> = Vec::new();
+        while !level.is_empty() {
+            let mut next = Vec::new();
+            for s in &all {
+                if s.status != SpaceStatus::Archived
+                    && s.parent.as_ref().is_some_and(|p| level.contains(&p.space))
+                    && seen.insert(s.id.clone())
+                {
+                    next.push(s.id.clone());
+                    found.push(s.clone());
+                }
+            }
+            level = next;
+        }
+        found.reverse();
+        Ok(found)
+    }
+
+    /// Archives every live sub-space under `id` (docs/spaces.md §7 "Archive
+    /// takes the sub-spaces along"): a running turn is stopped first and
+    /// waited for, then the space archived as any other. A mirror of a
+    /// sub-space on another device goes the fleet way (stopped there,
+    /// forgotten here). Stops at the first failure; what was archived
+    /// stays archived.
+    async fn archive_descendants(&self, id: &str) -> AppResult<()> {
+        for child in self.live_descendants(id).await? {
+            if child.remote.is_none() {
+                self.stop_and_wait(&child.id).await?;
+            }
+            // Boxed: the walk and the archive call each other.
+            Box::pin(self.archive_space_with(&child.id, false)).await?;
+            tracing::info!(space = %child.id, parent = %id, "archived with its parent");
+        }
+        Ok(())
+    }
+
+    /// Stops the turn of local space `id` and waits (a few seconds) for it
+    /// to settle.
+    async fn stop_and_wait(&self, id: &str) -> AppResult<()> {
+        let busy = |s: &Space| s.status == SpaceStatus::Running || s.run.is_some();
+        if !busy(&self.space_row(id).await?) {
+            return Ok(());
+        }
+        self.space_stop(id).await?;
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(45);
+        loop {
+            let row = self.space_row(id).await?;
+            if !busy(&row) {
+                return Ok(());
+            }
+            if tokio::time::Instant::now() >= deadline {
+                return Err(AppError::Invalid(format!(
+                    "{} was stopped and is still running; try archiving again",
+                    row.name
+                )));
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
     }
 
     /// Undo last turn (docs/spaces.md §3): `rewind_space` to just before

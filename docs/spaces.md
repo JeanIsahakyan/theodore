@@ -1646,7 +1646,7 @@ space_merge {child}   (own child · settled · same project · not shipped on it
 | `space_stop {space}` | stop the turn of a sub-space under this one (a child, or a child's child) | an Edit or Run turn, `spaces.sub_spaces` on |
 | `space_answer {space, ask, answer}` | answer the question waiting in any other space here; its agent reads `answered_by` | same |
 | `space_merge {space}` | a child's change into this worktree as uncommitted edits, three-way: `from`, `to`, files changed (+/−), `conflicts`, a `note`; the child is then merged into this space | same |
-| `space_archive {space, force?}` | archives a sub-space under this one (a child, or a child's child), as Archive does (§7): edits checkpointed, worktree removed, branch and PR kept, a live-children slot freed. With `force`, one already stopped is archived once its turn ended (≤ 45 s); one nobody stopped is still refused. Only when you ask to archive or clean up | same |
+| `space_archive {space, force?}` | archives a sub-space under this one (a child, or a child's child), as Archive does (§7), and its own sub-spaces with it (running ones stopped first): edits checkpointed, worktree removed, branch and PR kept, a live-children slot freed. With `force`, one already stopped is archived once its turn ended (≤ 45 s); one nobody stopped is still refused. Only when you ask to archive or clean up | same |
 | `space_unarchive {space}` | brings one of those back (§7 Unarchive) | same |
 
 | Rule | Refused with |
@@ -2126,6 +2126,33 @@ worktree from the ref and reopens the live diff; archived spaces are found
 by searching ⌘K. A done space starts its auto-archive countdown again from
 the unarchive. If the ref is gone the worktree starts over at the base and
 the space says so (`failed`, "the checkpoints were gone").
+
+**Archive takes the sub-spaces along.** Archiving a space archives every
+live sub-space under it, at any depth, deepest first, then the space itself:
+
+```text
+archive P ──▶ P's own checks (turn running, rebase left over) ─▶ refused, nothing touched
+          └─▶ for each live descendant, deepest first
+                 ├─ local, running ─▶ stop (the normal Stop path), wait ≤ 45 s ─▶ archive
+                 ├─ local, idle     ─▶ archive (edits checkpointed, as any archive)
+                 └─ mirror of one on another device ─▶ the fleet path (stopped there,
+                                                        forgotten here; followers stop
+                                                        seeing it)
+              ─▶ P itself
+```
+
+Merged / shipped state of a child stays as it is (branch, PR, `shipped`).
+A failure stops the walk; what was archived stays archived. Every way in
+does it: the page and sidebar Archive, the phone (the host cascades), and
+the agent's `space_archive` (the target's own subtree; running children are
+stopped, not refused). When a space has sub-spaces, desktop asks first —
+"Archive this space and its 3 sub-spaces?" — and the phone's confirm names
+the count; a space without any archives at once, as before.
+**Unarchive does not cascade by itself** (a child archived by hand long ago
+should stay archived). The archived banner offers **Unarchive with N
+sub-spaces** (parent first, then nearest children first); on the phone,
+Undo after an archive brings back the space and the sub-spaces archived with
+it. `space_unarchive` stays one space.
 
 The same `archive_space` / `unarchive_space` run for the other ways in:
 

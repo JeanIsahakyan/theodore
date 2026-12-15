@@ -69,6 +69,7 @@ import {
   remoteSubtreeStats,
   spaceRows,
   subtreeLabel,
+  subtreeOf,
   type ChildStage,
   type RemoteSubRow,
   type SubtreeStats,
@@ -154,14 +155,23 @@ function remoteSubItem(
 /** Archive from the sidebar: the space page's own `archive`, which steps
  *  back off the page — but only when this is the space that is open. A
  *  refusal (a turn running) is toasted by api.ts. */
-function archiveFromSidebar(ui: UiStore, s: Space) {
-  if (ui.route.name === 'space' && ui.route.id === s.id) archive(ui, s);
+function archiveFromSidebar(ui: UiStore, s: Space, subs = 0) {
+  if (subs > 0 || (ui.route.name === 'space' && ui.route.id === s.id))
+    archive(ui, s, subs);
   else void api.archiveSpace(s.id).catch(() => {});
 }
 
+/** Sub-spaces Archive takes along (none for a mirror: only its copy goes). */
+const subsGoingAlong = (s: Space, all: readonly Space[]): number =>
+  remoteOf(s) ? 0 : subtreeOf(s.id, all, false).length;
+
 /** Pin/unpin, "Mark as unread" and Archive (docs/spaces.md §3) — the
  *  sidebar's right-click menu. */
-export function spaceContextMenu(s: Space, ui: UiStore): ContextMenuItem[] {
+export function spaceContextMenu(
+  s: Space,
+  ui: UiStore,
+  subs = 0,
+): ContextMenuItem[] {
   const pinned = s.pinned ?? false;
   // A remote space's row is its host's: pinning here wouldn't stay.
   const remote = remoteOf(s) != null;
@@ -199,7 +209,7 @@ export function spaceContextMenu(s: Space, ui: UiStore): ContextMenuItem[] {
       icon: <Archive className="size-4" />,
       isDisabled: s.status === 'running',
       disabledReason: 'Stop the agent before archiving',
-      onAction: () => archiveFromSidebar(ui, s),
+      onAction: () => archiveFromSidebar(ui, s, subs),
     },
   ];
 }
@@ -322,6 +332,7 @@ function IconBtn({
 export const Sidebar = observer(function Sidebar() {
   const store = useRootStore();
   const ui = useUi();
+  const allSpaces = store.models.spaces.all();
   // ── workspaces: sections of the selected workspace ──────────────────
   // Everything below the switcher is scoped to the active workspace; a
   // local folder has no Inbox or Pull requests, and only a single project
@@ -417,7 +428,7 @@ export const Sidebar = observer(function Sidebar() {
               ...spaceRows(
                 nestSpaces(spaces),
                 collapsedSpaces,
-                store.models.spaces.all(),
+                allSpaces,
               ).flatMap((row): NavItem[] => {
                 const s = row.space;
                 const g = spaceGlyph(s, spaceSeen.get(s.id));
@@ -485,12 +496,13 @@ export const Sidebar = observer(function Sidebar() {
                           },
                         ]
                       : []),
-                    ...spaceContextMenu(s, ui),
+                    ...spaceContextMenu(s, ui, subsGoingAlong(s, allSpaces)),
                   ],
                   pinned: s.pinned ?? false,
                   device: deviceBadge(s),
                   source: s.source,
-                  onArchive: () => archiveFromSidebar(ui, s),
+                  onArchive: () =>
+                    archiveFromSidebar(ui, s, subsGoingAlong(s, allSpaces)),
                   archiveDisabled: s.status === 'running',
                   depth: row.depth,
                   from: row.from,
@@ -740,7 +752,7 @@ export const Sidebar = observer(function Sidebar() {
                   ui.closeListSearch();
                 }}
                 onContextMenu={contextMenuHandler(ui, () =>
-                  spaceContextMenu(s, ui),
+                  spaceContextMenu(s, ui, subsGoingAlong(s, allSpaces)),
                 )}
               >
                 <span className="grid size-4 shrink-0 place-items-center text-muted [&>svg]:size-4">
