@@ -46,6 +46,7 @@ import {
   spaceStage,
   type PrTint,
 } from './spaces';
+import { subtreeOf } from './subspaces';
 
 type Tab = 'changes' | 'threads' | 'checks';
 
@@ -422,8 +423,22 @@ export function openSpacePr(store: Store, ui: Ui, space: Space) {
   void store.sync.openPr(id).then(() => ui.go({ name: 'review', pr: id }));
 }
 
-/** Archive the space and leave its page; errors are toasted by api.ts. */
-export function archive(ui: Ui, space: Space) {
+/** Sub-spaces Archive takes along: any depth, none for a mirror (only its
+ *  copy here goes). */
+export function subsGoingAlong(store: Store, space: Space): number {
+  return space.remote
+    ? 0
+    : subtreeOf(space.id, store.models.spaces.all(), false).length;
+}
+
+/** Archive the space and leave its page; errors are toasted by api.ts.
+ *  With `subs` sub-spaces going along (the archive takes them too), it asks
+ *  first and says how many. */
+export function archive(ui: Ui, space: Space, subs = 0) {
+  if (subs > 0) {
+    ui.openModal('archive-space', [space.id]);
+    return;
+  }
   void api
     .archiveSpace(space.id)
     .then(() => ui.goBack())
@@ -526,7 +541,8 @@ export const MergedChip = observer(function MergedChip({
               setOpen(false);
               if (k === 'continue') cont();
               else if (k === 'pr') openSpacePr(store, ui, space);
-              else if (k === 'archive') archive(ui, space);
+              else if (k === 'archive')
+                archive(ui, space, subsGoingAlong(store, space));
             }}
           >
             {[

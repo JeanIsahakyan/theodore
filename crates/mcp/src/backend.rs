@@ -515,8 +515,10 @@ pub trait SpaceToolsBackend: Send + Sync {
         run_id: &RunId,
         action: ShipToolAction,
         title: Option<String>,
+        base: Option<String>,
+        body: Option<String>,
     ) -> Result<ShipOutcome, SpaceToolError> {
-        let _ = (space, run_id, action, title);
+        let _ = (space, run_id, action, title, base, body);
         Err(unavailable())
     }
     /// The change vs its base's merge-base, uncommitted edits included.

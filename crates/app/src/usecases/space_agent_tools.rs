@@ -72,6 +72,8 @@ impl Core {
         run: &str,
         action: ShipToolAction,
         title: Option<String>,
+        base: Option<String>,
+        body: Option<String>,
     ) -> Result<ShipOutcome, SpaceToolError> {
         let row = self.space_row(space).await.map_err(refusal)?;
         self.fleet_hosted_may(&row, crate::usecases::fleet_host::HostedTool::Ship(action))
@@ -84,6 +86,27 @@ impl Core {
             ShipToolAction::MergeLocally => ShipAction::MergeLocally,
             ShipToolAction::KeepBranch => ShipAction::KeepBranch,
         };
+        let opens_pr = matches!(action, ShipToolAction::OpenPr | ShipToolAction::OpenDraftPr);
+        // `base` on a PR-opening ship: the branch the PR targets, set like
+        // `set_base` before the squash (a stacked PR on a parent's branch).
+        // Meaningless for Push and Merge: the PR exists, and its base is
+        // the host's to change.
+        if let Some(base) = base.as_deref().map(str::trim).filter(|b| !b.is_empty()) {
+            if !opens_pr {
+                return Err(unavailable(
+                    "`base` only applies to open_pr and open_draft_pr: an open PR keeps its base",
+                ));
+            }
+            if base != row.base {
+                self.space_tool_set_base(space, run, base).await?;
+            }
+        }
+        let body = body.filter(|b| !b.trim().is_empty());
+        if body.is_some() && !opens_pr {
+            return Err(unavailable(
+                "`body` only applies to open_pr and open_draft_pr: an open PR keeps its body",
+            ));
+        }
         let row = self
             .ship_space_as(
                 ShipSpaceRequest {
@@ -92,6 +115,7 @@ impl Core {
                     title: title.filter(|t| !t.trim().is_empty()),
                 },
                 Some(run),
+                body,
             )
             .await
             .map_err(refusal)?;

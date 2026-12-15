@@ -1454,7 +1454,7 @@ configured commands, never a shell of the agent's choosing.
 | `read_logs` | the tail of `setup`, `run`, `check` or `archive` output (bounded); kind `theodore`: the last errors Theodore itself hit for this space (default 50, newest last; "Theodore's errors reach the agent", §7) |
 | `read_terminal` | one of the space's open terminals — id, title, running?, last lines (ANSI stripped); defaults to the most recently active one; a note, not an error, when none is open |
 | `space_info` | name, branch, base, worktree, ports, env variable names (not values), which commands are set |
-| `ship` | Open PR / Open as draft / Push / Merge (the PR, as the page's Merge does: now, auto-merge or the queue, §3) / Merge locally / Keep as branch, as the Ship menu does (§6): PR number and URL, for `merge` what happened and the method, or why it was refused |
+| `ship` | Open PR / Open as draft / Push / Merge (the PR, as the page's Merge does: now, auto-merge or the queue, §3) / Merge locally / Keep as branch, as the Ship menu does (§6): PR number and URL, for `merge` what happened and the method, or why it was refused. Optional `title`; for Open PR / Open as draft also `base` (the PR's target branch, e.g. a parent space's branch to stack: `set_base` first, then ship) and `body` (the description, replacing the filled template; the link footer is kept). A PR already open keeps its base: Theodore doesn't retarget it |
 | `get_space_diff` | the change vs the merge-base with the base, uncommitted edits included; one `file`, or `stat` for +/− per file |
 | `get_review_comments` | drafts, findings and threads on the space's review and its PR: `path:line`, who (you, an agent, a reviewer), state |
 | `add_review_comment` | a finding on a line of the space's review: shows in Review, "Send to agent" sends it back |
@@ -1647,7 +1647,7 @@ space_merge {child}   (own child · settled · same project · not shipped on it
 | `space_stop {space}` | stop the turn of a sub-space under this one (a child, or a child's child) | an Edit or Run turn, `spaces.sub_spaces` on |
 | `space_answer {space, ask, answer}` | answer the question waiting in any other space here; its agent reads `answered_by` | same |
 | `space_merge {space}` | a child's change into this worktree as uncommitted edits, three-way: `from`, `to`, files changed (+/−), `conflicts`, a `note`; the child is then merged into this space | same |
-| `space_archive {space, force?}` | archives a sub-space under this one (a child, or a child's child), as Archive does (§7): edits checkpointed, worktree removed, branch and PR kept, a live-children slot freed. With `force`, one already stopped is archived once its turn ended (≤ 45 s); one nobody stopped is still refused. Only when you ask to archive or clean up | same |
+| `space_archive {space, force?}` | archives a sub-space under this one (a child, or a child's child), as Archive does (§7), and its own sub-spaces with it (running ones stopped first): edits checkpointed, worktree removed, branch and PR kept, a live-children slot freed. With `force`, one already stopped is archived once its turn ended (≤ 45 s); one nobody stopped is still refused. Only when you ask to archive or clean up | same |
 | `space_unarchive {space}` | brings one of those back (§7 Unarchive) | same |
 
 | Rule | Refused with |
@@ -2232,6 +2232,33 @@ worktree from the ref and reopens the live diff; archived spaces are found
 by searching ⌘K. A done space starts its auto-archive countdown again from
 the unarchive. If the ref is gone the worktree starts over at the base and
 the space says so (`failed`, "the checkpoints were gone").
+
+**Archive takes the sub-spaces along.** Archiving a space archives every
+live sub-space under it, at any depth, deepest first, then the space itself:
+
+```text
+archive P ──▶ P's own checks (turn running, rebase left over) ─▶ refused, nothing touched
+          └─▶ for each live descendant, deepest first
+                 ├─ local, running ─▶ stop (the normal Stop path), wait ≤ 45 s ─▶ archive
+                 ├─ local, idle     ─▶ archive (edits checkpointed, as any archive)
+                 └─ mirror of one on another device ─▶ the fleet path (stopped there,
+                                                        forgotten here; followers stop
+                                                        seeing it)
+              ─▶ P itself
+```
+
+Merged / shipped state of a child stays as it is (branch, PR, `shipped`).
+A failure stops the walk; what was archived stays archived. Every way in
+does it: the page and sidebar Archive, the phone (the host cascades), and
+the agent's `space_archive` (the target's own subtree; running children are
+stopped, not refused). When a space has sub-spaces, desktop asks first —
+"Archive this space and its 3 sub-spaces?" — and the phone's confirm names
+the count; a space without any archives at once, as before.
+**Unarchive does not cascade by itself** (a child archived by hand long ago
+should stay archived). The archived banner offers **Unarchive with N
+sub-spaces** (parent first, then nearest children first); on the phone,
+Undo after an archive brings back the space and the sub-spaces archived with
+it. `space_unarchive` stays one space.
 
 The same `archive_space` / `unarchive_space` run for the other ways in:
 

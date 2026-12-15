@@ -4,10 +4,11 @@
  * without the app; `useArchive` binds the real ones.
  *
  * ```text
- * Archive ─▶ confirm(archiveConfirm)   Cancel ─▶ nothing
+ * Archive ─▶ confirm(archiveConfirm, counts its sub-spaces)  Cancel ─▶ nothing
  *   ├─ running ─▶ fleet.stopSpace ─▶ fleet.archiveSpace
  *   └─ else                       ─▶ fleet.archiveSpace
- *   ok    ─▶ toast "Archived · Undo"   Undo ─▶ fleet.unarchiveSpace
+ *   ok    ─▶ toast "Archived · Undo"   Undo ─▶ fleet.unarchiveSpace(space,
+ *                                          then its sub-spaces)
  *   error ─▶ toast archiveErrorText (busy, upgrade_required, …)
  *   each ─▶ track space_archived {action, surface, stopped_first, outcome, code}
  * ```
@@ -47,6 +48,12 @@ export interface ArchiveDeps {
   row: (
     space: string,
   ) => Pick<Space, 'pr' | 'shipped' | 'head_sha' | 'base_sha'> | null;
+  /**
+   * Its live sub-spaces on that computer (any depth, parents first): the
+   * host archives them with it, so the confirm counts them and Undo brings
+   * them back with it.
+   */
+  subs?: (space: string) => string[];
   confirm: (opts: ConfirmOptions) => Promise<boolean>;
   showToast: (t: Omit<Toast, 'id'>) => void;
   track: (event: 'space_archived', props: ArchiveTelemetry) => void;
@@ -60,8 +67,11 @@ export async function archiveSpaceFlow(
 ): Promise<boolean> {
   const { fleet, confirm, showToast, track } = deps;
   const id = space.space;
+  // Read before: once archived, the host drops their rows.
+  const subs = deps.subs?.(id) ?? [];
   const ask = archiveConfirm(space, {
     unshipped: hasUnshippedChanges(deps.row(id)),
+    subs: subs.length,
   });
   const sure = await confirm({
     title: ask.title,
@@ -96,8 +106,12 @@ export async function archiveSpaceFlow(
     action: {
       label: 'Undo',
       onPress: () => {
-        fleet
-          .unarchiveSpace(id)
+        // The space first: a sub-space is cut from its worktree.
+        const back = async () => {
+          await fleet.unarchiveSpace(id);
+          for (const s of subs) await fleet.unarchiveSpace(s);
+        };
+        back()
           .then(() =>
             track('space_archived', {
               action: 'unarchive',

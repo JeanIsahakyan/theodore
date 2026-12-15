@@ -1272,3 +1272,138 @@ async fn a_parent_without_a_model_gives_its_child_a_concrete_one() {
     let row = settle(&e, &child.space).await;
     assert_eq!(row.model.as_deref(), Some("claude-opus-5-5"));
 }
+
+// ── archiving a space archives its sub-spaces ───────────────────────────
+
+#[tokio::test]
+async fn archiving_a_space_archives_its_whole_subtree_deepest_first() {
+    let e = start_env(true).await;
+    put_setting(&e, "spaces.max_depth", serde_json::json!(2));
+    let p = parent(&e).await;
+    let a = child_at(&e, &p, "a1").await;
+    e.f.agents.push_script(done("ok"));
+    let g = e
+        .core
+        .sub_space_start(&a.id, SpaceMode::Edit, goal("deeper"))
+        .await
+        .unwrap();
+    settle(&e, &g.space).await;
+    let other = e.create("Unrelated").await;
+
+    e.core.archive_space(&p.id).await.unwrap();
+
+    for id in [&p.id, &a.id, &g.space] {
+        assert_eq!(e.space(id).status, SpaceStatus::Archived, "{id}");
+    }
+    assert_eq!(
+        e.f.git.removed_spaces(),
+        vec![g.space.clone(), a.id.clone(), p.id.clone()],
+        "deepest first, the parent last"
+    );
+    assert_ne!(e.space(&other.id).status, SpaceStatus::Archived);
+    assert_eq!(e.core.live_descendants(&p.id).await.unwrap().len(), 0);
+}
+
+#[tokio::test]
+async fn a_running_child_is_stopped_then_archived_with_its_parent() {
+    let e = start_env(true).await;
+    let p = parent(&e).await;
+    e.f.agents.hang_next_run();
+    let c = e
+        .core
+        .sub_space_start(&p.id, SpaceMode::Edit, goal("Port it"))
+        .await
+        .unwrap();
+    e.until(&c.space, |s| s.status == SpaceStatus::Running)
+        .await;
+
+    e.core.archive_space(&p.id).await.unwrap();
+
+    let row = e.space(&c.space);
+    assert_eq!(row.status, SpaceStatus::Archived);
+    assert!(row.run.is_none());
+    assert_eq!(e.space(&p.id).status, SpaceStatus::Archived);
+}
+
+#[tokio::test]
+async fn a_merged_child_stays_merged_when_its_parent_archives() {
+    let e = start_env(true).await;
+    let p = parent(&e).await;
+    let c = child_at(&e, &p, "child1").await;
+    e.core
+        .sub_space_merge(&p.id, SpaceMode::Edit, &c.id)
+        .await
+        .unwrap();
+    e.core.archive_space(&p.id).await.unwrap();
+    let row = e.space(&c.id);
+    assert_eq!(row.status, SpaceStatus::Archived);
+    assert!(row.shipped.is_some(), "the merge record stays");
+}
+
+#[tokio::test]
+async fn a_sub_space_on_another_device_is_forgotten_with_its_parent() {
+    let e = start_env(true).await;
+    let p = parent(&e).await;
+    let rs = "rs_remote1";
+    e.f.store
+        .apply(vec![NewAction {
+            model: models::SPACE.into(),
+            model_id: rs.into(),
+            action: SyncActionCode::I,
+            data: Some(serde_json::json!({
+                "id": rs,
+                "project": "local:app",
+                "name": "elsewhere",
+                "goal": "Port it",
+                "branch": "ada/elsewhere",
+                "base": "main",
+                "base_sha": "base000",
+                "head_sha": "head111",
+                "worktree": "",
+                "status": "idle",
+                "agent": "claude",
+                "mode": "edit",
+                "turns": 1,
+                "created_at": 1,
+                "updated_at": 2,
+                "parent": { "space": p.id, "depth": 1 },
+                "remote": {
+                    "space": rs,
+                    "host_device": "dev_host",
+                    "host_name": "Host",
+                    "project_name": "app",
+                    "started_here": true
+                },
+            })),
+        }])
+        .unwrap();
+    assert_eq!(e.core.live_descendants(&p.id).await.unwrap().len(), 1);
+
+    e.core.archive_space(&p.id).await.unwrap();
+
+    assert!(
+        e.f.store.get(models::SPACE, rs).unwrap().is_none(),
+        "the mirror is forgotten through the fleet path"
+    );
+    assert_eq!(e.space(&p.id).status, SpaceStatus::Archived);
+}
+
+#[tokio::test]
+async fn the_agent_tool_archives_the_targets_subtree_too() {
+    let e = start_env(true).await;
+    put_setting(&e, "spaces.max_depth", serde_json::json!(2));
+    let p = parent(&e).await;
+    let a = child_at(&e, &p, "a1").await;
+    e.f.agents.push_script(done("ok"));
+    let g = e
+        .core
+        .sub_space_start(&a.id, SpaceMode::Edit, goal("deeper"))
+        .await
+        .unwrap();
+    settle(&e, &g.space).await;
+    e.core
+        .sub_space_archive(&p.id, SpaceMode::Edit, &a.id, true)
+        .await
+        .unwrap();
+    assert_eq!(e.space(&g.space).status, SpaceStatus::Archived);
+}
