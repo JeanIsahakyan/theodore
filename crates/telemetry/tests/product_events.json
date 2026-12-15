@@ -86,19 +86,6 @@
     "files": 0
   },
   {
-    "event": "message_voted",
-    "vote": "",
-    "surface": "",
-    "mode": "",
-    "agent": "",
-    "model": "",
-    "effort": "",
-    "outcome": "",
-    "duration": "",
-    "tools": 0,
-    "files": 0
-  },
-  {
     "event": "space_action",
     "action": ""
   },

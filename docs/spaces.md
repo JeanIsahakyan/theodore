@@ -367,7 +367,7 @@ worktree's index isn't written (`status --no-optional-locks`).
 │   ▸ 3 tool calls, 2 messages >_ ▤  │ ▾ src/routes/login.tsx               +12 −2  │
 │   I added a `next` param…          │   …                                         │
 │   ◆ turn 1 · a1b2c3 · 2 files      │                                             │
-│   1m 12s · 2:03 PM  copy  vote     │                                             │
+│   1m 12s · 2:03 PM  copy          │                                             │
 │   TS redirect.ts +30 −5  +1 more   │                                             │
 │ you  Also reject absolute URLs.    │                                             │
 │ claude                             │                                             │
@@ -399,7 +399,7 @@ running    every row flat and growing, a spinner on each call still going
 finished   ▸ 3 tool calls, 5 messages, 2 agents  >_ ▤   opens in place
            ✗ Run  cargo test                            always a row
            the reply
-           6m 46s · 3:37 PM  copy  vote  RS a.rs +3 −1  +56 more +6672 −275
+           6m 46s · 3:37 PM  copy  RS a.rs +3 −1  +56 more +6672 −275
 ```
 
 `RunLog` stays what the AI panel reads (`summarizeTools`), one line per call,

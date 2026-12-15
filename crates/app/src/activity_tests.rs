@@ -1,21 +1,19 @@
-//! Votes and activity events (docs/telemetry.md "Product events") against
-//! `Core` + `testkit` fakes: a vote is kept on its reply, each event fires
-//! once, and none carries text.
+//! Activity events (docs/telemetry.md "Product events") against
+//! `Core` + `testkit` fakes: each event fires once, and none carries text.
 
-use std::collections::BTreeSet;
 use std::time::Duration;
 
 use serde_json::json;
 use theodore_contract::{
-    AddProjectRequest, ChatMessage, CreateSpaceRequest, MessageVote, Project, RewindSpaceRequest,
-    SetMessageVoteRequest, Space, SpaceMode, SpaceSendRequest, SpaceStatus, models,
+    AddProjectRequest, ChatMessage, CreateSpaceRequest, Project, RewindSpaceRequest, Space,
+    SpaceMode, SpaceSendRequest, SpaceStatus, models,
 };
-use theodore_domain::{AgentId, Author, PrId, Sha, Usage};
-use theodore_ports::{AgentEvent, NewAction, Store, SyncActionCode};
+use theodore_domain::{Author, Sha, Usage};
+use theodore_ports::{AgentEvent, Store};
 
 use crate::testkit::{Fixtures, capture_product, fixtures};
 use crate::usecases::spaces::space_chat_key;
-use crate::{AppError, Core, Receivers};
+use crate::{Core, Receivers};
 
 const PROMPT: &str = "SECRET-PROMPT in src/secret/path.rs";
 const REPLY: &str = "SECRET-REPLY about acme/secret-repo";
@@ -117,182 +115,12 @@ fn reply(f: &Fixtures, id: &str) -> ChatMessage {
         .expect("a reply")
 }
 
-fn stored_vote(f: &Fixtures, message: &str) -> Option<MessageVote> {
-    let row = f.store.get(models::CHAT_MESSAGE, message).unwrap().unwrap();
-    serde_json::from_value::<ChatMessage>(row.data)
-        .unwrap()
-        .vote
-}
-
-async fn vote(core: &Core, message: &str, vote: Option<MessageVote>) {
-    core.set_message_vote(SetMessageVoteRequest {
-        message: message.into(),
-        vote,
-    })
-    .await
-    .unwrap();
-}
-
 /// A finished one-turn space.
 async fn one_turn(f: &Fixtures, core: &Core, project: &Project) -> Space {
     f.agents.push_script(done(REPLY));
     f.git.push_checkpoint(Sha::new("turn1"));
     let s = core.create_space(request(project, PROMPT)).await.unwrap();
     idle(f, &s.id).await
-}
-
-#[tokio::test]
-async fn a_vote_is_kept_on_the_reply_and_taking_it_back_clears_it() {
-    let f = fixtures();
-    let (core, _recv, project) = started(&f).await;
-    let s = one_turn(&f, &core, &project).await;
-    let id = reply(&f, &s.id).id;
-    assert_eq!(stored_vote(&f, &id), None);
-
-    let (log, _guard) = capture_product();
-    vote(&core, &id, Some(MessageVote::Up)).await;
-    assert_eq!(stored_vote(&f, &id), Some(MessageVote::Up));
-    vote(&core, &id, Some(MessageVote::Up)).await;
-    assert_eq!(log.named("message_voted").len(), 1, "the same vote twice");
-
-    vote(&core, &id, Some(MessageVote::Down)).await;
-    assert_eq!(stored_vote(&f, &id), Some(MessageVote::Down));
-    vote(&core, &id, None).await;
-    assert_eq!(stored_vote(&f, &id), None);
-    vote(&core, &id, None).await;
-
-    let votes: Vec<_> = log
-        .named("message_voted")
-        .iter()
-        .map(|p| p["vote"].clone())
-        .collect();
-    assert_eq!(votes, [json!("up"), json!("down"), json!("cleared")]);
-}
-
-#[tokio::test]
-async fn a_vote_survives_a_restart() {
-    let f = fixtures();
-    let (core, _recv, project) = started(&f).await;
-    let s = one_turn(&f, &core, &project).await;
-    let id = reply(&f, &s.id).id;
-    vote(&core, &id, Some(MessageVote::Down)).await;
-    drop(core);
-
-    let (again, _recv) = Core::start(f.deps());
-    f.startup_refresh_done().await;
-    assert_eq!(stored_vote(&f, &id), Some(MessageVote::Down));
-    vote(&again, &id, None).await;
-    assert_eq!(stored_vote(&f, &id), None);
-}
-
-#[tokio::test]
-async fn a_votes_properties_are_labels_and_counts_never_text() {
-    let f = fixtures();
-    let (core, _recv, project) = started(&f).await;
-    let s = one_turn(&f, &core, &project).await;
-    let id = reply(&f, &s.id).id;
-
-    let (log, _guard) = capture_product();
-    vote(&core, &id, Some(MessageVote::Up)).await;
-    let props = log.named("message_voted").remove(0);
-    let keys: BTreeSet<&str> = props.as_object().unwrap().keys().map(|k| &**k).collect();
-    assert_eq!(
-        keys,
-        BTreeSet::from([
-            "vote", "surface", "mode", "agent", "model", "effort", "outcome", "duration", "tools",
-            "files",
-        ])
-    );
-    assert_eq!(props["surface"], "space");
-    assert_eq!(props["agent"], "claude");
-    assert_eq!(props["outcome"], "ok");
-    let text = props.to_string();
-    for secret in ["SECRET", "acme", "src/", "fix-login", &id] {
-        assert!(!text.contains(secret), "{secret} in {text}");
-    }
-}
-
-#[tokio::test]
-async fn only_an_agents_reply_takes_a_vote() {
-    let f = fixtures();
-    let (core, _recv, project) = started(&f).await;
-    let s = one_turn(&f, &core, &project).await;
-    let mine = messages(&f, &s.id)
-        .into_iter()
-        .find(|m| m.author == Author::Me)
-        .unwrap();
-    let (log, _guard) = capture_product();
-    let err = core
-        .set_message_vote(SetMessageVoteRequest {
-            message: mine.id,
-            vote: Some(MessageVote::Up),
-        })
-        .await
-        .unwrap_err();
-    assert!(matches!(err, AppError::Invalid(_)), "{err:?}");
-    assert_eq!(log.named("message_voted").len(), 0);
-}
-
-fn chat_message(pr: &str, id: &str, author: Author, at: i64, run: Option<&str>) -> NewAction {
-    let m = ChatMessage {
-        id: id.into(),
-        pr: PrId(pr.into()),
-        author,
-        text: "text".into(),
-        refs: vec![],
-        at,
-        failed: None,
-        from_tasks: vec![],
-        attachments: vec![],
-        queued: None,
-        activity: vec![],
-        duration_ms: None,
-        changed_files: vec![],
-        model: Some("acme-private-model".into()),
-        model_resolved: true,
-        effort_resolved: true,
-        text_in_steps: false,
-        run: run.map(str::to_string),
-        vote: None,
-        effort: Some("high".into()),
-        mode: None,
-        from_space: None,
-        notice: None,
-        mentions: vec![],
-    };
-    NewAction {
-        model: models::CHAT_MESSAGE.into(),
-        model_id: id.into(),
-        action: SyncActionCode::I,
-        data: Some(serde_json::to_value(m).unwrap()),
-    }
-}
-
-#[tokio::test]
-async fn an_ai_panel_vote_says_so_and_times_the_reply_from_its_question() {
-    let f = fixtures();
-    let (core, _recv, _project) = started(&f).await;
-    f.store
-        .apply(vec![
-            chat_message("gh:o/n#1", "q1", Author::Me, 1_000, None),
-            chat_message(
-                "gh:o/n#1",
-                "r1",
-                Author::Agent(AgentId::Codex),
-                43_000,
-                Some("ask:q1"),
-            ),
-        ])
-        .unwrap();
-    let (log, _guard) = capture_product();
-    vote(&core, "r1", Some(MessageVote::Down)).await;
-    let props = log.named("message_voted").remove(0);
-    assert_eq!(props["surface"], "ai_panel");
-    assert_eq!(props["mode"], "none");
-    assert_eq!(props["agent"], "codex");
-    assert_eq!(props["model"], "custom", "a name of the user's own");
-    assert_eq!(props["effort"], "high");
-    assert_eq!(props["duration"], "10s_1m");
 }
 
 #[tokio::test]
@@ -312,7 +140,7 @@ async fn a_turn_reports_how_it_ended_once() {
     assert_eq!(turns[0]["agent"], "claude");
     assert_eq!(turns[0]["model"], "default");
 
-    // Its reply remembers what a later vote needs.
+    // Its reply remembers the mode it ran in.
     assert_eq!(reply(&f, &s.id).mode, Some(s.mode));
 
     f.agents.push_script(vec![AgentEvent::Error {
