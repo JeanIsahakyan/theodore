@@ -263,9 +263,11 @@ impl SpaceToolsBackend for CoreTools {
         run_id: &RunId,
         action: ShipToolAction,
         title: Option<String>,
+        base: Option<String>,
+        body: Option<String>,
     ) -> Result<ShipOutcome, SpaceToolError> {
         self.space_core()?
-            .space_tool_ship(space, &run_id.0, action, title)
+            .space_tool_ship(space, &run_id.0, action, title, base, body)
             .await
     }
 
