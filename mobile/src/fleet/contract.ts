@@ -57,6 +57,9 @@ export interface ChatMessage {
   author: Author;
   text: string;
   at: number;
+  /** The id the sender gave the message, echoed by the host (`send`'s
+   *  `client_id`): an optimistic copy is replaced by the row with it. */
+  client_id?: string | null;
   failed?: string | null;
   attachments?: Attachment[];
   /** A space message waiting for its turn; `held`: it waits for a Send

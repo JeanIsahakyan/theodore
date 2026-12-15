@@ -704,6 +704,12 @@ export type ChatMessage = {
 	refs: Anchor[],
 	at: number,
 	/**
+	 *  The sender's id for this message (`SpaceSendRequest::client_id`),
+	 *  so a device that showed it before the row existed (a follower)
+	 *  swaps its copy for the row by this id.
+	 */
+	client_id?: string | null,
+	/**
 	 *  Set instead of a normal reply when the run behind this message
 	 *  errored, crashed, hit its runtime cap, or was cancelled — the error
 	 *  text (or a short cancelled/stalled note). The UI renders this as a
@@ -1868,6 +1874,8 @@ export type FleetSendRequest = {
 	agent?: AgentId | null,
 	model?: string | null,
 	effort?: string | null,
+	/**  The sender's id for the message: the host stores it on the row. */
+	client_id?: string | null,
 };
 
 export type FleetSettingsRequest = {
@@ -3619,6 +3627,13 @@ export type SpaceSendRequest = {
 	effort?: string | null,
 	/**  Other spaces mentioned (`@`, docs/spaces.md "Mentions"): their ids. */
 	mentions?: string[] | null,
+	/**
+	 *  The sender's own id for this message, kept on its row and echoed
+	 *  back by whoever stores it (a fleet host): the sender's optimistic
+	 *  copy is replaced by the row with this id, never shown beside it.
+	 *  At most 64 of `[A-Za-z0-9_.:-]`; anything else is dropped.
+	 */
+	client_id?: string | null,
 };
 
 /**  The "Setting up…" stage after create, before the first turn. */

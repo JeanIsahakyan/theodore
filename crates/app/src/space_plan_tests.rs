@@ -82,6 +82,7 @@ async fn new_space(core: &Core, project: &Project) -> Space {
 
 fn send(space: &Space, text: &str, mode: Option<SpaceMode>) -> SpaceSendRequest {
     SpaceSendRequest {
+        client_id: None,
         space: space.id.clone(),
         text: text.into(),
         agent: None,

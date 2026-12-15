@@ -2373,6 +2373,29 @@ export class Hub {
       this.env.now(),
       p.req_id,
     );
+    this.listToFollowers(p.user_id, p.origin_device, p.target_device);
+  }
+
+  /**
+   * A space row was just made: the devices that may follow it (delegates
+   * of its origin with a live delegation, online) get `my_spaces` again,
+   * so a new space shows up there at once and not at their next welcome.
+   * The origin itself learns from its reply (a start) or its own refresh.
+   */
+  private listToFollowers(user: string, origin: string, host: string) {
+    const delegates = this.store.rows<{ delegate_device: string }>(
+      `SELECT delegate_device FROM delegations
+       WHERE origin_device = ? AND user_id = ? AND revoked = 0
+         AND (expires_at_ms = 0 OR expires_at_ms > ?)`,
+      origin,
+      user,
+      this.env.now(),
+    );
+    for (const d of delegates) {
+      if (d.delegate_device === host) continue;
+      const to = this.readyDevice(user, d.delegate_device);
+      if (to) this.sendMySpaces(to.conn, to.state);
+    }
   }
 
   /** A reply or refusal to the origin, or held 2 min while it's away. */
@@ -3189,6 +3212,7 @@ export class Hub {
         this.env.now(),
       );
       made++;
+      this.listToFollowers(user, c.origin_device, host);
     }
     if (made || refused) {
       this.log.info('fleet spaces re-announced', {

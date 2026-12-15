@@ -22,6 +22,7 @@ pub fn seed_messages(space: &str, turns: usize, now_ms: u64, tag: u64) -> Vec<Ch
     let span = turns as u64 * TURN_MS;
     let start = now_ms.saturating_sub(span);
     let base = |id: String, author: Author, text: String, at: u64| ChatMessage {
+        client_id: None,
         id,
         pr: key.clone(),
         author,
@@ -56,6 +57,7 @@ pub fn seed_messages(space: &str, turns: usize, now_ms: u64, tag: u64) -> Vec<Ch
                 at,
             );
             let reply = ChatMessage {
+                client_id: None,
                 activity: steps(n),
                 duration_ms: Some(5_000 + (n as u64 % 40) * 3_000),
                 changed_files: (0..n % 6)

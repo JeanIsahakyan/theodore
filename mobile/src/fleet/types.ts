@@ -365,6 +365,8 @@ export interface FleetClient {
     mode?: FleetMode | null,
     picks?: AgentPicks,
     attachments?: BlobRef[],
+    /** The message's own id, kept on the host's row and mirrored back. */
+    clientId?: string,
   ): Promise<SendResult>;
   stopSpace(space: string): Promise<void>;
   /**

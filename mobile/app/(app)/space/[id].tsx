@@ -616,7 +616,7 @@ function LiveSpaceScreen({ id }: { id: string }) {
   ) => {
     const row = () => pending.find((x) => x.key === key);
     fleet
-      .send(id, t, mode, with_, attachments)
+      .send(id, t, mode, with_, attachments, key)
       .then((r) => {
         track('message_sent', {
           surface: 'space',

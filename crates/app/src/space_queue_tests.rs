@@ -100,6 +100,7 @@ fn request(project: &Project, goal: &str) -> CreateSpaceRequest {
 
 fn send(id: &str, text: &str) -> SpaceSendRequest {
     SpaceSendRequest {
+        client_id: None,
         space: id.into(),
         text: text.into(),
         agent: None,
@@ -202,6 +203,7 @@ async fn a_queued_message_keeps_its_agent_mode_and_attachments() {
         .unwrap();
     let id = core
         .space_send(SpaceSendRequest {
+            client_id: None,
             agent: Some(AgentId::Codex),
             mode: Some(SpaceMode::Ask),
             attachments: Some(vec![att.id.clone()]),
@@ -742,6 +744,7 @@ async fn send_now_queues_when_the_run_cant_take_it() {
     let (s, _release) = running(&f, &core, &project).await;
     let b = core
         .space_send_now(SpaceSendRequest {
+            client_id: None,
             mode: Some(SpaceMode::Run),
             ..send(&s.id, "with Run")
         })

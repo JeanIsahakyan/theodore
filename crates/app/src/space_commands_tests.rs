@@ -325,6 +325,7 @@ async fn sending_is_refused_while_setting_up() {
     let err = e
         .core
         .space_send(SpaceSendRequest {
+            client_id: None,
             space: s.id.clone(),
             text: "hi".into(),
             agent: None,
@@ -520,6 +521,7 @@ async fn check_runs_after_a_turn_that_changed_files() {
     e.f.agents.push_script(done("nothing to do"));
     e.core
         .space_send(SpaceSendRequest {
+            client_id: None,
             space: s.id.clone(),
             text: "fix the lint".into(),
             agent: None,

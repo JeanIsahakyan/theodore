@@ -554,6 +554,7 @@ fn device_info_agents_round_trip_and_default_to_none() {
 #[test]
 fn ops_carry_agent_model_and_effort_and_older_bodies_still_read() {
     let send = RemoteOp::Send {
+        client_id: None,
         space: "rs_1".into(),
         text: "go".into(),
         mode: None,
@@ -570,6 +571,7 @@ fn ops_carry_agent_model_and_effort_and_older_bodies_still_read() {
     assert!(matches!(
         old,
         RemoteOp::Send {
+            client_id: None,
             agent: None,
             model: None,
             effort: None,
@@ -1262,6 +1264,7 @@ mod blobs {
     fn ops_carry_attachments_and_older_bodies_default_to_none() {
         let r = good();
         let op = RemoteOp::Send {
+            client_id: None,
             space: "rs_1".into(),
             text: "see the file".into(),
             mode: None,
@@ -1283,6 +1286,7 @@ mod blobs {
         assert_eq!(op.attachments(), std::slice::from_ref(&r));
         // Without files: an empty list, written (an older peer ignores it).
         let none = RemoteOp::Send {
+            client_id: None,
             space: "rs_1".into(),
             text: "see the file".into(),
             mode: None,

@@ -289,6 +289,9 @@ pub struct FleetSendRequest {
     pub model: Option<String>,
     #[serde(default)]
     pub effort: Option<String>,
+    /// The sender's id for the message: the host stores it on the row.
+    #[serde(default)]
+    pub client_id: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]

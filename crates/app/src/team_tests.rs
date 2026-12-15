@@ -453,6 +453,7 @@ async fn the_policy_is_checked_again_at_every_turn() {
     synced(&core).await;
     let err = core
         .space_send(SpaceSendRequest {
+            client_id: None,
             space: space.id.clone(),
             text: "go".into(),
             agent: None,

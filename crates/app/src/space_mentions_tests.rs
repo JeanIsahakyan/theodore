@@ -30,6 +30,7 @@ async fn other(e: &Env, goal: &str, reply: &str) -> Space {
 
 fn mentioning(space: &str, text: &str, ids: &[&str]) -> SpaceSendRequest {
     SpaceSendRequest {
+        client_id: None,
         mentions: Some(ids.iter().map(|s| s.to_string()).collect()),
         ..send(space, text)
     }

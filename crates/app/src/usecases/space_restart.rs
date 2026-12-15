@@ -255,6 +255,7 @@ impl Core {
             Ok(hosted) => {
                 self.space_send_inner(
                     SpaceSendRequest {
+                        client_id: None,
                         space: space_id.to_string(),
                         text: continuation_text(&marker.reason),
                         agent: Some(marker.agent),

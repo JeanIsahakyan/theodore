@@ -45,6 +45,12 @@ fn follow_key(space: &str) -> String {
     format!("fleet.follow:{space}")
 }
 
+/// Set when this device stopped following `space` on purpose: a later
+/// `my_spaces` doesn't follow it again.
+fn forgot_key(space: &str) -> String {
+    format!("fleet.forgot:{space}")
+}
+
 /// The `remote_sub_space` key of followed space `root`'s sub-space `id`:
 /// host-local ids are unique only on their host.
 fn remote_sub_key(root: &str, id: &str) -> String {
@@ -297,14 +303,115 @@ impl Core {
         self.fleet().outbound.remove(space);
         let store = self.0.deps.store.clone();
         let key = follow_key(space);
-        let _ =
-            tokio::task::spawn_blocking(move || store.kv_set(&key, &serde_json::Value::Null)).await;
+        let forgot = forgot_key(space);
+        let _ = tokio::task::spawn_blocking(move || {
+            let _ = store.kv_set(&forgot, &serde_json::Value::Bool(true));
+            store.kv_set(&key, &serde_json::Value::Null)
+        })
+        .await;
         self.fleet_send_msg(ClientMessage::Unsubscribe {
             space: space.to_string(),
         });
         self.0.fleet.changed.notify_waiters();
         tracing::info!(remote = %space, "stopped following a fleet space");
         Ok(())
+    }
+
+    /// `my_spaces`: each listed space not followed here yet is followed
+    /// (docs/fleet.md "The list comes from the cloud"): an `Outbound`
+    /// from the cloud's unsigned row, then `subscribe{since: 0}`; the
+    /// host's signed `space` mirror makes the row. Left alone: a space
+    /// hosted here, one archived on its host, one whose host isn't pinned
+    /// here (its events wouldn't verify) and one this device forgot.
+    pub(crate) async fn fleet_adopt_listed(&self, list: &[theodore_fleet_protocol::MySpace]) {
+        use theodore_fleet_protocol::RemoteSpaceStatus;
+        let me = self.fleet().device_id.clone().unwrap_or_default();
+        let settings = self.fleet_settings().await;
+        let mut adopted = Vec::new();
+        for m in list {
+            if m.host_device == me
+                || m.status == Some(RemoteSpaceStatus::Stopped)
+                || !m.space.starts_with("rs_")
+            {
+                continue;
+            }
+            {
+                let mem = self.fleet();
+                if mem.outbound.contains_key(&m.space) || mem.hosted.contains_key(&m.space) {
+                    continue;
+                }
+            }
+            let Some(pin) = settings
+                .trusted_devices
+                .iter()
+                .find(|t| t.device_id == m.host_device)
+            else {
+                continue;
+            };
+            let store = self.0.deps.store.clone();
+            let key = forgot_key(&m.space);
+            let forgot = tokio::task::spawn_blocking(move || store.kv_get(&key))
+                .await
+                .ok()
+                .and_then(Result::ok)
+                .flatten()
+                .is_some_and(|v| !v.is_null());
+            if forgot {
+                continue;
+            }
+            let name = m.name.clone().unwrap_or_default();
+            let mode = m.mode.map_or(theodore_contract::SpaceMode::Edit, |m| {
+                crate::usecases::fleet::space_mode(m)
+            });
+            let view = FleetRemoteSpace {
+                space: m.space.clone(),
+                host_device: m.host_device.clone(),
+                host_name: pin.name.clone(),
+                origin_device: m.origin_device.clone(),
+                project_name: String::new(),
+                name: name.clone(),
+                branch: String::new(),
+                status: m.status.map_or(FleetSpaceStatus::Running, |s| {
+                    crate::usecases::fleet_host::ui_status(s)
+                }),
+                mode,
+                depth: 0,
+                parent: None,
+                last_reply: None,
+                question: None,
+                hosted_here: false,
+                local_space: None,
+                error: None,
+            };
+            let mut mem = self.fleet();
+            if mem.outbound.contains_key(&m.space) {
+                continue;
+            }
+            mem.outbound.insert(
+                m.space.clone(),
+                crate::usecases::fleet::Outbound {
+                    view,
+                    started_name: (!name.is_empty()).then_some(name),
+                    lines: VecDeque::new(),
+                    last_seq: 0,
+                    started_by: None,
+                    agent_error: None,
+                    mirrored: false,
+                    live: Default::default(),
+                },
+            );
+            adopted.push(m.space.clone());
+        }
+        for space in &adopted {
+            self.fleet_send_msg(ClientMessage::Subscribe {
+                space: space.clone(),
+                since: 0,
+            });
+        }
+        if !adopted.is_empty() {
+            tracing::info!(spaces = adopted.len(), "following spaces the cloud listed");
+            self.0.fleet.changed.notify_waiters();
+        }
     }
 
     // ── mirrored rows ───────────────────────────────────────────────────
@@ -448,7 +555,7 @@ impl Core {
             // As pinned here when it started, never what the host says.
             host_name: o.view.host_name.clone(),
             project_name: o.view.project_name.clone(),
-            started_here: true,
+            started_here: o.view.origin_device == mem.device_id.clone().unwrap_or_default(),
         })
     }
 
@@ -685,6 +792,7 @@ impl Core {
         }
         self.fleet_load_followed().await;
         self.fleet_send(FleetSendRequest {
+            client_id: req.client_id,
             space: r.space.clone(),
             text: req.text,
             mode: req.mode,
@@ -749,6 +857,7 @@ impl Core {
         self.remote_space_send(
             r,
             SpaceSendRequest {
+                client_id: None,
                 space: r.space.clone(),
                 text: APPROVED_TEXT.into(),
                 agent: None,

@@ -105,6 +105,7 @@ mod tests {
 
     fn msg(author: theodore_domain::Author, text: &str, at: i64) -> ChatMessage {
         ChatMessage {
+            client_id: None,
             id: at.to_string(),
             pr: crate::usecases::spaces::space_chat_key("s"),
             author,

@@ -78,6 +78,7 @@ async fn one_turn(f: &Fixtures, core: &Core, project: &Project) -> (Space, Strin
     }]);
     f.git.push_checkpoint(Sha::new("after1"));
     core.space_send(SpaceSendRequest {
+        client_id: None,
         space: s.id.clone(),
         text: "go".into(),
         agent: None,

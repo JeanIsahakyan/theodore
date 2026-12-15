@@ -1213,6 +1213,7 @@ impl Core {
         };
         self.space_send_with(
             SpaceSendRequest {
+                client_id: None,
                 space: child.id.clone(),
                 text: message.trim().to_string(),
                 agent: None,

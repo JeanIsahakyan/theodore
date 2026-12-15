@@ -583,6 +583,7 @@ impl Core {
                 .fleet_request(
                     &host,
                     RemoteOp::Send {
+                        client_id: req.client_id.clone(),
                         space: req.space.clone(),
                         text: req.text.clone(),
                         mode: req.mode.map(fleet_mode),

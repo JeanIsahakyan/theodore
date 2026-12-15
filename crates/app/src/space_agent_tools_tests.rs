@@ -514,6 +514,7 @@ async fn progress_is_replaced_cleared_and_gone_after_the_turn() {
     e.f.agents.push_script(done("ok"));
     e.core
         .space_send(SpaceSendRequest {
+            client_id: None,
             space: s.id.clone(),
             text: "go".into(),
             agent: None,

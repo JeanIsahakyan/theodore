@@ -250,6 +250,7 @@ impl Core {
                 // Resolving means editing: an Ask space edits for this turn
                 // on (the mode is sticky, as for any send).
                 self.system_send(SpaceSendRequest {
+                    client_id: None,
                     space: space.id.clone(),
                     text: prompt,
                     agent: None,

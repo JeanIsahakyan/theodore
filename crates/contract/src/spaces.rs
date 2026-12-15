@@ -694,6 +694,12 @@ pub struct SpaceSendRequest {
     /// Other spaces mentioned (`@`, docs/spaces.md "Mentions"): their ids.
     #[serde(default)]
     pub mentions: Option<Vec<String>>,
+    /// The sender's own id for this message, kept on its row and echoed
+    /// back by whoever stores it (a fleet host): the sender's optimistic
+    /// copy is replaced by the row with this id, never shown beside it.
+    /// At most 64 of `[A-Za-z0-9_.:-]`; anything else is dropped.
+    #[serde(default)]
+    pub client_id: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]

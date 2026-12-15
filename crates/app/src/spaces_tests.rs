@@ -126,6 +126,7 @@ async fn idle(f: &Fixtures, id: &str) -> Space {
 
 fn send(id: &str, agent: Option<AgentId>, model: Option<&str>) -> SpaceSendRequest {
     SpaceSendRequest {
+        client_id: None,
         space: id.into(),
         text: "next".into(),
         agent,
@@ -320,6 +321,7 @@ async fn a_slash_skill_runs_as_the_turns_instructions_and_is_stored_as_typed() {
     );
 
     let send = |text: &str| SpaceSendRequest {
+        client_id: None,
         space: s.id.clone(),
         text: text.into(),
         agent: None,
@@ -415,6 +417,7 @@ async fn later_turns_replay_the_transcript_and_can_switch_agent() {
 
     f.agents.push_script(done("Quoted fields.", 0.0));
     core.space_send(SpaceSendRequest {
+        client_id: None,
         space: s.id.clone(),
         text: "Quote fields with commas".into(),
         agent: Some(AgentId::Codex),
@@ -459,6 +462,7 @@ async fn attachments_ride_on_the_message_and_reach_the_agent() {
     f.agents.push_script(done("Matched the mock.", 0.0));
     let sent = core
         .space_send(SpaceSendRequest {
+            client_id: None,
             space: s.id.clone(),
             text: "Make it look like this".into(),
             agent: None,
@@ -499,6 +503,7 @@ async fn attachments_ride_on_the_message_and_reach_the_agent() {
     // The next turn names it but doesn't attach it again.
     f.agents.push_script(done("Ok.", 0.0));
     core.space_send(SpaceSendRequest {
+        client_id: None,
         space: s.id.clone(),
         text: "Thanks".into(),
         agent: None,
@@ -534,6 +539,7 @@ async fn an_unknown_attachment_fails_the_send_before_anything_is_stored() {
     let runs = f.agents.requests().len();
     let err = core
         .space_send(SpaceSendRequest {
+            client_id: None,
             space: s.id.clone(),
             text: "See this".into(),
             agent: None,
@@ -564,6 +570,7 @@ async fn a_running_space_queues_a_second_message_and_stops_cleanly() {
 
     let queued_id = core
         .space_send(SpaceSendRequest {
+            client_id: None,
             space: s.id.clone(),
             text: "and another".into(),
             agent: None,
@@ -722,6 +729,7 @@ async fn a_failed_turn_marks_the_space_failed_and_can_be_retried() {
 
     f.agents.push_script(done("ok now", 0.0));
     core.space_send(SpaceSendRequest {
+        client_id: None,
         space: s.id.clone(),
         text: "retry".into(),
         agent: None,
@@ -796,6 +804,7 @@ async fn a_leftover_space_budget_no_longer_stops_turns() {
 
     f.agents.push_script(done("more", 0.25));
     core.space_send(SpaceSendRequest {
+        client_id: None,
         space: s.id.clone(),
         text: "more".into(),
         agent: None,
@@ -879,6 +888,7 @@ async fn a_file_new_since_the_grouping_is_in_a_catch_all_group() {
     f.agents.push_script(done("Added the script.", 0.0));
     f.git.push_checkpoint(Sha::new("turn222"));
     core.space_send(SpaceSendRequest {
+        client_id: None,
         space: s.id.clone(),
         text: "add a script".into(),
         agent: None,
@@ -944,6 +954,7 @@ async fn archive_removes_the_worktree_and_review_but_keeps_the_transcript() {
     assert_eq!(transcript(&f, &s.id).len(), 2);
     assert!(
         core.space_send(SpaceSendRequest {
+            client_id: None,
             space: s.id.clone(),
             text: "x".into(),
             agent: None,
@@ -1193,6 +1204,7 @@ async fn a_shipped_space_is_not_renamed_even_if_the_answer_lands_late() {
 /// The space stored after `core.space_send` of `text`, no attachments.
 async fn say(core: &Core, f: &Fixtures, id: &str, text: &str) -> Space {
     core.space_send(SpaceSendRequest {
+        client_id: None,
         space: id.into(),
         text: text.into(),
         agent: None,
@@ -1315,6 +1327,7 @@ async fn files_alone_start_a_blank_space_but_the_first_words_name_it() {
         .unwrap();
 
     core.space_send(SpaceSendRequest {
+        client_id: None,
         space: s.id.clone(),
         text: String::new(),
         agent: None,
@@ -1832,6 +1845,7 @@ mod real_git {
         std::fs::write(wt.join("export.csv"), "a,b\n").unwrap();
         f.agents.push_script(done("Added export.csv", 0.0));
         core.space_send(SpaceSendRequest {
+            client_id: None,
             space: s.id.clone(),
             text: "add an export".into(),
             agent: None,

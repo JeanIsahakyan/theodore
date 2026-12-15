@@ -414,6 +414,7 @@ fn space_status(f: &Fixtures, id: &str) -> SpaceStatus {
 
 fn send(space: &str, text: &str) -> SpaceSendRequest {
     SpaceSendRequest {
+        client_id: None,
         space: space.into(),
         text: text.into(),
         agent: None,

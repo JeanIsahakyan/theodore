@@ -116,6 +116,7 @@ impl Core {
         let message_id = uuid::Uuid::new_v4().to_string();
         let now = self.0.deps.clock.now();
         let question = ChatMessage {
+            client_id: None,
             id: message_id.clone(),
             pr: req.pr.clone(),
             author: Author::Me,
@@ -645,6 +646,7 @@ async fn persist_failed_run(
     };
     let message_id = uuid::Uuid::new_v4().to_string();
     let message = ChatMessage {
+        client_id: None,
         id: message_id.clone(),
         pr: pr.clone(),
         author: Author::Agent(agent),
@@ -1007,6 +1009,7 @@ async fn drive_ask(
     let message_id = uuid::Uuid::new_v4().to_string();
     let now = core.0.deps.clock.now();
     let reply = ChatMessage {
+        client_id: None,
         id: message_id.clone(),
         pr,
         author: Author::Agent(agent),

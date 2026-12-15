@@ -381,6 +381,7 @@ impl Core {
                 };
                 self.fleet_send_or_queue(
                     SpaceSendRequest {
+                        client_id: None,
                         space: row.id,
                         text: message,
                         agent: None,

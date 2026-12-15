@@ -130,6 +130,7 @@ function opInOrder(op: RemoteOp): RemoteOp {
         model: op.model ?? null,
         effort: op.effort ?? null,
         attachments: op.attachments ?? [],
+        client_id: op.client_id ?? null,
       };
     case 'stop':
       return { op: 'stop', space: op.space };

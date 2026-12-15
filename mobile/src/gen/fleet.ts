@@ -533,7 +533,13 @@ agent?: string | null; model?: string | null; effort?: string | null;
  *  Files for the space's `.context/`, encrypted for the target
  *  (protocol 8).
  */
-attachments?: BlobRef[] } | { op: "stop"; space: string } |
+attachments?: BlobRef[];
+/**
+ *  The sender's id for the message (protocol-compatible: an older
+ *  host ignores it): kept on the host's row and mirrored back, so
+ *  the sender replaces its optimistic copy by this id.
+ */
+client_id?: string | null } | { op: "stop"; space: string } |
 /**
  *  Answers the question set `ask_id` of `space`: one entry per question,
  *  the chosen options (several when the question allows), or a free

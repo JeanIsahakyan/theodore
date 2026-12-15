@@ -27,6 +27,8 @@ import { spaceChatKey } from './spaces';
 const LANDS_WITHIN_MS = 30_000;
 
 let sends = 0;
+/** Tells this app run's sends from an earlier run's (rows keep `client_id`). */
+const runId = Date.now().toString(36);
 
 /** A message not stored yet, as the row that shows it. */
 export function sendingMessage(space: string, send: SpaceSend): ChatMessage {
@@ -67,7 +69,9 @@ export function sendToSpace(
   const known = new Set(rows().map((m) => m.id));
   const waiting = ephemeral.spaceSends.get(space.id) ?? [];
   const send: SpaceSend = {
-    key: `sending-${(sends += 1)}`,
+    // Unique across app runs too: it is the message's `client_id`, kept on
+    // the host's row and echoed back.
+    key: `sending-${runId}-${(sends += 1)}`,
     text: req.text,
     attachments: show.attachments,
     mentions: show.mentions,
@@ -81,14 +85,18 @@ export function sendToSpace(
   ephemeral.addSpaceSend(space.id, send);
 
   let id: string | null = null;
-  // Not a row another send of the same text already took.
+  // The host's row carries the `client_id` this send went with: that is the
+  // row, however early it comes. Without it (a host that doesn't echo it) the
+  // stored id the core answered, else the same text.
   const isOurs = (m: ChatMessage) =>
-    id != null
-      ? m.id === id
-      : m.author.kind === 'me' &&
-        m.text === send.text &&
-        !known.has(m.id) &&
-        !ephemeral.turnKeys.has(m.id);
+    m.client_id != null
+      ? m.client_id === send.key
+      : id != null
+        ? m.id === id
+        : m.author.kind === 'me' &&
+          m.text === send.text &&
+          !known.has(m.id) &&
+          !ephemeral.turnKeys.has(m.id);
   let timeout: ReturnType<typeof setTimeout> | undefined;
   const stop = reaction(
     () => rows().find(isOurs)?.id ?? null,
@@ -104,9 +112,13 @@ export function sendToSpace(
     clearTimeout(timeout);
     ephemeral.dropSpaceSend(space.id, send.key);
   };
-  return (show.now ? api.spaceSendNow : api.spaceSend)(req).then(
+  return (show.now ? api.spaceSendNow : api.spaceSend)({
+    ...req,
+    client_id: send.key,
+  }).then(
     (stored) => {
-      id = stored;
+      // A space on another device answers "": its row comes from the host.
+      id = stored || null;
       const row = rows().find((m) => m.id === stored);
       if (row && ephemeral.spaceSends.get(space.id)?.includes(send)) {
         stop();

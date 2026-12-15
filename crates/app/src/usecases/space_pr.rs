@@ -563,6 +563,7 @@ impl Core {
             base: continued.base.clone(),
         };
         let row = theodore_contract::ChatMessage {
+            client_id: None,
             id: uuid::Uuid::new_v4().to_string(),
             pr: crate::usecases::spaces::space_chat_key(&space.id),
             author: theodore_domain::Author::Agent(space.agent),

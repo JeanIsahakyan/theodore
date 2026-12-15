@@ -150,6 +150,7 @@ host gate: each one named must be listed ─▶ else fleet.agent_unavailable
 | `FleetModelInfo` | `{id, label, efforts: string[], default_effort?}` | current models first, earlier versions after |
 | `RemoteOp::StartSpace.effort` | `string?` | next to `agent`, `model` |
 | `RemoteOp::Send.agent` / `.model` / `.effort` | `string?` | from that turn on; `null` keeps the space's |
+| `RemoteOp::Send.client_id` | `string?` | the sender's id for the message (≤ 64 of `[A-Za-z0-9_.:-]`, else dropped): the host keeps it on the message's row (`ChatMessage.client_id`, also a queued one) and the `chat_message` mirror carries it back. The sender swaps its optimistic copy for the row with that id the moment it is stored, whether the host's reply or its echo comes first: one message, never two. An older host ignores it (the sender falls back to text); no protocol bump |
 
 Caps (`DeviceInfo::fit_agents`, the cloud's wire check the same): ≤ 4
 agents, ≤ 12 models each, ≤ 8 levels a model; ids ≤ 32 (agent) / 64
@@ -1078,6 +1079,15 @@ keeps its own list (its `fleet.follow:<rs_>` rows); from `my_spaces` it
 takes only a space whose subscription the cloud refused ("Hub reset"). A
 pull-to-refresh that can't reach the cloud, or a computer that doesn't
 answer, says so under the list.
+A computer also follows what `my_spaces` lists and it doesn't follow yet (a
+space a phone started for a computer delegating to this one, or a row this
+device lost): an `Outbound` from the cloud's unsigned row, `subscribe{since: 0}`,
+and the host's signed mirror makes the row. Not for a space hosted here, one
+`stopped`, one whose host isn't pinned here, or one this device forgot
+(`fleet.forgot:<rs_>`). The cloud pushes `my_spaces` again to the online
+delegates of an origin whenever a new space row is made (a start claimed, a
+host's re-announce), so a new space shows up within seconds, not at the next
+welcome.
 In a `list_spaces` answer a space the computer hosts for the fleet carries
 its `rs_` id (`fleet_space`), so the device that follows it under that id
 lists it once.

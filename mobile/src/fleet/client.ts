@@ -2543,7 +2543,14 @@ export function createFleetClient(
       return { ...(tracked.get(space)?.view ?? x.view) };
     },
 
-    async send(space, text, mode = null, picks = {}, attachments = []) {
+    async send(
+      space,
+      text,
+      mode = null,
+      picks = {},
+      attachments = [],
+      clientId,
+    ) {
       if (!text.trim()) throw new FleetError('empty message');
       const files = checkedAttachments(attachments);
       const x = tracked.get(space);
@@ -2564,6 +2571,7 @@ export function createFleetClient(
           model: picks.model ?? null,
           effort: picks.effort ?? null,
           attachments: files,
+          client_id: clientId ?? null,
         });
         return sendResult(value);
       } catch (e) {

@@ -111,6 +111,7 @@ describe('open', () => {
       model: 'opus',
       effort: 'high',
       attachments: [],
+      client_id: null,
     });
   });
 

@@ -45,6 +45,7 @@ impl Core {
         let turn = space.turns + 1;
         let message_id = self
             .system_send(SpaceSendRequest {
+                client_id: None,
                 space: space.id.clone(),
                 text: feedback_prompt(&quotes),
                 agent: None,
