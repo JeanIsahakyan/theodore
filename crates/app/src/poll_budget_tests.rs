@@ -62,21 +62,32 @@ fn not_modified(f: &Fixtures, times: usize) {
     }
 }
 
-/// Waits for `cond` after the fake clock was moved: if the poller hasn't
-/// acted after a real 200 ms (a loaded runner missed the tick, or computed
-/// its deadline from the clock after the move), the clock is nudged a second
-/// at a time until it does. Never depends on how fast the runner is.
-async fn reach(f: &Fixtures, mut cond: impl FnMut() -> bool) {
-    for i in 0..3_000u32 {
-        if cond() {
-            return;
+/// The inbox poller's finished passes so far.
+fn inbox_ticks(core: &Core) -> u64 {
+    *core.0.inbox_ticks.borrow()
+}
+
+/// Moves the fake clock, then waits for the inbox poller to finish two
+/// whole passes: the one in flight may have read the old time, the next
+/// one starts after the move. Whatever it does at the new time (a host
+/// call, a pause) has happened when this returns. No real-time guess.
+async fn advance_inbox(core: &Core, f: &Fixtures, by_ms: i64) {
+    f.clock.advance(by_ms);
+    let target = inbox_ticks(core) + 2;
+    inbox_until(core, || inbox_ticks(core) >= target).await;
+}
+
+/// Waits, pass by pass, until `cond` holds. Driven by the poller's own
+/// notification; the timeout only turns a real hang into a failure.
+async fn inbox_until(core: &Core, mut cond: impl FnMut() -> bool) {
+    let mut rx = core.0.inbox_ticks.subscribe();
+    tokio::time::timeout(Duration::from_secs(120), async {
+        while !cond() {
+            rx.changed().await.expect("the poller stopped");
         }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-        if i >= 20 && i % 20 == 0 {
-            f.clock.advance(1_000);
-        }
-    }
-    assert!(cond(), "the poller never acted");
+    })
+    .await
+    .expect("the inbox poller never got there");
 }
 
 /// Lets the pollers run a few real ticks.
@@ -280,29 +291,19 @@ async fn the_inbox_waits_for_the_reset_after_a_limit() {
     f.host
         .push_changed_since(Err(HostError::RateLimited { reset_at: reset }));
     let (core, _recv) = Core::start(f.deps());
-    wait_until(|| f.host.changed_since_calls.load(Ordering::SeqCst) == 1).await;
-    wait_until(|| core.0.host_health.lock().unwrap().1 == Some(reset)).await;
+    let calls = || f.host.changed_since_calls.load(Ordering::SeqCst);
+    inbox_until(&core, || {
+        calls() == 1 && core.0.host_health.lock().unwrap().1 == Some(reset)
+    })
+    .await;
 
     for _ in 0..8 {
-        f.clock.advance(30_000);
-        settle().await;
+        advance_inbox(&core, &f, 30_000).await;
     }
-    assert_eq!(
-        f.host.changed_since_calls.load(Ordering::SeqCst),
-        1,
-        "240 s in, 60 s short of the reset"
-    );
-    // Past the reset, nudging the clock until the poller's next real tick
-    // sees it: a loaded runner may miss the one tick a single advance relies on.
-    f.clock.advance(60_000);
-    for _ in 0..1_000 {
-        if f.host.changed_since_calls.load(Ordering::SeqCst) >= 2 {
-            break;
-        }
-        f.clock.advance(1_000);
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    wait_until(|| f.host.changed_since_calls.load(Ordering::SeqCst) >= 2).await;
+    assert_eq!(calls(), 1, "240 s in, 60 s short of the reset");
+    // Past the reset: the next pass asks again.
+    advance_inbox(&core, &f, 60_000).await;
+    assert_eq!(calls(), 2);
     core.shutdown();
 }
 
@@ -438,30 +439,28 @@ async fn inbox_changes_raise_no_notice() {
 async fn the_inbox_looks_every_two_minutes_at_most_and_slower_in_the_background() {
     let f = fixtures();
     let (core, _recv) = Core::start(f.deps());
-    wait_until(|| f.host.changed_since_calls.load(Ordering::SeqCst) == 1).await;
     let calls = || f.host.changed_since_calls.load(Ordering::SeqCst);
+    inbox_until(&core, || calls() == 1).await;
 
     // The host asked for 60 s; the floor is two minutes.
-    f.clock.advance(90_000);
-    settle().await;
+    advance_inbox(&core, &f, 90_000).await;
     assert_eq!(calls(), 1);
-    f.clock.advance(40_000);
-    reach(&f, || calls() == 2).await;
+    advance_inbox(&core, &f, 40_000).await;
+    assert_eq!(calls(), 2);
 
     // In the background: the look after the next is five minutes on.
     core.set_window_focused(false);
-    f.clock.advance(125_000);
-    reach(&f, || calls() == 3).await;
-    f.clock.advance(4 * 60_000);
-    settle().await;
+    advance_inbox(&core, &f, 125_000).await;
     assert_eq!(calls(), 3);
-    f.clock.advance(70_000);
-    reach(&f, || calls() == 4).await;
+    advance_inbox(&core, &f, 4 * 60_000).await;
+    assert_eq!(calls(), 3);
+    advance_inbox(&core, &f, 70_000).await;
+    assert_eq!(calls(), 4);
 
     // Back in front with the last look old: one look at once.
-    f.clock.advance(60_000);
-    settle().await;
+    advance_inbox(&core, &f, 60_000).await;
+    assert_eq!(calls(), 4);
     core.set_window_focused(true);
-    reach(&f, || calls() == 5).await;
+    inbox_until(&core, || calls() == 5).await;
     core.shutdown();
 }

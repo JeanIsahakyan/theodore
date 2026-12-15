@@ -106,6 +106,10 @@ pub(crate) struct Inner {
     /// The window just came to the front: the inbox poller looks at once
     /// if its last look is not fresh.
     pub inbox_kick: std::sync::atomic::AtomicBool,
+    /// Test hook: counts the inbox poller's finished passes, so a test
+    /// waits for the poller's own tick instead of real time.
+    #[cfg(test)]
+    pub inbox_ticks: tokio::sync::watch::Sender<u64>,
     /// A rate-limit episode is going: the warning was logged, and the next
     /// one waits for a host read that gets through.
     pub rate_episode: std::sync::atomic::AtomicBool,
@@ -227,6 +231,8 @@ impl Core {
             poll_plan: std::sync::Mutex::new(crate::poll_plan::PollPlan::default()),
             window_focused: std::sync::atomic::AtomicBool::new(true),
             inbox_kick: std::sync::atomic::AtomicBool::new(false),
+            #[cfg(test)]
+            inbox_ticks: tokio::sync::watch::channel(0).0,
             rate_episode: std::sync::atomic::AtomicBool::new(false),
             reconciled: std::sync::Mutex::new(HashMap::new()),
             login: Mutex::new(None),
