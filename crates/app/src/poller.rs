@@ -11,18 +11,20 @@ use std::time::Duration;
 use theodore_contract::{Ephemeral, HunkRead, InboxState, ToastLevel, models};
 use theodore_domain::anchors::Remapped;
 use theodore_domain::snooze::PrEvent;
-use theodore_domain::{Anchor, HunkId, PrDetail, PrId, PrRef, Revision, Sha, ViewedState};
+use theodore_domain::{Anchor, HunkId, PrDetail, PrId, PrRef, PrState, Revision, Sha, ViewedState};
 use theodore_ports::{DiffOptions, NewAction, SyncActionCode};
 
 use crate::core::{Core, Inner, RevisionEntry};
+use crate::poll_plan::Budget;
 use crate::usecases::review_config::{ConfigBase, ReviewSource};
 
-const OPEN_PR_POLL_MS: i64 = 15_000;
 const INBOX_ERROR_RETRY_MS: i64 = 30_000;
+/// The inbox beat while the host quota is low (under a tenth left).
+const LOW_BUDGET_INBOX_POLL_MS: i64 = 5 * 60_000;
 const DEFAULT_INBOX_POLL_MS: i64 = 15_000;
-/// Your own open PRs: one search a minute, plus a conditional fetch for each
+/// Your own open PRs: one search every three minutes, plus a conditional fetch for each
 /// one it stopped returning.
-const AUTHORED_POLL_MS: i64 = 60_000;
+const AUTHORED_POLL_MS: i64 = 3 * 60_000;
 /// Real-time tick for noticing a `Clock`-measured deadline is due. Kept
 /// short and wall-clock-based (not through `Clock`) so a test's single
 /// `advance()` jump is never missed while this task is busy elsewhere —
@@ -211,7 +213,7 @@ async fn poll_spaces(inner: Arc<Inner>) {
             return;
         }
         let now = inner.deps.clock.now();
-        if now >= next_due {
+        if now >= next_due && core.poll_budget() == Budget::Normal {
             next_due = now + SPACES_SWEEP_MS;
             core.sweep_spaces().await;
         }
@@ -243,6 +245,7 @@ async fn poll_projects(inner: Arc<Inner>) {
                 .unwrap_or_else(|p| p.into_inner())
                 .0;
             if online
+                && core.poll_budget() == Budget::Normal
                 && let Some(id) = core
                     .next_stale_host_project(now - PROJECT_REFRESH_AFTER_MS)
                     .await
@@ -270,7 +273,8 @@ async fn poll_authored(inner: Arc<Inner>) {
             return;
         }
         let now = inner.deps.clock.now();
-        if now >= next_due && core.host_online() {
+        // Background work: it waits while the quota is low or spent.
+        if now >= next_due && core.host_online() && core.poll_budget() == Budget::Normal {
             next_due = now + AUTHORED_POLL_MS;
             if let Err(e) = core.refresh_authored().await {
                 tracing::debug!(error = %e, "authored PRs poll failed");
@@ -283,26 +287,42 @@ async fn poll_authored(inner: Arc<Inner>) {
     }
 }
 
-/// Every `OPEN_PR_POLL_MS`, each PR open this session. While the host is
+/// The PRs open this session, on the beats of `PollPlan`: the one on
+/// screen every 15 s, the others every 2–5 min, finished ones never, and
+/// less (or nothing) as the host's quota runs out. While the host is
 /// offline only local branch reviews are polled (`probe_host` watches for
-/// it coming back); the skipped ones are polled as soon as it does.
+/// it coming back); the ones skipped are polled as soon as it does.
 async fn poll_open_prs(inner: Arc<Inner>) {
     let core = Core(inner.clone());
-    let mut next_due = inner.deps.clock.now();
-    let mut skipped = false;
+    let mut was_online = true;
     loop {
         // Held while signed out where sign-in is required (no host calls).
         if !core.account_hold().await {
             return;
         }
+        let now = inner.deps.clock.now();
         let online = core.host_online();
-        if inner.deps.clock.now() >= next_due || (online && skipped) {
-            skipped = false;
-            let prs: Vec<PrId> = { inner.current_head.read().await.keys().cloned().collect() };
-            for pr in prs {
-                skipped |= !poll_one_pr(&core, &pr, online).await;
+        let due: Vec<PrId> = {
+            let open: Vec<PrId> = inner.current_head.read().await.keys().cloned().collect();
+            let mut plan = inner.poll_plan.lock().unwrap_or_else(|p| p.into_inner());
+            plan.sync_open(open.iter(), now);
+            if online && !was_online {
+                plan.all_due();
             }
-            next_due = inner.deps.clock.now() + OPEN_PR_POLL_MS;
+            plan.due(now, core.poll_budget())
+        };
+        was_online = online;
+        for pr in due {
+            // A limit hit by an earlier PR of this batch holds the rest.
+            if matches!(core.poll_budget(), Budget::Paused { .. }) {
+                break;
+            }
+            let polled = poll_one_pr(&core, &pr, online).await;
+            let mut plan = inner.poll_plan.lock().unwrap_or_else(|p| p.into_inner());
+            plan.polled(&pr, inner.deps.clock.now());
+            if let Some(PrState::Merged | PrState::Closed) = polled {
+                plan.finished(&pr);
+            }
         }
         tokio::select! {
             _ = inner.shutdown.cancelled() => return,
@@ -311,32 +331,29 @@ async fn poll_open_prs(inner: Arc<Inner>) {
     }
 }
 
-/// Polls `pr`; `false` when it was skipped because the host is offline.
-async fn poll_one_pr(core: &Core, pr: &PrId, online: bool) -> bool {
-    let Some(pr_ref) = core.pr_ref(pr).await else {
-        return true;
-    };
+/// Polls `pr`; the state the host last reported for it (`None` when it
+/// said nothing new, or the host is offline and the poll was skipped).
+async fn poll_one_pr(core: &Core, pr: &PrId, online: bool) -> Option<PrState> {
+    let pr_ref = core.pr_ref(pr).await?;
     if !online && pr_ref.repo.host != theodore_domain::HostKind::Local {
-        return false;
+        return None;
     }
-    poll_pr_ref(core, pr, &pr_ref).await;
-    true
+    poll_pr_ref(core, pr, &pr_ref).await
 }
 
-async fn poll_pr_ref(core: &Core, pr: &PrId, pr_ref: &PrRef) {
+async fn poll_pr_ref(core: &Core, pr: &PrId, pr_ref: &PrRef) -> Option<PrState> {
     // `refresh_pr` applies `pr`/`pr_detail` whenever the host reports a
     // change, head moved or not — comments, threads, checks and labels can
     // all change between pushes, and must not be dropped just because this
     // tick isn't a push.
-    let Some(value) = core.refresh_pr(pr, pr_ref).await else {
-        return;
-    };
+    let value = core.refresh_pr(pr, pr_ref).await?;
+    let state = value.summary.state;
     let new_head = value.summary.head_sha.clone();
     let old_head = core.0.current_head.read().await.get(pr).cloned();
-    if old_head.as_ref() == Some(&new_head) {
-        return;
+    if old_head.as_ref() != Some(&new_head) {
+        handle_push(core, pr, pr_ref, old_head, new_head, value).await;
     }
-    handle_push(core, pr, pr_ref, old_head, new_head, value).await;
+    Some(state)
 }
 
 pub(crate) async fn handle_push(
@@ -721,7 +738,12 @@ async fn poll_inbox(inner: Arc<Inner>) {
             return;
         }
         // Offline, `probe_host` asks instead; once it's back, this is due.
-        if inner.deps.clock.now() >= next_due && core.host_online() {
+        // A spent quota (or a "wait" from the host) holds it until the reset.
+        let budget = core.poll_budget();
+        if inner.deps.clock.now() >= next_due
+            && core.host_online()
+            && !matches!(budget, Budget::Paused { .. })
+        {
             let result = inner.deps.host.changed_since(cursor.as_deref()).await;
             core.note_host(&result);
             match result {
@@ -746,7 +768,17 @@ async fn poll_inbox(inner: Arc<Inner>) {
                         .poll_after_ms
                         .unwrap_or(DEFAULT_INBOX_POLL_MS)
                         .max(1_000);
+                    // A low quota stretches the beat; the first poll after
+                    // it recovers goes back to the host's.
+                    let wait = match budget {
+                        Budget::Low => wait.max(LOW_BUDGET_INBOX_POLL_MS),
+                        _ => wait,
+                    };
                     next_due = inner.deps.clock.now() + wait;
+                }
+                Err(theodore_ports::HostError::RateLimited { reset_at }) => {
+                    // Never again before the host said it would let us.
+                    next_due = (inner.deps.clock.now() + INBOX_ERROR_RETRY_MS).max(reset_at);
                 }
                 Err(_) => {
                     next_due = inner.deps.clock.now() + INBOX_ERROR_RETRY_MS;

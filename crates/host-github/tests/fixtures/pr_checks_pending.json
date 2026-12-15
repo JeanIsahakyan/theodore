@@ -1,0 +1,46 @@
+{
+  "data": {
+    "repository": {
+      "pullRequest": {
+        "statusCheckRollup": {
+          "state": "PENDING",
+          "contexts": {
+            "nodes": [
+              {
+                "__typename": "CheckRun",
+                "id": "cr1",
+                "databaseId": 900001,
+                "name": "build",
+                "status": "IN_PROGRESS",
+                "conclusion": null,
+                "detailsUrl": "https://ci.example/1",
+                "startedAt": "2024-01-02T03:01:00Z",
+                "completedAt": null,
+                "context": null,
+                "state": null,
+                "targetUrl": null
+              },
+              {
+                "__typename": "StatusContext",
+                "id": "sc1",
+                "name": null,
+                "status": null,
+                "conclusion": null,
+                "detailsUrl": null,
+                "startedAt": null,
+                "completedAt": null,
+                "context": "ci/legacy",
+                "state": "SUCCESS",
+                "targetUrl": "https://ci.example/legacy"
+              }
+            ],
+            "pageInfo": {
+              "hasNextPage": false,
+              "endCursor": null
+            }
+          }
+        }
+      }
+    }
+  }
+}

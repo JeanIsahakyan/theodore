@@ -80,3 +80,47 @@ async fn falls_back_to_graphql_search_when_notifications_scope_is_missing() {
     assert_eq!(changes.prs[0].number, 99);
     assert_eq!(changes.poll_after_ms, Some(60_000));
 }
+
+/// The search fallback lists every PR on every poll; only one that moved
+/// since the last poll is a change — else the app refreshes the whole inbox
+/// (and toasts "1 PR updated") once a minute for nothing.
+#[tokio::test]
+async fn the_search_fallback_reports_only_prs_that_moved() {
+    let s = support::servers().await;
+    Mock::given(method("GET"))
+        .and(path("/notifications"))
+        .respond_with(ResponseTemplate::new(403).set_body_string("no scope"))
+        .mount(&s.rest)
+        .await;
+
+    let same = support::fixture("search_prs.json");
+    let mut moved = same.clone();
+    moved["data"]["search"]["nodes"][0]["updatedAt"] = serde_json::json!("2030-01-01T00:00:00Z");
+    for (body, times) in [(same.clone(), 2), (moved, 1)] {
+        Mock::given(method("POST"))
+            .and(path("/"))
+            .and(body_string_contains("involves:@me"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(body))
+            .up_to_n_times(times)
+            .mount(&s.graphql)
+            .await;
+    }
+
+    assert_eq!(s.adapter.changed_since(None).await.unwrap().prs.len(), 1);
+    assert!(
+        s.adapter
+            .changed_since(Some("search-fallback"))
+            .await
+            .unwrap()
+            .prs
+            .is_empty(),
+        "nothing moved"
+    );
+    let moved = s
+        .adapter
+        .changed_since(Some("search-fallback"))
+        .await
+        .unwrap();
+    assert_eq!(moved.prs.len(), 1);
+    assert_eq!(moved.prs[0].number, 99);
+}

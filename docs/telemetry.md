@@ -181,7 +181,7 @@ Failures are logged with a stable dotted `error.code`, plus context: `agent` and
 | Area | Codes |
 |---|---|
 | Grouping | `grouping.invalid_output`, `grouping.agent_failed`, `grouping.repaired` (a repair round or the Other fallback was needed) |
-| Host | `host.unauthorized` (401), `host.forbidden` (403), `host.rate_limited`, `host.not_found`, `host.conflict`, `host.validation`, `host.network`, `host.server_error`, `host.protocol`, `host.auth` (as the app sees 401/403), `host.forbidden` also for a GraphQL mutation refused as `FORBIDDEN` |
+| Host | `host.unauthorized` (401), `host.forbidden` (403), `host.rate_limited` (see below), `host.not_found`, `host.conflict`, `host.validation`, `host.network`, `host.server_error`, `host.protocol`, `host.auth` (as the app sees 401/403), `host.forbidden` also for a GraphQL mutation refused as `FORBIDDEN` |
 | Agent | `agent.crashed` (non-zero exit / error, with `stderr_tail` ≤ 2 KB), `agent.timed_out`, `agent.stalled`, `agent.stdout_held` (the CLI exited and something it started kept its stdout open: killed after 2 s), `agent.spawn_failed`, `agent.not_installed`, `agent.offline` (info: the CLI couldn't reach its servers — a run, a grouping, a space turn), `agent.signed_out` (info: the CLI has no valid credentials; the user sees "Codex isn't signed in. Run `codex login` in a terminal.", the raw error stays in `stderr_tail`), `agent.limited` (info: the account hit its usage limit; the CLI's own message stays the error, and the space goes on on another account or pauses: docs/spaces.md "Usage limits") |
 | Git | `git.command_failed`, `git.auth`, `git.network` (the remote can't be reached; expected, logged at info), `git.not_installed`, `git.refused`, `git.not_a_worktree` (a space dir git wouldn't resolve as its worktree), `git.busy` (a rebase or conflict unfinished in a space; expected, logged at info), `git.unsupported`, `git.commit_not_found` (a stale sha, force-pushed away; expected, logged at info), `git.parse`, `git.io` |
 | Store | `store.db`, `store.serde`, `store.migration` |
@@ -200,6 +200,20 @@ span. Without streaming (Codex, Gemini) it equals `duration_ms`.
 
 `AppError::code()` maps every app error; command failures are logged once, at the command
 boundary, inside the command's span.
+
+**`host.rate_limited`** is one warning per rate-limit episode, logged by the app
+when the first read or write is refused and not again until a host read gets
+through (the HTTP client's own per-request line is info, without the code):
+
+| Field | Value |
+|---|---|
+| `limit` | `primary` (the window is spent: `x-ratelimit-remaining` 0), `secondary` (a 403/429 with quota left: concurrency or content-creation limits) or `unknown` |
+| `reset_at` | when the host lets calls through again (ms since the epoch; from `retry-after`, `x-ratelimit-reset`, or 60 s for a secondary limit) |
+| `top_call_sites` | the five call sites that spent the last 10 minutes, `site xN (M not modified) Kpt`: a REST endpoint template (`GET repos/{owner}/{repo}/pulls/{n}`) or a GraphQL operation (`query repository.reviewThreads`) |
+
+While it lasts, the pollers make no host calls and the UI says when refreshing
+resumes (docs/plan.md §6.6.1). A quota that is merely low (< 10 % left) only
+slows background refresh and logs nothing.
 
 ## What a flow logs
 

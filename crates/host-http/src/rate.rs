@@ -3,12 +3,20 @@
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 use reqwest::header::HeaderMap;
+use theodore_ports::RateStatus;
 type Millis = i64;
 
 #[derive(Debug, Default)]
 pub(crate) struct RateState {
     /// Last known remaining calls in the current window.
     remaining: Option<u64>,
+    /// The window's size (`x-ratelimit-limit`).
+    limit: Option<u64>,
+    /// When the window resets (`x-ratelimit-reset`, ms since the epoch).
+    reset_ms: Option<Millis>,
+    /// `x-ratelimit-used` as of the last response: the difference to the
+    /// next one is what a call cost (GraphQL costs vary per query).
+    used: Option<u64>,
     /// Earliest time (ms) a blocked caller may try again. Set from an actual
     /// 429/403 response so later calls can fail fast without a round trip.
     blocked_until_ms: Option<Millis>,
@@ -31,10 +39,46 @@ impl RateState {
         }
     }
 
-    pub(crate) fn observe(&mut self, headers: &HeaderMap) {
+    /// Records the quota headers; returns the points this response cost
+    /// (the `x-ratelimit-used` delta), when it can tell.
+    pub(crate) fn observe(&mut self, headers: &HeaderMap) -> Option<u64> {
         if let Some(remaining) = header_u64(headers, "x-ratelimit-remaining") {
             self.remaining = Some(remaining);
         }
+        if let Some(limit) = header_u64(headers, "x-ratelimit-limit") {
+            self.limit = Some(limit);
+        }
+        if let Some(reset) = header_u64(headers, "x-ratelimit-reset") {
+            self.reset_ms = Some(reset as i64 * 1000);
+        }
+        let used = header_u64(headers, "x-ratelimit-used")?;
+        let cost = match self.used {
+            Some(prev) if used >= prev => Some(used - prev),
+            // A new window (or the first response): `used` since reset is
+            // an upper bound, not a cost.
+            _ => None,
+        };
+        self.used = Some(used);
+        cost
+    }
+
+    /// The quota as last reported, unless that window has since reset
+    /// (then nothing is known until the next response).
+    pub(crate) fn status(&self, now_ms: Millis) -> Option<RateStatus> {
+        let (remaining, reset_at) = (self.remaining?, self.reset_ms?);
+        if reset_at <= now_ms {
+            return None;
+        }
+        Some(RateStatus {
+            remaining,
+            limit: self.limit.unwrap_or(5_000),
+            reset_at,
+        })
+    }
+
+    /// Until when calls are refused without asking (an earlier 403/429).
+    pub(crate) fn blocked_until(&self, now_ms: Millis) -> Option<Millis> {
+        self.blocked_until_ms.filter(|until| *until > now_ms)
     }
 
     pub(crate) fn block_until(&mut self, until_ms: Millis, token: Option<&str>) {
@@ -114,6 +158,44 @@ mod tests {
             None,
             "block expires at the deadline"
         );
+    }
+
+    #[test]
+    fn observe_reports_the_cost_from_the_used_delta_and_the_window() {
+        let mut state = RateState::default();
+        let first = headers(&[
+            ("x-ratelimit-remaining", "4990"),
+            ("x-ratelimit-limit", "5000"),
+            ("x-ratelimit-reset", "2000"),
+            ("x-ratelimit-used", "10"),
+        ]);
+        assert_eq!(state.observe(&first), None, "no earlier reading to diff");
+        let second = headers(&[
+            ("x-ratelimit-remaining", "4964"),
+            ("x-ratelimit-used", "36"),
+        ]);
+        assert_eq!(state.observe(&second), Some(26));
+        let status = state.status(1_000_000).unwrap();
+        assert_eq!(
+            (status.remaining, status.limit, status.reset_at),
+            (4964, 5000, 2_000_000)
+        );
+        assert!(!status.is_low());
+        assert_eq!(state.status(2_000_000), None, "the window has reset");
+        // A new window: used drops, so there is no delta.
+        assert_eq!(state.observe(&headers(&[("x-ratelimit-used", "1")])), None);
+    }
+
+    #[test]
+    fn low_means_under_a_tenth_left() {
+        let at = |remaining| RateStatus {
+            remaining,
+            limit: 5_000,
+            reset_at: 0,
+        };
+        assert!(!at(500).is_low());
+        assert!(at(499).is_low());
+        assert!(at(0).is_low());
     }
 
     #[test]

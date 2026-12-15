@@ -76,6 +76,12 @@ impl HostAdapter for Hosts {
     fn capabilities(&self) -> Capabilities {
         self.primary.capabilities()
     }
+    fn rate_status(&self) -> Option<theodore_ports::RateStatus> {
+        self.primary.rate_status()
+    }
+    fn call_sites(&self, window_ms: Option<i64>) -> Vec<theodore_ports::CallSiteStat> {
+        self.primary.call_sites(window_ms)
+    }
     async fn viewer(&self) -> HostResult<Person> {
         self.primary.viewer().await
     }

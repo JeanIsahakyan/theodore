@@ -1786,6 +1786,11 @@ pub struct FakeHost {
     pub create_pr_lands: Mutex<bool>,
     pub get_issue_responses: Mutex<VecDeque<HostResult<TrackedIssue>>>,
     pub open_issues_responses: Mutex<VecDeque<HostResult<Vec<TrackedIssue>>>>,
+    /// What `rate_status` reports: the host's last word on its quota.
+    pub rate_status: Mutex<Option<theodore_ports::RateStatus>>,
+    /// What `call_sites` reports (the per-site counters of the rate-limit
+    /// telemetry).
+    pub call_sites: Mutex<Vec<theodore_ports::CallSiteStat>>,
 }
 
 impl FakeHost {
@@ -1900,6 +1905,12 @@ impl FakeHost {
 impl HostAdapter for FakeHost {
     fn kind(&self) -> theodore_domain::HostKind {
         theodore_domain::HostKind::Github
+    }
+    fn rate_status(&self) -> Option<theodore_ports::RateStatus> {
+        *self.rate_status.lock().unwrap()
+    }
+    fn call_sites(&self, _window_ms: Option<i64>) -> Vec<theodore_ports::CallSiteStat> {
+        self.call_sites.lock().unwrap().clone()
     }
     async fn find_open_pr(&self, _repo: &RepoRef, head: &str) -> HostResult<Option<PrRef>> {
         Ok(self.created_prs.lock().unwrap().get(head).cloned())
@@ -4863,6 +4874,11 @@ pub struct Fixtures {
 }
 
 impl Fixtures {
+    /// The fake clock's reading (ms).
+    pub fn clock_now(&self) -> i64 {
+        theodore_ports::Clock::now(&*self.clock)
+    }
+
     /// Waits until `Core::start`'s one-shot inbox refresh has asked the host
     /// for every section: it shares `FakeHost`'s search queue with a
     /// project's own refresh, so a test that queues searches (or counts

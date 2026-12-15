@@ -517,3 +517,200 @@ async fn get_raw_exposes_headers_on_not_modified_for_if_modified_since() {
         Some("60")
     );
 }
+
+// ── budget: secondary limits, concurrency cap, per-site counters ──────────
+
+/// GitHub's secondary limit answers 403 with the reason in the body only
+/// (no `retry-after`, quota not empty). It is a rate limit, not an auth
+/// failure: the client waits a minute and asks nothing meanwhile.
+#[tokio::test]
+async fn a_secondary_limit_403_blocks_for_a_minute() {
+    let server = MockServer::start().await;
+    let clock = FakeClock::new(5_000);
+    Mock::given(method("GET"))
+        .and(path("/repos/o/r/pulls/1"))
+        .respond_with(
+            ResponseTemplate::new(403)
+                .insert_header("x-ratelimit-remaining", "4000")
+                .set_body_json(serde_json::json!({
+                    "message": "You have exceeded a secondary rate limit. Please wait a few minutes."
+                })),
+        )
+        .mount(&server)
+        .await;
+    let http = client(&server, Some("t"), clock.clone());
+
+    let err = http
+        .get::<serde_json::Value>("repos/o/r/pulls/1")
+        .await
+        .unwrap_err();
+    assert!(matches!(err, HostError::RateLimited { reset_at } if reset_at == 65_000));
+    assert_eq!(http.blocked_until(), Some(65_000));
+
+    // Blocked: no second request leaves the machine.
+    let again = http
+        .get::<serde_json::Value>("repos/o/r/pulls/1")
+        .await
+        .unwrap_err();
+    assert!(matches!(again, HostError::RateLimited { .. }));
+    assert_eq!(server.received_requests().await.unwrap().len(), 1);
+
+    // A plain 403 (no limit words) is still an auth refusal.
+    let other = MockServer::start().await;
+    Mock::given(method("GET"))
+        .respond_with(
+            ResponseTemplate::new(403)
+                .set_body_json(serde_json::json!({"message": "Resource not accessible"})),
+        )
+        .mount(&other)
+        .await;
+    let http = client(&other, Some("t"), FakeClock::new(0));
+    let err = http.get::<serde_json::Value>("x").await.unwrap_err();
+    assert!(matches!(err, HostError::Auth), "{err:?}");
+    assert_eq!(http.blocked_until(), None);
+}
+
+/// A block holds until `retry-after` says so, and not a millisecond less.
+#[tokio::test]
+async fn nothing_is_sent_before_retry_after() {
+    let server = MockServer::start().await;
+    let clock = FakeClock::new(1_000);
+    Mock::given(method("GET"))
+        .and(path("/x"))
+        .respond_with(ResponseTemplate::new(403).insert_header("retry-after", "90"))
+        .up_to_n_times(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/x"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({})))
+        .mount(&server)
+        .await;
+    let http = client(&server, None, clock.clone());
+
+    let _ = http.get::<serde_json::Value>("x").await.unwrap_err();
+    clock.sleep(std::time::Duration::from_millis(89_999)).await;
+    assert!(http.get::<serde_json::Value>("x").await.is_err());
+    assert_eq!(server.received_requests().await.unwrap().len(), 1);
+
+    clock.sleep(std::time::Duration::from_millis(1)).await;
+    http.get::<serde_json::Value>("x").await.unwrap();
+    assert_eq!(server.received_requests().await.unwrap().len(), 2);
+}
+
+/// A burst of fan-out work is let through four at a time.
+#[tokio::test]
+async fn at_most_four_requests_are_in_flight() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    struct Slow {
+        now: Arc<AtomicUsize>,
+        peak: Arc<AtomicUsize>,
+    }
+    impl wiremock::Respond for Slow {
+        fn respond(&self, _: &wiremock::Request) -> ResponseTemplate {
+            let n = self.now.fetch_add(1, Ordering::SeqCst) + 1;
+            self.peak.fetch_max(n, Ordering::SeqCst);
+            std::thread::sleep(std::time::Duration::from_millis(30));
+            self.now.fetch_sub(1, Ordering::SeqCst);
+            ResponseTemplate::new(200).set_body_json(serde_json::json!({}))
+        }
+    }
+    let (now, peak) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .respond_with(Slow {
+            now: now.clone(),
+            peak: peak.clone(),
+        })
+        .mount(&server)
+        .await;
+    let http = Arc::new(client(&server, None, FakeClock::new(0)));
+
+    let mut tasks = Vec::new();
+    for i in 0..12 {
+        let http = http.clone();
+        tasks.push(tokio::spawn(async move {
+            http.get::<serde_json::Value>(&format!("repos/o/r/pulls/{i}"))
+                .await
+                .unwrap();
+        }));
+    }
+    for t in tasks {
+        t.await.unwrap();
+    }
+    assert!(peak.load(Ordering::SeqCst) <= theodore_host_http::MAX_IN_FLIGHT);
+    assert_eq!(server.received_requests().await.unwrap().len(), 12);
+}
+
+/// Every request is counted under its endpoint template: 304 apart from
+/// misses, GraphQL by the quota-header delta.
+#[tokio::test]
+async fn requests_are_counted_per_call_site() {
+    let server = MockServer::start().await;
+    let clock = FakeClock::new(0);
+    Mock::given(method("GET"))
+        .and(path("/repos/o/r/pulls/1"))
+        .and(header("if-none-match", "\"e\""))
+        .respond_with(ResponseTemplate::new(304))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/repos/o/r/pulls/1"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({})))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .insert_header("x-ratelimit-used", "30")
+                .set_body_json(serde_json::json!({})),
+        )
+        .up_to_n_times(1)
+        .with_priority(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .insert_header("x-ratelimit-used", "56")
+                .set_body_json(serde_json::json!({})),
+        )
+        .with_priority(2)
+        .mount(&server)
+        .await;
+    let http = client(&server, None, clock);
+
+    http.get::<serde_json::Value>("repos/o/r/pulls/1")
+        .await
+        .unwrap();
+    for _ in 0..2 {
+        http.get_conditional::<serde_json::Value>("repos/o/r/pulls/1?x=1", None)
+            .await
+            .unwrap();
+    }
+    let _ = http
+        .get_conditional::<serde_json::Value>("repos/o/r/pulls/1", Some("\"e\""))
+        .await
+        .unwrap();
+    for _ in 0..2 {
+        http.post_json_as::<_, serde_json::Value>("", &serde_json::json!({}), "query a.b")
+            .await
+            .unwrap();
+    }
+
+    let sites = http.call_sites(None);
+    let pull = sites
+        .iter()
+        .find(|s| s.site == "GET repos/{owner}/{repo}/pulls/{n}")
+        .unwrap();
+    assert_eq!(
+        (pull.requests, pull.not_modified, pull.points),
+        (4, 1, 3),
+        "a 304 costs nothing"
+    );
+    let gql = sites.iter().find(|s| s.site == "query a.b").unwrap();
+    // The first response only seeds `used`; the second shows 56 - 30.
+    assert_eq!((gql.requests, gql.points), (2, 1 + 26));
+    assert_eq!(sites[0].site, "query a.b", "biggest spender first");
+}

@@ -57,12 +57,22 @@ pub(crate) async fn graphql<T: for<'de> Deserialize<'de>>(
     variables: serde_json::Value,
 ) -> HostResult<T> {
     let body = json!({ "query": query, "variables": variables });
-    let resp: theodore_host_http::HttpResponse<GqlResponse<T>> = http.post_json("", &body).await?;
+    let resp: theodore_host_http::HttpResponse<GqlResponse<T>> = http
+        .post_json_as("", &body, &call_site_label(query))
+        .await?;
     let GqlResponse { data, errors } = resp.value;
 
     if let Some(errors) = errors.as_deref().filter(|e| !e.is_empty()) {
         // A body-level RATE_LIMITED still comes with the quota's headers.
         let reset_at = theodore_host_http::reset_at_from_headers(&resp.headers, http.now());
+        // A limit found in a 200's body must hold the client back like a
+        // 429 would: nothing more is asked before the reset.
+        if errors
+            .iter()
+            .any(|e| e.kind.as_deref() == Some("RATE_LIMITED"))
+        {
+            http.block_until(reset_at);
+        }
         let op = operation_label(query);
         if is_mutation(query)
             && let Some(err) = classify_mutation_errors(errors, reset_at)
@@ -94,6 +104,32 @@ pub(crate) async fn graphql<T: for<'de> Deserialize<'de>>(
 /// starts with the `mutation` keyword).
 fn is_mutation(query: &str) -> bool {
     query.trim_start().starts_with("mutation")
+}
+
+/// The call-site label the request counters use: `operation_label`, plus —
+/// for a pull request query — the field it reads, since the documents are
+/// anonymous and `query repository` alone doesn't tell files from threads.
+///
+/// ```text
+/// query { viewer … pullRequest { id … } }       → query viewer
+/// query { repository { pullRequest { files } } } → query repository.files
+/// ```
+fn call_site_label(query: &str) -> String {
+    let op = operation_label(query);
+    let Some((_, inside)) = query.split_once("pullRequest(") else {
+        return op;
+    };
+    let field = inside
+        .split_once('{')
+        .and_then(|(_, rest)| {
+            rest.split(|c: char| !(c.is_alphanumeric() || c == '_'))
+                .find(|s| !s.is_empty())
+        })
+        .filter(|f| *f != "id");
+    match (op.as_str(), field) {
+        ("query repository", Some(f)) => format!("query repository.{f}"),
+        _ => op,
+    }
 }
 
 /// `mutation addPullRequestReview` / `query search`: the operation kind and
@@ -195,6 +231,36 @@ mod transport_tests {
         assert_eq!(operation_label(VIEWER_QUERY), "query viewer");
         assert!(is_mutation(ADD_PULL_REQUEST_REVIEW));
         assert!(!is_mutation(VIEWER_QUERY));
+    }
+
+    #[test]
+    fn call_site_labels_tell_the_pull_request_queries_apart() {
+        assert_eq!(
+            call_site_label(PR_FILES_PAGE_QUERY),
+            "query repository.files"
+        );
+        assert_eq!(
+            call_site_label(PR_THREADS_PAGE_QUERY),
+            "query repository.reviewThreads"
+        );
+        assert_eq!(
+            call_site_label(PR_CHECKS_QUERY),
+            "query repository.statusCheckRollup"
+        );
+        assert_eq!(call_site_label(PR_CORE_QUERY), "query viewer");
+        assert_eq!(call_site_label(SEARCH_PRS_QUERY), "query search");
+        assert_eq!(
+            call_site_label(ADD_PULL_REQUEST_REVIEW),
+            "mutation addPullRequestReview"
+        );
+    }
+
+    #[test]
+    fn the_threads_query_asks_reaction_counts_without_a_nested_connection_page() {
+        // `reactors(first: 1)` under 50 threads x 50 comments costs 26
+        // points per page; a bare `reactors { totalCount }` costs 1.
+        assert!(!PR_THREADS_PAGE_QUERY.contains("reactors(first"));
+        assert!(PR_THREADS_PAGE_QUERY.contains("reactors { totalCount }"));
     }
 
     #[test]
@@ -579,6 +645,56 @@ pub(crate) async fn fetch_pr_core(
     })
 }
 
+// ── checks only ─────────────────────────────────────────────────────────
+
+/// Just the checks of a PR: what a poll refetches when only they moved.
+const PR_CHECKS_QUERY: &str = r#"
+query($owner: String!, $repo: String!, $number: Int!) {
+  repository(owner: $owner, name: $repo) {
+    pullRequest(number: $number) {
+      statusCheckRollup {
+        state
+        contexts(first: 100) {
+          nodes {
+            __typename
+            ... on CheckRun { id databaseId name status conclusion detailsUrl startedAt completedAt }
+            ... on StatusContext { id context state targetUrl }
+          }
+        }
+      }
+    }
+  }
+}
+"#;
+
+pub(crate) async fn fetch_pr_checks(
+    http: &HttpClient,
+    owner: &str,
+    repo: &str,
+    number: u64,
+) -> HostResult<Option<GqlStatusCheckRollup>> {
+    #[derive(Debug, Deserialize)]
+    struct ChecksWrap {
+        #[serde(rename = "statusCheckRollup")]
+        status_check_rollup: Option<GqlStatusCheckRollup>,
+    }
+    #[derive(Debug, Deserialize)]
+    struct Data {
+        repository: Option<RepoWrap<ChecksWrap>>,
+    }
+    let data: Data = graphql(
+        http,
+        PR_CHECKS_QUERY,
+        json!({ "owner": owner, "repo": repo, "number": number }),
+    )
+    .await?;
+    let pr = data
+        .repository
+        .and_then(|r| r.pull_request)
+        .ok_or_else(|| HostError::NotFound(format!("{owner}/{repo}#{number}")))?;
+    Ok(pr.status_check_rollup)
+}
+
 // ── files (paginated) ───────────────────────────────────────────────────
 
 const PR_FILES_PAGE_QUERY: &str = r#"
@@ -662,7 +778,7 @@ query($owner: String!, $repo: String!, $number: Int!, $after: String) {
               reactionGroups {
                 content
                 viewerHasReacted
-                reactors(first: 1) { totalCount }
+                reactors { totalCount }
               }
             }
           }
