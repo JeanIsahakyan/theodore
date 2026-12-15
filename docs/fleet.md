@@ -1418,6 +1418,61 @@ events and replies a pinned computer signed, refusals as codes
   against the pin of the computer that signed it (a reply against the key
   pinned when its request went out).
 
+## Secrets
+
+Protocol 16 (issue #340). A `secret_request` of a space on a computer
+(docs/spaces.md "Secrets") can be answered from a phone or another desktop:
+the value is sealed for the host's device key on the sender and opened only
+there, so the cloud hub relays ciphertext and never holds, stores or logs the
+value. Rust: `crates/fleet-protocol/src/secret.rs`; the TS side is checked
+against `fleet-vectors.json` (`secrets`).
+
+```
+host: secret_request ─▶ question{NAME: reason, options: []} ─▶ ask / event / mirror
+phone or follower:  masked card  [Save to project] [Use once]
+  seal_secret(host's pinned ed25519 pk, space, ask_id, value)
+    ─▶ request{answer_secret {space, ask_id, save, sealed}}, signed ─▶ cloud ─▶ host
+  host: the gate (pin, target_key, fresh, not Claude via the cloud, the card still waits)
+    ─▶ open_secret(own seed) ─▶ keychain (save) or memory (once), as a local entry
+    ─▶ the agent hears "stored as $NAME"; ok reply {}, the ask is dismissed elsewhere
+composer "Store as secret instead" (no card waiting):
+    request{put_secret {space, name, sealed}} ─▶ host: project keychain, as Save to project
+```
+
+| Wire | |
+| --- | --- |
+| `RemoteOp::AnswerSecret {space, ask_id, save, sealed}` | on an `rs_` space like `answer`; protocol 16; refused `fleet.invalid` from an `mcp` device, when `sealed` is malformed or doesn't open on this device, `fleet.unknown_space` when the card no longer waits |
+| `RemoteOp::PutSecret {space, name, sealed}` | protocol 16; counts as Edit (`max_mode`); `name` as `secret_request` takes it; sealed with ask id `put:NAME` |
+| `SealedSecret {eph_pk, nonce, ciphertext}` | base64: 32, 24 and ≤ 16 KiB + 2 + 256 + 16 bytes |
+| Cloud | reads the shape only (`save`, field sizes) and routes like an answer; the host's ok dismisses the ask elsewhere; no key opens it |
+
+### Crypto (`theodore-secret-v1`)
+
+The recipient key is derived from the ed25519 key the sender already pinned
+(as for blobs, no new key or trust).
+
+```
+recipient  x25519_pk, x25519_sk from the host's ed25519 pk / seed   (as blobs)
+sender     eph_sk random ─▶ eph_pk;  shared = X25519(eph_sk, x25519_pk)
+           key   = HKDF-SHA256(shared, salt = eph_pk ‖ x25519_pk, info = "theodore-secret-v1", 32)
+           plain = u16be(len) ‖ utf8 value ‖ zeros, up to a multiple of 256 bytes
+           nonce = 24 random bytes
+           aad   = "theodore-secret-v1" ‖ 0x00 ‖ space ‖ 0x00 ‖ ask_id
+           ciphertext = XChaCha20-Poly1305(key, nonce, aad, plain)
+```
+
+| Property | By |
+| --- | --- |
+| The cloud can't read it | no key it holds opens it; the request body holds ciphertext only |
+| Another device can't read it | only the host's seed derives the recipient key |
+| Not replayable into another question or space | the AAD binds space and question (`put:NAME` for a put); the request is signed with `target_key` and a fresh time |
+| Its length hides within a 256-byte bucket | padding |
+| Never stays on the sender | the value lives in the card's state and the sealing call; not in a store, draft sync (a pasted value leaves the composer text only after the host stored it), log, error or report |
+
+Test vectors (`secrets` in `fleet-vectors.json`): a fixed host seed,
+ephemeral secret, nonce, space and question, two values (ASCII and Unicode),
+and the sealed bytes; the TS must produce the same bytes and open them.
+
 ## Drafts
 
 Protocol 14. What you type in a space's composer is kept per space, on the

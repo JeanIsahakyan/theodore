@@ -2305,7 +2305,7 @@ export class Hub {
         if (r.state.shard !== undefined) this.dropUnstartedCloud(p);
       }
     }
-    if (p.op === 'answer' && p.ask_id && ok) {
+    if ((p.op === 'answer' || p.op === 'answer_secret') && p.ask_id && ok) {
       const a = this.store.ask(p.ask_id);
       if (
         a &&

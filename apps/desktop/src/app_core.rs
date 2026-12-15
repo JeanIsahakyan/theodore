@@ -1306,6 +1306,47 @@ impl CoreApi for AppCore {
     ) -> Result<(), CommandError> {
         self.core.answer_space_question(req).await.map_err(err)
     }
+    async fn answer_space_secret(
+        &self,
+        req: theodore_contract::SpaceSecretAnswer,
+    ) -> Result<(), CommandError> {
+        self.core.answer_space_secret(req).await.map_err(err)
+    }
+    async fn put_space_secret(
+        &self,
+        space: String,
+        name: String,
+        value: String,
+    ) -> Result<(), CommandError> {
+        self.core
+            .put_space_secret_from_composer(&space, &name, &value)
+            .await
+            .map_err(err)
+    }
+    async fn list_project_secrets(&self, project: String) -> Result<Vec<String>, CommandError> {
+        self.core.list_project_secrets(&project).await.map_err(err)
+    }
+    async fn set_project_secret(
+        &self,
+        project: String,
+        name: String,
+        value: String,
+    ) -> Result<(), CommandError> {
+        self.core
+            .set_project_secret(&project, &name, &value)
+            .await
+            .map_err(err)
+    }
+    async fn delete_project_secret(
+        &self,
+        project: String,
+        name: String,
+    ) -> Result<(), CommandError> {
+        self.core
+            .delete_project_secret(&project, &name)
+            .await
+            .map_err(err)
+    }
     async fn mirror_space(&self, space: String) -> Result<theodore_contract::Space, CommandError> {
         self.core.mirror_space(&space).await.map_err(err)
     }

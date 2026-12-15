@@ -493,6 +493,45 @@ pub trait CoreApi: Send + Sync {
     ) -> Result<(), CommandError> {
         Err(not_ready())
     }
+    /// The value for a `secret_request` card: into the keychain, or "Use
+    /// once" in memory.
+    async fn answer_space_secret(
+        &self,
+        _req: theodore_contract::SpaceSecretAnswer,
+    ) -> Result<(), CommandError> {
+        Err(not_ready())
+    }
+    /// The composer's "Store as secret instead": a project secret from the
+    /// space's composer, here or on the space's computer.
+    async fn put_space_secret(
+        &self,
+        _space: String,
+        _name: String,
+        _value: String,
+    ) -> Result<(), CommandError> {
+        Err(not_ready())
+    }
+    /// The names of a project's saved secrets.
+    async fn list_project_secrets(&self, _project: String) -> Result<Vec<String>, CommandError> {
+        Err(not_ready())
+    }
+    /// Adds or replaces a project secret.
+    async fn set_project_secret(
+        &self,
+        _project: String,
+        _name: String,
+        _value: String,
+    ) -> Result<(), CommandError> {
+        Err(not_ready())
+    }
+    /// Deletes a project secret.
+    async fn delete_project_secret(
+        &self,
+        _project: String,
+        _name: String,
+    ) -> Result<(), CommandError> {
+        Err(not_ready())
+    }
     /// "Mirror into `<folder>`": on fresh, or resuming a paused one.
     async fn mirror_space(&self, _space: String) -> Result<theodore_contract::Space, CommandError> {
         Err(not_ready())
