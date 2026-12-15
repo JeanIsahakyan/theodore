@@ -83,7 +83,7 @@ async fn falls_back_to_graphql_search_when_notifications_scope_is_missing() {
 
 /// The search fallback lists every PR on every poll; only one that moved
 /// since the last poll is a change — else the app refreshes the whole inbox
-/// (and toasts "1 PR updated") once a minute for nothing.
+/// once a poll for nothing.
 #[tokio::test]
 async fn the_search_fallback_reports_only_prs_that_moved() {
     let s = support::servers().await;
@@ -107,6 +107,9 @@ async fn the_search_fallback_reports_only_prs_that_moved() {
     }
 
     assert_eq!(s.adapter.changed_since(None).await.unwrap().prs.len(), 1);
+    // The polls are minutes apart; an identical query inside 10 s would be
+    // answered from the one before.
+    s.clock.advance(120_000);
     assert!(
         s.adapter
             .changed_since(Some("search-fallback"))
@@ -116,6 +119,7 @@ async fn the_search_fallback_reports_only_prs_that_moved() {
             .is_empty(),
         "nothing moved"
     );
+    s.clock.advance(120_000);
     let moved = s
         .adapter
         .changed_since(Some("search-fallback"))

@@ -422,14 +422,14 @@ content creation.
 ```
 GitHub:    GET /notifications  (If-Modified-Since, honours X-Poll-Interval)
               └─ something changed ─▶ GraphQL for the changed PRs only
-           open PR: three conditional GETs (304s are free), on the beat of
-              the API budget below:
+           the PR on screen (only that one; §6.6.1): three conditional GETs
+              (304s are free), on the beat of the API budget below:
               /pulls/{n} · /commits/{head}/check-runs · /commits/{head}/status
               ├─ the PR resource moved ─▶ GraphQL detail (core + files + threads)
               └─ only the checks moved ─▶ one small checks query, patched into
                                           the detail built last time
               (a check finishing doesn't change the PR resource or its ETag)
-           your PRs: search author:@me is:open every 3 min (no notification
+           your PRs: search author:@me is:open every 5 min (no notification
               comes for your own actions); one it stopped returning ─▶
               GET /pulls/{n} with ETag
 GitLab:    ?updated_after=<cursor>
@@ -448,15 +448,27 @@ check finishing refetched the whole detail — including the review-threads page
 ```
                         requests   counted (not 304)   points
 before                      3899                 294     1569   (threads: 1326)
-after                        890                 136      136
+after #351                   882                 140      140
+now                          582                 108      108   (only the PR on screen is polled)
 ```
 
 ```
-poll tiers (poll_plan.rs)        every
-  on screen (touched last)       15 s
-  warm (touched < 30 min ago)    2 min
-  cold                           5 min
-  merged / closed                never, until looked at again
+refresh model (poll_plan.rs)
+  PR on screen, window in front      every 15 s
+  PR on screen, window in background every 2 min
+  any other PR (a background tab)    never; the inbox keeps its row fresh
+  merged / closed                    never, until looked at again
+
+  looking at a PR ─ open, switch to its tab, any action on it,
+                    the window coming back to the front
+       └─ last asked about ≥ 10 s ago ─▶ one conditional refresh, now
+          (the PR already on screen adds nothing: its beat covers it)
+
+  inbox (one notifications call, or one search for fine-grained tokens)
+       window in front        at most every 2 min  (the host may ask for more)
+       window in background   every 5 min
+       window comes back      one look at once if the last is > 30 s old
+       machine asleep         nothing runs; the first beat after waking is due
 
 per PR, one poll (host-github get_pr):
   GET pulls/{n} ─┬─ moved ──────────────▶ full detail (core, files, threads)
@@ -474,7 +486,17 @@ what costs what                              points
 
 - **Open PRs.** Opening a PR, or any action on it (`ensure_open`), makes it the
   one on screen. `open_pr` keeps the etag of the fetch it just made, so the
-  first poll is a 304, not a second full fetch.
+  first poll is a 304, not a second full fetch. A PR already open is refreshed
+  once, conditionally, when it comes back on screen — not on a timer.
+- **No notice.** A change in the inbox is written to the rows in place (sync
+  frames); the app no longer raises a "N PRs updated" toast for it.
+- **One request for identical reads** (`host-http` `HttpClient`): a GET or a
+  GraphQL query asked for while an identical one (same URL or query, body and
+  validators) is in flight shares its answer; one answered in the last 10 s
+  answers the next. Any write through the client (REST non-GET, GraphQL
+  mutation) clears what was kept, so a read after a write is always fresh;
+  failures are never kept. Shared reads are counted apart (`shared`), not as
+  requests.
 - **Fan-out** is capped at 4 requests in flight per client (REST and GraphQL
   each), so a burst never trips GitHub's secondary limit on concurrency.
 - **The inbox's search fallback** (fine-grained tokens, no notifications API)
@@ -484,7 +506,7 @@ what costs what                              points
   into one of three states (`HostAdapter::rate_status`, `poll_budget`):
 
 ```
-Normal                    the tiers above
+Normal                    the refresh model above
 Low   (< 10 % left)       the PR on screen once a minute; the inbox every
                           5 min; authored/project/space sweeps wait
 Paused { until }          a 403/429, a secondary limit (a 403 whose body says so;
@@ -501,7 +523,7 @@ Paused { until }          a 403/429, a secondary limit (a 403 whose body says so
 - **Telemetry.** One `host.rate_limited` warning per episode (docs/telemetry.md)
   names the limit, the reset and the call sites that spent the last ten
   minutes. Call-site counters (`HostAdapter::call_sites`: REST endpoint
-  template or GraphQL operation, requests, 304s, points) are always on.
+  template or GraphQL operation, requests, 304s, shared, points) are always on.
 
 GraphQL is POST, so it has no conditional requests: polling the inbox through
 GraphQL `search` is expensive, notifications are nearly free.
@@ -1499,7 +1521,7 @@ designed in `docs/spaces.md` and ship hidden behind `FEATURES.buildMode`.
 | Grouping quality, latency or cost is not good enough | M1 is a gate: measure before building the rest |
 | CLI output formats change | pinned minimum versions, fixture tests, one normalizer per CLI |
 | A CLI lacks HTTP MCP | stdio bridge in our binary |
-| GitHub rate limits with many PRs | notifications + ETag (304s are free), tiered poll intervals and a quota-aware budget (§6.6.1), one-mutation reviews |
+| GitHub rate limits with many PRs | notifications + ETag (304s are free), only the PR on screen polled, shared identical reads, a quota-aware budget (§6.6.1), one-mutation reviews |
 | Huge PRs (10k+ lines) freeze the UI | virtualized diff, size limits, lazy hunk loading |
 | Anchors drift after force-push | remap via diff; fall back to "outdated" like GitHub |
 | Agents touching files they shouldn't | read-only allowlist for review, edits only in the worktree |

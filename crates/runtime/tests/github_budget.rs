@@ -420,24 +420,38 @@ async fn an_hour_of_review_stays_within_the_api_budget() {
 
     // Before (same session, measured on the code this replaced): 3899
     // requests, 294 of them counted against the quota, 1569 points — 1326
-    // of them the review-threads query, 51 times.
+    // of them the review-threads query, 51 times. After #351: 882 requests,
+    // 140 points. Now (only the PR on screen is polled; the others wait for
+    // the inbox and are refreshed when looked at): 582, 108.
+    let pulls = gh
+        .ledger
+        .lock()
+        .unwrap()
+        .sites
+        .get("GET repos/{owner}/{repo}/pulls/{n}")
+        .map(|s| s.0)
+        .unwrap_or(0);
+    assert!(
+        pulls <= 260,
+        "{pulls} conditional PR fetches: one PR on screen is 240 an hour"
+    );
     let counted = t.requests - t.not_modified;
     assert!(
         threads_points <= 20,
         "the review-threads query is cheap: {threads_points} points"
     );
     assert!(
-        t.points <= 250,
+        t.points <= 130,
         "an hour of review cost {} points",
         t.points
     );
     assert!(
-        counted <= 200,
+        counted <= 130,
         "{counted} requests counted against the quota"
     );
     assert!(
-        t.requests <= 1_300,
-        "{} requests in an hour (was 3899)",
+        t.requests <= 700,
+        "{} requests in an hour (was 3899, then 882)",
         t.requests
     );
     core.shutdown();

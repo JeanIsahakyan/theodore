@@ -208,6 +208,7 @@ async fn one_warning_per_rate_limit_episode_names_the_limit_and_the_spenders() {
             requests: 40,
             not_modified: 0,
             errors: 0,
+            shared: 0,
             points: 1_040,
         },
         CallSiteStat {
@@ -215,6 +216,7 @@ async fn one_warning_per_rate_limit_episode_names_the_limit_and_the_spenders() {
             requests: 300,
             not_modified: 290,
             errors: 0,
+            shared: 0,
             points: 10,
         },
     ];
@@ -275,5 +277,165 @@ async fn the_inbox_waits_for_the_reset_after_a_limit() {
     );
     f.clock.advance(60_000);
     wait_until(|| f.host.changed_since_calls.load(Ordering::SeqCst) == 2).await;
+    core.shutdown();
+}
+
+// ── refresh on open, nothing in the background ───────────────────────────
+
+fn pr_ref_n(n: u64) -> PrRef {
+    PrRef {
+        number: n,
+        host_id: Some(format!("node-{n}")),
+        ..pr_ref()
+    }
+}
+
+fn polled_prs(f: &Fixtures) -> Vec<PrId> {
+    f.host
+        .get_pr_refs
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|r| r.id())
+        .collect()
+}
+
+async fn open_second(f: &Fixtures, core: &Core) -> PrId {
+    f.host.push_get_pr(Ok(Fetched::Modified {
+        etag: Some("etag-8".into()),
+        value: testkit::sample_pr_detail(&pr_ref_n(8), &Sha::new("base000"), &Sha::new("head222")),
+    }));
+    core.open_pr(OpenPrRequest {
+        url: "https://github.com/acme/widgets/pull/8".into(),
+    })
+    .await
+    .unwrap()
+    .pr
+}
+
+#[tokio::test]
+async fn a_pr_in_a_background_tab_is_never_polled() {
+    let f = fixtures();
+    let (core, _recv, first) = opened(&f).await;
+    let second = open_second(&f, &core).await;
+    assert_ne!(first, second);
+    settle().await;
+    let before = polled_prs(&f).len();
+
+    // Ten minutes: 40 beats of 15 s, all for the PR on screen.
+    not_modified(&f, 80);
+    for i in 1..=40 {
+        f.clock.advance(15_000);
+        wait_until(|| polled_prs(&f).len() >= before + i).await;
+    }
+    settle().await;
+    let calls = polled_prs(&f);
+    let background = calls[before..].iter().filter(|p| **p == first).count();
+    assert_eq!(background, 0, "PR 7 was polled in the background");
+    core.shutdown();
+}
+
+#[tokio::test]
+async fn switching_to_a_pr_refreshes_it_once_at_once() {
+    let f = fixtures();
+    let (core, _recv, first) = opened(&f).await;
+    open_second(&f, &core).await;
+    settle().await;
+    // A minute on PR 8: PR 7 was last asked about at the start.
+    not_modified(&f, 20);
+    f.clock.advance(60_000);
+    settle().await;
+    let before = polled_prs(&f).len();
+
+    not_modified(&f, 5);
+    core.ensure_open(&first).await.unwrap();
+    wait_until(|| polled_prs(&f).len() > before).await;
+    let calls = polled_prs(&f);
+    assert_eq!(calls.last(), Some(&first));
+    // Acting on the PR now on screen adds nothing: its beat covers it.
+    let after = calls.len();
+    core.ensure_open(&first).await.unwrap();
+    core.ensure_open(&first).await.unwrap();
+    settle().await;
+    assert_eq!(polled_prs(&f).len(), after);
+    core.shutdown();
+}
+
+#[tokio::test]
+async fn the_window_coming_back_refreshes_the_pr_on_screen_and_a_background_window_polls_slowly() {
+    let f = fixtures();
+    let (core, _recv, pr) = opened(&f).await;
+    settle().await;
+    let base = polls(&f);
+    not_modified(&f, 20);
+
+    core.set_window_focused(false);
+    for _ in 0..6 {
+        f.clock.advance(15_000);
+        settle().await;
+    }
+    assert_eq!(polls(&f), base, "90 s in the background: not yet");
+    f.clock.advance(40_000);
+    wait_until(|| polls(&f) == base + 1).await;
+
+    // Back in front a minute later: once, now, for the PR on screen.
+    f.clock.advance(60_000);
+    settle().await;
+    let before = polls(&f);
+    core.set_window_focused(true);
+    wait_until(|| polls(&f) > before).await;
+    assert_eq!(polled_prs(&f).last(), Some(&pr));
+    core.shutdown();
+}
+
+#[tokio::test]
+async fn inbox_changes_raise_no_notice() {
+    let f = fixtures();
+    f.host.push_changed_since(Ok(theodore_ports::Changes {
+        prs: vec![pr_ref(), pr_ref_n(8)],
+        cursor: "1".into(),
+        poll_after_ms: Some(60_000),
+    }));
+    let (core, mut recv) = Core::start(f.deps());
+    wait_until(|| f.host.changed_since_calls.load(Ordering::SeqCst) >= 1).await;
+    settle().await;
+    while let Ok(e) = recv.ephemeral.try_recv() {
+        assert!(
+            !matches!(e, theodore_contract::Ephemeral::Toast { .. }),
+            "a notice: {e:?}"
+        );
+    }
+    core.shutdown();
+}
+
+#[tokio::test]
+async fn the_inbox_looks_every_two_minutes_at_most_and_slower_in_the_background() {
+    let f = fixtures();
+    let (core, _recv) = Core::start(f.deps());
+    wait_until(|| f.host.changed_since_calls.load(Ordering::SeqCst) == 1).await;
+    let calls = || f.host.changed_since_calls.load(Ordering::SeqCst);
+
+    // The host asked for 60 s; the floor is two minutes.
+    f.clock.advance(90_000);
+    settle().await;
+    assert_eq!(calls(), 1);
+    f.clock.advance(40_000);
+    wait_until(|| calls() == 2).await;
+
+    // In the background: the look after the next is five minutes on.
+    core.set_window_focused(false);
+    f.clock.advance(125_000);
+    wait_until(|| calls() == 3).await;
+    f.clock.advance(4 * 60_000);
+    settle().await;
+    assert_eq!(calls(), 3);
+    f.clock.advance(70_000);
+    wait_until(|| calls() == 4).await;
+
+    // Back in front with the last look old: one look at once.
+    f.clock.advance(60_000);
+    settle().await;
+    core.set_window_focused(true);
+    wait_until(|| calls() == 5).await;
     core.shutdown();
 }

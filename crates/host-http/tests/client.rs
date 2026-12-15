@@ -49,9 +49,12 @@ async fn no_etag_is_a_fresh_get_even_after_one_was_seen() {
         .mount(&server)
         .await;
 
-    let http = client(&server, Some("secret-token"), clock);
+    let http = client(&server, Some("secret-token"), clock.clone());
 
     for _ in 0..2 {
+        // Reads inside `SHARE_TTL_MS` share one answer; this is about the
+        // etag, so each read is a new moment.
+        clock.set(clock.now() + 11_000);
         let fetched = http
             .get_conditional::<Pr>("repos/o/r/pulls/1", None)
             .await
@@ -706,11 +709,165 @@ async fn requests_are_counted_per_call_site() {
         .unwrap();
     assert_eq!(
         (pull.requests, pull.not_modified, pull.points),
-        (4, 1, 3),
+        (3, 1, 2),
         "a 304 costs nothing"
+    );
+    assert_eq!(
+        pull.shared, 1,
+        "the second `?x=1` was answered by the first"
     );
     let gql = sites.iter().find(|s| s.site == "query a.b").unwrap();
     // The first response only seeds `used`; the second shows 56 - 30.
     assert_eq!((gql.requests, gql.points), (2, 1 + 26));
     assert_eq!(sites[0].site, "query a.b", "biggest spender first");
+}
+
+// ── one request for identical reads ──────────────────────────────────────
+
+/// Twelve callers ask for the same PR at once (inbox refresh, open, poll,
+/// grouping...): one request goes out and all twelve get its answer.
+#[tokio::test]
+async fn identical_reads_in_flight_share_one_request() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/repos/o/r/pulls/1"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_delay(std::time::Duration::from_millis(60))
+                .set_body_json(Pr {
+                    number: 1,
+                    title: "one".into(),
+                }),
+        )
+        .mount(&server)
+        .await;
+    let http = Arc::new(client(&server, None, FakeClock::new(0)));
+    let mut tasks = Vec::new();
+    for _ in 0..12 {
+        let http = http.clone();
+        tasks.push(tokio::spawn(async move {
+            http.get::<Pr>("repos/o/r/pulls/1").await.unwrap().value
+        }));
+    }
+    for t in tasks {
+        assert_eq!(t.await.unwrap().title, "one");
+    }
+    assert_eq!(server.received_requests().await.unwrap().len(), 1);
+    let site = &http.call_sites(None)[0];
+    assert_eq!((site.requests, site.shared), (1, 11));
+}
+
+/// A read just answered answers the next identical one for ten seconds;
+/// different paths, bodies or validators are different reads.
+#[tokio::test]
+async fn an_answer_is_kept_for_ten_seconds() {
+    let server = MockServer::start().await;
+    let clock = FakeClock::new(0);
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({})))
+        .mount(&server)
+        .await;
+    let http = client(&server, None, clock.clone());
+    let n = || async { server.received_requests().await.unwrap().len() };
+
+    http.get::<serde_json::Value>("a").await.unwrap();
+    clock.set(9_000);
+    http.get::<serde_json::Value>("a").await.unwrap();
+    assert_eq!(n().await, 1, "inside the window");
+    http.get::<serde_json::Value>("b").await.unwrap();
+    assert_eq!(n().await, 2, "another path");
+    http.get_conditional::<serde_json::Value>("a", Some("\"e\""))
+        .await
+        .unwrap();
+    assert_eq!(n().await, 3, "another validator");
+    clock.set(10_500);
+    http.get::<serde_json::Value>("a").await.unwrap();
+    assert_eq!(n().await, 4, "past the window");
+}
+
+/// A write through the client makes what reads kept stale: a PR read after
+/// a comment must show the comment.
+#[tokio::test]
+async fn a_write_clears_what_reads_kept() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({})))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({})))
+        .mount(&server)
+        .await;
+    let http = client(&server, None, FakeClock::new(0));
+
+    http.get::<serde_json::Value>("repos/o/r/pulls/1")
+        .await
+        .unwrap();
+    http.post_json::<_, serde_json::Value>("repos/o/r/issues/1/comments", &serde_json::json!({}))
+        .await
+        .unwrap();
+    http.get::<serde_json::Value>("repos/o/r/pulls/1")
+        .await
+        .unwrap();
+    let gets = server
+        .received_requests()
+        .await
+        .unwrap()
+        .iter()
+        .filter(|r| r.method.as_str() == "GET")
+        .count();
+    assert_eq!(gets, 2);
+}
+
+/// A GraphQL query is a read (shared); a mutation is not (always sent, and
+/// it clears the reads).
+#[tokio::test]
+async fn graphql_queries_share_and_mutations_do_not() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({})))
+        .mount(&server)
+        .await;
+    let http = client(&server, None, FakeClock::new(0));
+    let q = serde_json::json!({"query": "query { viewer { login } }"});
+    let m = serde_json::json!({"query": "mutation { x }"});
+    let n = || async { server.received_requests().await.unwrap().len() };
+
+    for _ in 0..3 {
+        http.post_query_as::<_, serde_json::Value>("", &q, "query viewer")
+            .await
+            .unwrap();
+    }
+    assert_eq!(n().await, 1);
+    for _ in 0..2 {
+        http.post_json_as::<_, serde_json::Value>("", &m, "mutation x")
+            .await
+            .unwrap();
+    }
+    assert_eq!(n().await, 3, "mutations are always sent");
+    http.post_query_as::<_, serde_json::Value>("", &q, "query viewer")
+        .await
+        .unwrap();
+    assert_eq!(n().await, 4, "and they clear the kept answers");
+}
+
+/// A failure is not kept: the next read asks again, and the callers that
+/// shared the failed one each ask for themselves.
+#[tokio::test]
+async fn a_failed_read_is_not_kept() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(404))
+        .up_to_n_times(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({})))
+        .mount(&server)
+        .await;
+    let http = client(&server, None, FakeClock::new(0));
+
+    assert!(http.get::<serde_json::Value>("x").await.is_err());
+    http.get::<serde_json::Value>("x").await.unwrap();
+    assert_eq!(server.received_requests().await.unwrap().len(), 2);
 }

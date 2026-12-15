@@ -211,7 +211,7 @@ through (the HTTP client's own per-request line is info, without the code):
 |---|---|
 | `limit` | `primary` (the window is spent: `x-ratelimit-remaining` 0), `secondary` (a 403/429 with quota left: concurrency or content-creation limits) or `unknown` |
 | `reset_at` | when the host lets calls through again (ms since the epoch; from `retry-after`, `x-ratelimit-reset`, or 60 s for a secondary limit) |
-| `top_call_sites` | the five call sites that spent the last 10 minutes, `site xN (M not modified) Kpt`: a REST endpoint template (`GET repos/{owner}/{repo}/pulls/{n}`) or a GraphQL operation (`query repository.reviewThreads`) |
+| `top_call_sites` | the five call sites that spent the last 10 minutes, `site xN (M not modified) Kpt`: a REST endpoint template (`GET repos/{owner}/{repo}/pulls/{n}`) or a GraphQL operation (`query repository.reviewThreads`); identical reads answered from one request (`shared`) are not counted as requests |
 
 While it lasts, the pollers make no host calls and the UI says when refreshing
 resumes (docs/plan.md §6.6.1). A quota that is merely low (< 10 % left) only

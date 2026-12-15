@@ -136,8 +136,8 @@ impl GithubAdapter {
     async fn changed_since_via_search(&self) -> HostResult<Changes> {
         let found = graphql::search_prs(&self.graphql, "is:pr is:open involves:@me").await?;
         // Every poll lists all the PRs; only one that moved since the last
-        // poll is a change (else the app refreshes the whole inbox, and
-        // toasts "N PRs updated", once a poll).
+        // poll is a change (else the app refreshes the whole inbox once a
+        // poll).
         let prs = {
             let mut seen = self.search_seen.lock().unwrap_or_else(|p| p.into_inner());
             let mut changed = Vec::new();
