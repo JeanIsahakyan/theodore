@@ -54,6 +54,17 @@ impl Core {
                 pinned: true,
             });
         };
+        // A mirror of a space on another device (a session started there, a
+        // sub-space on a remote host) has no worktree or commits here: say
+        // so, instead of failing the hover with "runs elsewhere".
+        if let PreviewSource::Space { space, .. } = &req.source
+            && self.space_remote_of(space).await.is_some()
+        {
+            return Ok(FilePreviewAnswer {
+                preview: unavailable(PreviewGap::Elsewhere, None),
+                pinned: true,
+            });
+        }
         let target = self.preview_target(&req.source).await?;
         Ok(FilePreviewAnswer {
             preview: self.preview_of(&target, path).await?,

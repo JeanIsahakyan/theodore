@@ -60,6 +60,8 @@ pub enum PreviewGap {
     Missing,
     Binary,
     TooLarge,
+    /// The space runs on another device: its files aren't on this one.
+    Elsewhere,
 }
 
 /// What hovering a file shows. Every list in it is capped; `more_lines` says

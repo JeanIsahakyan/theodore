@@ -489,7 +489,9 @@ impl Core {
         }
         let queue = self.space_queue_lock(&req.space).await;
         let space = self.space_row(&req.space).await?;
-        let text = req.text.trim().to_string();
+        // An API key typed into the message never reaches the transcript
+        // or the model (docs/plan.md "Secrets").
+        let text = theodore_telemetry::redact::redact_keys(req.text.trim()).into_owned();
         let plain = req.attachments.as_ref().is_none_or(|a| a.is_empty())
             && req.mentions.as_ref().is_none_or(|m| m.is_empty())
             && req.agent.is_none_or(|a| a == space.agent)

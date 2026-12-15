@@ -86,7 +86,8 @@ export function sendToSpace(
     id != null
       ? m.id === id
       : m.author.kind === 'me' &&
-        m.text === send.text &&
+        // The core stores the text trimmed.
+        m.text === send.text.trim() &&
         !known.has(m.id) &&
         !ephemeral.turnKeys.has(m.id);
   let timeout: ReturnType<typeof setTimeout> | undefined;
@@ -106,8 +107,10 @@ export function sendToSpace(
   };
   return (show.now ? api.spaceSendNow : api.spaceSend)(req).then(
     (stored) => {
-      id = stored;
-      const row = rows().find((m) => m.id === stored);
+      // A space on another device answers with no id (its row comes from
+      // that device): keep matching by text, never by "".
+      id = stored || null;
+      const row = id != null ? rows().find((m) => m.id === id) : undefined;
       if (row && ephemeral.spaceSends.get(space.id)?.includes(send)) {
         stop();
         ephemeral.landSpaceSend(space.id, send.key, row.id);

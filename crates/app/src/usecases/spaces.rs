@@ -489,7 +489,9 @@ impl Core {
         if !running {
             self.check_setup_done(&space)?;
         }
-        let text = req.text.trim().to_string();
+        // An API key typed into the message never reaches the transcript
+        // or the model (docs/plan.md "Secrets").
+        let text = theodore_telemetry::redact::redact_keys(req.text.trim()).into_owned();
         // Checked before anything is stored: an unknown id fails the send.
         let mut attachments = self.resolve_attachments(req.attachments.as_deref()).await?;
         // Files another device sent for this message, in `.context/`

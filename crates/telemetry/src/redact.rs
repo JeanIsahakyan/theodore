@@ -148,27 +148,14 @@ fn max_len_for(name: &str) -> usize {
     }
 }
 
-/// `(pattern, replacement)`, applied in order to every string.
-static SECRET_PATTERNS: LazyLock<Vec<(Regex, &'static str)>> = LazyLock::new(|| {
+/// Credentials with a recognisable shape (a provider's prefix, a PEM
+/// block): safe to cut out of any text, a person's message included.
+static KEY_PATTERNS: LazyLock<Vec<(Regex, &'static str)>> = LazyLock::new(|| {
     let p = |re: &str, with: &'static str| (Regex::new(re).expect("valid redaction regex"), with);
     vec![
         p(
             r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----",
             "[redacted:private-key]",
-        ),
-        // `https://user:app-password@bitbucket.org/…`, `x-access-token:…@`.
-        p(
-            r"(?i)\b([a-z][a-z0-9+.-]*://)[^/\s:@]+:[^/\s@]+@",
-            "${1}[redacted]@",
-        ),
-        // `Authorization: …`, `"cookie": "…"`, `Private-Token=…`.
-        p(
-            r#"(?i)\b(proxy-authorization|authorization|set-cookie|cookie|x-api-key|api-key|private-token|x-auth-token)("?\s*[:=]\s*"?)[^"\r\n]*"#,
-            "${1}${2}[redacted]",
-        ),
-        p(
-            r"(?i)\b(bearer|basic)\s+[A-Za-z0-9\-._~+/]{8,}=*",
-            "${1} [redacted]",
         ),
         p(
             r"\b(?:gh[pousr]_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{16,})",
@@ -192,6 +179,41 @@ static SECRET_PATTERNS: LazyLock<Vec<(Regex, &'static str)>> = LazyLock::new(|| 
         p(
             r"\beyJ[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}",
             "[redacted:jwt]",
+        ),
+    ]
+});
+
+/// `text` with every recognisable API key, token and private key replaced
+/// by `[redacted:<kind>]`; the rest as it was. For what a person typed into
+/// a chat (docs/plan.md "Secrets"): nothing else is touched, no emails,
+/// paths or `token=` guesses.
+pub fn redact_keys(text: &str) -> Cow<'_, str> {
+    let mut out = Cow::Borrowed(text);
+    for (re, with) in KEY_PATTERNS.iter() {
+        if re.is_match(&out) {
+            out = Cow::Owned(re.replace_all(&out, *with).into_owned());
+        }
+    }
+    out
+}
+
+/// `(pattern, replacement)`, applied in order to every string.
+static SECRET_PATTERNS: LazyLock<Vec<(Regex, &'static str)>> = LazyLock::new(|| {
+    let p = |re: &str, with: &'static str| (Regex::new(re).expect("valid redaction regex"), with);
+    vec![
+        // `https://user:app-password@bitbucket.org/…`, `x-access-token:…@`.
+        p(
+            r"(?i)\b([a-z][a-z0-9+.-]*://)[^/\s:@]+:[^/\s@]+@",
+            "${1}[redacted]@",
+        ),
+        // `Authorization: …`, `"cookie": "…"`, `Private-Token=…`.
+        p(
+            r#"(?i)\b(proxy-authorization|authorization|set-cookie|cookie|x-api-key|api-key|private-token|x-auth-token)("?\s*[:=]\s*"?)[^"\r\n]*"#,
+            "${1}${2}[redacted]",
+        ),
+        p(
+            r"(?i)\b(bearer|basic)\s+[A-Za-z0-9\-._~+/]{8,}=*",
+            "${1} [redacted]",
         ),
         // OAuth and signed-URL query parameters.
         p(
@@ -268,7 +290,7 @@ impl Redactor {
 
     /// Secrets, emails and the home directory in free text.
     pub fn text(&self, s: &str) -> String {
-        let mut out: Cow<str> = Cow::Borrowed(s);
+        let mut out: Cow<str> = redact_keys(s);
         for (re, with) in SECRET_PATTERNS.iter() {
             if re.is_match(&out) {
                 out = Cow::Owned(re.replace_all(&out, *with).into_owned());
@@ -720,5 +742,28 @@ mod tests {
         );
         // Salted per install: another install hashes differently.
         assert_ne!(Redactor::new(None, "install-2").hash("acme/app"), h);
+    }
+}
+
+#[cfg(test)]
+mod key_tests {
+    use super::redact_keys;
+
+    #[test]
+    fn provider_keys_and_private_keys_are_cut_out_of_a_message() {
+        let msg = "use sk-ant-api03-abcdefghijklmnopqrstuvwx and ghp_abcdefghijklmnopqrst1234, \
+                   AKIAABCDEFGHIJKLMNOP\n-----BEGIN RSA PRIVATE KEY-----\nMIIE\n-----END RSA PRIVATE KEY-----";
+        let out = redact_keys(msg);
+        assert!(!out.contains("sk-ant"), "{out}");
+        assert!(!out.contains("ghp_"), "{out}");
+        assert!(!out.contains("AKIA"), "{out}");
+        assert!(!out.contains("MIIE"), "{out}");
+        assert!(out.starts_with("use [redacted:key] and [redacted:github], [redacted:aws]"));
+    }
+
+    #[test]
+    fn ordinary_text_is_left_alone() {
+        let msg = "mail me@example.com, see /Users/me/app/src and token=abc in the docs; sk-short";
+        assert_eq!(redact_keys(msg), msg);
     }
 }

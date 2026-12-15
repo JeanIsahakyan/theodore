@@ -686,7 +686,8 @@ impl Core {
         self.fleet_load_followed().await;
         self.fleet_send(FleetSendRequest {
             space: r.space.clone(),
-            text: req.text,
+            // Keys cut out before the text leaves this device.
+            text: theodore_telemetry::redact::redact_keys(&req.text).into_owned(),
             mode: req.mode,
             agent: req.agent,
             model: req.model,

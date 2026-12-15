@@ -1379,3 +1379,30 @@ async fn the_ship_tool_takes_a_base_branch_and_a_body_for_the_new_pr() {
     assert!(pr.body.starts_with("## Why\nBecause."), "{}", pr.body);
     assert!(pr.body.contains(&s.id), "the footer still links back");
 }
+
+/// #340, first slice: a key typed into a message is cut out before the
+/// transcript stores it and before the agent reads it.
+#[tokio::test]
+async fn an_api_key_typed_into_a_message_never_reaches_the_chat_or_the_agent() {
+    let f = fixtures();
+    let (core, _recv, project) = host_project(&f).await;
+    let s = one_turn(&f, &core, &project, "Retry on 429").await;
+    let key = "sk-ant-api03-abcdefghijklmnopqrstuvwx";
+    send(
+        &f,
+        &core,
+        &s,
+        &format!("the key is {key}, use it"),
+        Some("turn222"),
+    )
+    .await;
+    let rows = f.store.all(models::CHAT_MESSAGE).unwrap();
+    assert!(
+        rows.iter().all(|r| !r.data.to_string().contains(key)),
+        "the key was stored"
+    );
+    assert!(
+        rows.iter()
+            .any(|r| r.data["text"] == "the key is [redacted:key], use it")
+    );
+}

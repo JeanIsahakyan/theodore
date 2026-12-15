@@ -2403,7 +2403,9 @@ export type PrSummary = {
 };
 
 /**  Why a file shows no preview. */
-export type PreviewGap = "missing" | "binary" | "too_large";
+export type PreviewGap = "missing" | "binary" | "too_large" |
+/**  The space runs on another device: its files aren't on this one. */
+"elsewhere";
 
 /**  Where a file chip in a chat looks its file up (`file_preview`). */
 export type PreviewSource =

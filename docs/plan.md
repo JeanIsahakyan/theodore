@@ -1345,6 +1345,30 @@ limits".
   0600 in a 0700 dir, plain text, one warning logged; chosen once per process,
   never migrated. Windows: not supported yet (calls return an error).
 
+### 9.1 Secrets in chats and for agents (#340)
+
+Handing an API key to an agent had no safe path: pasted into the chat it
+is stored in the transcript, sent to the model and (until the report's
+redactor) could end up in a problem report.
+
+```
+Slice 1 (built)   message text ─▶ redact_keys ─▶ transcript, prompt, fleet send
+                  recognisable keys only (provider prefixes, PEM blocks): `[redacted:<kind>]`
+                  telemetry::redact::KEY_PATTERNS, also used by logs and reports
+Slice 2 (design)  secure prompt: the agent asks (MCP `ask_secret {name, why}`);
+                  a masked input in the app; the value goes to the secrets store,
+                  never to the chat; the agent gets only the name
+Slice 3 (design)  secrets store: OS keychain item per scope (space | project |
+                  global), list / replace / delete in Settings; a pasted key
+                  that Slice 1 cuts out becomes a stored secret `[secret:NAME]`
+Slice 4 (design)  use by reference: the agent's env gets `NAME=value` for the
+                  space's declared secrets, command output masked on the way back
+```
+
+Not covered by slice 1: keys without a known shape, a key the agent itself
+prints, files the agent reads. The redaction runs on the sending device, so
+a message to a space on another device is cut before it leaves.
+
 ---
 
 ## 10. UI

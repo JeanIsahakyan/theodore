@@ -321,3 +321,31 @@ async fn a_reply_without_a_checkpoint_is_the_worktree_against_the_base() {
     assert!(!got.pinned);
     assert!(matches!(got.preview, FilePreview::Diff { .. }));
 }
+
+/// #347: a mirror of a space another device runs (a session started there)
+/// has no worktree here; the hover says so, it doesn't fail.
+#[tokio::test]
+async fn a_file_of_a_space_on_another_device_says_so() {
+    let f = fixtures();
+    let (core, _recv, project) = started(&f).await;
+    let (s, reply) = one_turn(&f, &core, &project).await;
+    f.store
+        .apply(vec![theodore_ports::NewAction {
+            model: models::SPACE.into(),
+            model_id: s.id.clone(),
+            action: theodore_ports::SyncActionCode::C,
+            data: Some(json!({ "remote": {
+                "space": "rs_1", "host_device": "dev_2", "host_name": "Mac mini",
+                "project_name": "app", "started_here": true,
+            }})),
+        }])
+        .unwrap();
+    let a = ask(&core, in_turn(&s, &reply, "a.rs")).await;
+    assert!(matches!(
+        a.preview,
+        FilePreview::Unavailable {
+            reason: PreviewGap::Elsewhere,
+            ..
+        }
+    ));
+}

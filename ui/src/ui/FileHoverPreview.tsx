@@ -500,6 +500,7 @@ const GAP_TEXT: Record<PreviewGap, string> = {
   missing: 'No preview',
   binary: 'Binary file',
   too_large: 'Too large to preview',
+  elsewhere: 'On another device',
 };
 
 function Gap({ path, text }: { path: string; text: string }) {
