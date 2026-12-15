@@ -1,5 +1,5 @@
 /**
- * The notification island: one pill at the bottom centre of the window for
+ * The notification island: one pill in the bottom-right corner of the window for
  * every in-app notice (`IslandStore`), the update included (downloading,
  * then "Restart to update").
  *
@@ -272,11 +272,11 @@ function useLift(
         ...document.querySelectorAll('[data-island-avoid], .hints'),
       ].filter((a) => !el.contains(a));
       const w = el.getBoundingClientRect().width || 320;
-      const mid = window.innerWidth / 2;
+      const right = window.innerWidth - 16;
       setLift(
         liftOver(
           avoid.map((a) => a.getBoundingClientRect()),
-          { left: mid - w / 2, right: mid + w / 2 },
+          { left: right - w, right },
           window.innerHeight,
         ),
       );
