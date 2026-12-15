@@ -2068,6 +2068,8 @@ export type FleetSendRequest = {
 	agent?: AgentId | null,
 	model?: string | null,
 	effort?: string | null,
+	/**  The sender's id for the message: the host stores it on the row. */
+	client_id?: string | null,
 };
 
 export type FleetSettingsRequest = {
@@ -3574,6 +3576,13 @@ export type SpaceSendRequest = {
 	effort?: string | null,
 	/**  Other spaces mentioned (`@`, docs/spaces.md "Mentions"): their ids. */
 	mentions?: string[] | null,
+	/**
+	 *  The sender's own id for this message, kept on its row and echoed
+	 *  back by whoever stores it (a fleet host): the sender's optimistic
+	 *  copy is replaced by the row with this id, never shown beside it.
+	 *  At most 64 of `[A-Za-z0-9_.:-]`; anything else is dropped.
+	 */
+	client_id?: string | null,
 };
 
 /**  The "Setting up…" stage after create, before the first turn. */
