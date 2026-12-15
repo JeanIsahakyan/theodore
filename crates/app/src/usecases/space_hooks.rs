@@ -165,6 +165,7 @@ impl Core {
         if let Some(goal) = pending
             && let Err(e) = self
                 .system_send(SpaceSendRequest {
+                    client_id: None,
                     space: id.to_string(),
                     text: goal,
                     agent: None,
@@ -330,6 +331,7 @@ impl Core {
     /// write the file — not the space's sticky mode, which may be Ask.
     pub async fn space_setup_assist(&self, space: &str) -> AppResult<Space> {
         self.system_send(SpaceSendRequest {
+            client_id: None,
             space: space.to_string(),
             text: crate::usecases::space_setup_assist::setup_assist_prompt(),
             agent: None,
@@ -373,6 +375,7 @@ impl Core {
                 .collect::<Vec<_>>()
         });
         self.system_send(SpaceSendRequest {
+            client_id: None,
             space: space.to_string(),
             text: crate::usecases::space_setup_assist::fix_setup_prompt(&script, &failure, &tail),
             agent: None,

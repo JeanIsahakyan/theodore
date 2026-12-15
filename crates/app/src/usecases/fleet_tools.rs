@@ -399,6 +399,7 @@ impl Core {
             .map_or(turn, |o| o.view.mode);
         let mode = if rank(own) <= rank(turn) { own } else { turn };
         self.fleet_send_req(FleetSendRequest {
+            client_id: None,
             space: space.to_string(),
             text: text.to_string(),
             mode: Some(mode),

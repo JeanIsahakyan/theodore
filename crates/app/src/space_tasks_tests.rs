@@ -102,6 +102,7 @@ fn request(project: &Project, goal: &str) -> CreateSpaceRequest {
 
 fn send(id: &str, text: &str) -> SpaceSendRequest {
     SpaceSendRequest {
+        client_id: None,
         space: id.into(),
         text: text.into(),
         agent: None,
@@ -659,6 +660,7 @@ async fn a_message_needing_another_process_ends_this_one_first() {
 
     f.agents.push_script(vec![done_event("on the new model")]);
     core.space_send(SpaceSendRequest {
+        client_id: None,
         model: Some("another-model".into()),
         ..send(&s.id, "with another model")
     })
@@ -735,6 +737,7 @@ async fn a_mode_change_ends_the_process() {
     let (s, live) = parked(&f, &core, &project).await;
     f.agents.push_script(vec![done_event("ok")]);
     core.space_send(SpaceSendRequest {
+        client_id: None,
         mode: Some(theodore_contract::SpaceMode::Ask),
         ..send(&s.id, "just look")
     })

@@ -103,6 +103,7 @@ async fn turn(f: &Fixtures, core: &Core, id: &str, text: &str, reply: &str, head
     f.agents.push_script(done(reply));
     f.git.push_checkpoint(Sha::new(head));
     core.space_send(SpaceSendRequest {
+        client_id: None,
         space: id.into(),
         text: text.into(),
         agent: None,
@@ -236,6 +237,7 @@ async fn undo_is_refused_while_running_and_when_archived() {
 
     f.agents.hang_next_run();
     core.space_send(SpaceSendRequest {
+        client_id: None,
         space: s.id.clone(),
         text: "long".into(),
         agent: None,
@@ -618,6 +620,7 @@ fn in_session(id: &str, reply: &str) -> Vec<AgentEvent> {
 
 async fn send(f: &Fixtures, core: &Core, id: &str, text: &str, agent: Option<AgentId>) -> Space {
     core.space_send(SpaceSendRequest {
+        client_id: None,
         space: id.into(),
         text: text.into(),
         agent,
@@ -1165,6 +1168,7 @@ async fn a_stopped_turn_is_logged_as_stopped() {
     f.agents.hang_next_run();
     f.git.push_checkpoint(Sha::new("turn2"));
     core.space_send(SpaceSendRequest {
+        client_id: None,
         space: s.id.clone(),
         text: "long".into(),
         agent: None,
@@ -1257,6 +1261,7 @@ async fn a_reply_stores_what_its_turn_changed() {
         finished("Changed it."),
     ]);
     core.space_send(SpaceSendRequest {
+        client_id: None,
         space: s.id.clone(),
         text: "Change it".into(),
         agent: None,
@@ -1481,6 +1486,7 @@ async fn a_handed_in_plan_leaves_the_written_text_in_the_steps() {
         finished(""),
     ]);
     core.space_send(SpaceSendRequest {
+        client_id: None,
         space: s.id.clone(),
         text: "Plan it".into(),
         agent: None,
@@ -1509,6 +1515,7 @@ async fn a_plan_in_its_text_blocks_stays_the_reply() {
     let s = space_in_session(&f, &core, &project).await;
     f.agents.push_script(vec![said("1. Do it"), finished("")]);
     core.space_send(SpaceSendRequest {
+        client_id: None,
         space: s.id.clone(),
         text: "Plan it".into(),
         agent: None,
@@ -1607,6 +1614,7 @@ async fn only_a_turn_ending_stamps_attention() {
         stderr_tail: String::new(),
     }]);
     core.space_send(SpaceSendRequest {
+        client_id: None,
         space: s.id.clone(),
         text: "again".into(),
         agent: None,

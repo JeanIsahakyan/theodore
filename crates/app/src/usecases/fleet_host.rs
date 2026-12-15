@@ -995,6 +995,7 @@ impl Core {
                 model,
                 effort,
                 attachments,
+                client_id,
             } => match self.fleet_hosted_local(&space) {
                 // The picks passed the gate: as a local send's, from
                 // this turn on; queued while the space runs.
@@ -1016,6 +1017,7 @@ impl Core {
                             attachments: None,
                             effort,
                             mentions: None,
+                            client_id,
                         },
                         from,
                         files,

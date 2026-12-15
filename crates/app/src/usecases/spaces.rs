@@ -59,6 +59,18 @@ pub(crate) struct NewSpaceExtras {
     pub issue: Option<u64>,
 }
 
+/// A sender's message id (`SpaceSendRequest::client_id`) as kept: at most
+/// 64 of `[A-Za-z0-9_.:-]`, else none (it comes from another device).
+pub(crate) fn clean_client_id(id: Option<&str>) -> Option<String> {
+    id.filter(|s| {
+        !s.is_empty()
+            && s.len() <= 64
+            && s.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b':' | b'-'))
+    })
+    .map(str::to_string)
+}
+
 impl Core {
     pub async fn create_space(&self, req: CreateSpaceRequest) -> AppResult<Space> {
         self.create_space_then(req, None).await
@@ -363,6 +375,7 @@ impl Core {
             self.spawn_setup(&id);
         } else if !space.goal.is_empty() && !space.setup.as_ref().is_some_and(|s| s.goal_pending) {
             self.space_send(SpaceSendRequest {
+                client_id: None,
                 space: id.clone(),
                 text: space.goal.clone(),
                 agent: None,
@@ -522,6 +535,7 @@ impl Core {
                 .await;
         }
         let message = ChatMessage {
+            client_id: clean_client_id(req.client_id.as_deref()),
             id: uuid::Uuid::new_v4().to_string(),
             pr: space_chat_key(&space.id),
             author: Author::Me,
@@ -1036,6 +1050,7 @@ impl Core {
         let text = format!("The turn couldn't start: {error}");
         let now = self.0.deps.clock.now();
         let reply = ChatMessage {
+            client_id: None,
             id: uuid::Uuid::new_v4().to_string(),
             pr: space_chat_key(&space.id),
             author: Author::Agent(space.agent),
@@ -2524,6 +2539,7 @@ async fn drive_turn(core: &Core, turn: Turn) {
     );
     let key = space_chat_key(&space.id);
     let reply = ChatMessage {
+        client_id: None,
         id: uuid::Uuid::new_v4().to_string(),
         pr: key,
         author: Author::Agent(agent),
@@ -3275,6 +3291,7 @@ mod tests {
 
     fn msg(author: Author, text: &str, at: i64) -> ChatMessage {
         ChatMessage {
+            client_id: None,
             id: at.to_string(),
             pr: space_chat_key("s"),
             author,

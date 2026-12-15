@@ -65,6 +65,7 @@ async fn prompt(core: &Core, id: &str) -> theodore_contract::FleetConfirm {
 
 fn send(space: &str, text: &str, mode: Option<FleetMode>) -> RemoteOp {
     RemoteOp::Send {
+        client_id: None,
         space: space.into(),
         text: text.into(),
         mode,

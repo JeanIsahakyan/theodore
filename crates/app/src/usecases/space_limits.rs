@@ -182,6 +182,7 @@ impl Core {
     async fn post_notice(&self, space: &Space, agent: AgentId, notice: ChatNotice) {
         let now = self.0.deps.clock.now();
         let msg = ChatMessage {
+            client_id: None,
             id: uuid::Uuid::new_v4().to_string(),
             pr: space_chat_key(&space.id),
             author: Author::Agent(agent),
@@ -227,6 +228,7 @@ impl Core {
         let hosted = self.space_hosted_turn(&space.id).await?;
         self.space_send_inner(
             SpaceSendRequest {
+                client_id: None,
                 space: space.id.clone(),
                 text: CONTINUE_TEXT.to_string(),
                 agent: Some(agent),

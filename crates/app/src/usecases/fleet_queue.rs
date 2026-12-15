@@ -215,6 +215,7 @@ impl Core {
         let notice = ChatNotice::RemoteDropped { from, reason: why };
         let now = self.0.deps.clock.now();
         let row = ChatMessage {
+            client_id: None,
             id: uuid::Uuid::new_v4().to_string(),
             pr: space_chat_key(&space.id),
             author: Author::Agent(space.agent),

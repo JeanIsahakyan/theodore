@@ -24,6 +24,7 @@ use theodore_ports::Store;
 
 fn send(space: &str, text: &str) -> RemoteOp {
     RemoteOp::Send {
+        client_id: None,
         space: space.into(),
         text: text.into(),
         mode: None,
@@ -36,6 +37,7 @@ fn send(space: &str, text: &str) -> RemoteOp {
 
 fn local_send(space: &str, text: &str) -> SpaceSendRequest {
     SpaceSendRequest {
+        client_id: None,
         space: space.into(),
         text: text.into(),
         agent: None,

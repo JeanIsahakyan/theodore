@@ -335,6 +335,7 @@ async fn copied_env_files_stay_out_of_checkpoints_and_commits() {
         }]);
     lf.core
         .space_send(SpaceSendRequest {
+            client_id: None,
             space: s.id.clone(),
             text: "go".into(),
             agent: None,
@@ -393,6 +394,7 @@ async fn the_diff_tool_only_calls_new_edits_uncommitted() {
         }]);
     lf.core
         .space_send(SpaceSendRequest {
+            client_id: None,
             space: s.id.clone(),
             text: "go".into(),
             agent: None,
@@ -452,6 +454,7 @@ async fn a_stopped_turn_checkpoints_what_the_agent_wrote_while_dying() {
     let wt = std::path::PathBuf::from(&s.worktree);
     lf.core
         .space_send(SpaceSendRequest {
+            client_id: None,
             space: s.id.clone(),
             text: "work".into(),
             agent: Some(theodore_domain::AgentId::Claude),
@@ -538,6 +541,7 @@ async fn open_pr_finds_its_own_push_after_a_quit_before_the_row() {
         usage: Default::default(),
     }]);
     core.space_send(SpaceSendRequest {
+        client_id: None,
         space: s.id.clone(),
         text: "go".into(),
         agent: None,

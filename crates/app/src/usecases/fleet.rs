@@ -1629,6 +1629,10 @@ impl Core {
                 for (space, since) in subs {
                     self.fleet_send_msg(ClientMessage::Subscribe { space, since });
                 }
+                // A space the cloud lists that isn't followed here yet (a
+                // phone started it for a computer delegating to this
+                // one, or this device lost its row) is followed now.
+                self.fleet_adopt_listed(&list).await;
             }
             ServerMessage::Error {
                 code,

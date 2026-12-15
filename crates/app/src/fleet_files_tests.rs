@@ -90,6 +90,7 @@ async fn busy(f: &Fixtures, h: &Host, id: &str) -> tokio::sync::oneshot::Sender<
     let go = f.agents.pause_next_run();
     h.core
         .space_send(SpaceSendRequest {
+            client_id: None,
             space: id.into(),
             text: "mine".into(),
             agent: None,

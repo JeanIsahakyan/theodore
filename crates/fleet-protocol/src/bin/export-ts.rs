@@ -55,6 +55,7 @@ fn vectors_json() -> String {
         target_key: "target-key".into(),
         issued_at_ms: 1_700_000_000_000,
         op: RemoteOp::Send {
+            client_id: None,
             space: "rs_vector".into(),
             text: "hello".into(),
             mode: Some(FleetMode::Edit),

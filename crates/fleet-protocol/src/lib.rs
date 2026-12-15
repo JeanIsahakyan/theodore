@@ -536,6 +536,11 @@ pub enum RemoteOp {
         /// (protocol 8).
         #[serde(default)]
         attachments: Vec<BlobRef>,
+        /// The sender's id for the message (protocol-compatible: an older
+        /// host ignores it): kept on the host's row and mirrored back, so
+        /// the sender replaces its optimistic copy by this id.
+        #[serde(default)]
+        client_id: Option<String>,
     },
     Stop {
         space: RemoteSpaceId,

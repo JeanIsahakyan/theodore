@@ -280,6 +280,7 @@ async fn a_space_hosted_for_another_device_reads_but_starts_only_what_that_devic
 
 pub(crate) fn send(space: &str, text: &str) -> SpaceSendRequest {
     SpaceSendRequest {
+        client_id: None,
         space: space.into(),
         text: text.into(),
         agent: None,

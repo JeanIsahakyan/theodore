@@ -214,6 +214,28 @@ describe('a mirrored row replaces the bubble', () => {
     expect(retrySend(unsure, T + 1).unsure).toBe(false);
   });
 
+  it('the host echoes the client id: that row replaces that bubble, atomically', () => {
+    const a = sent('again', T);
+    const b = { ...sent('again', T + 1000), key: 'k2' };
+    const row = (id: string, clientId: string, text = 'again') =>
+      rowOfMessage({ ...mine(id, text, T + 500), client_id: clientId });
+    // The echo of k2 takes k2 (not the older bubble of the same text).
+    expect(unmatched([a, b], [row('r2', 'k2')]).map((p) => p.key)).toEqual([
+      'k1',
+    ]);
+    // Whatever its text or time: the id is the match.
+    const far = rowOfMessage({
+      ...mine('r3', 'edited by the host', T + 99 * 3_600_000),
+      client_id: 'k1',
+    });
+    expect(matchesRow(a, far)).toBe(true);
+    // A row of another send never takes this bubble by text.
+    expect(matchesRow(a, row('r4', 'sending-old-9'))).toBe(false);
+    // Not yet answered by the host (no message id): still matched.
+    expect(a.messageId).toBeNull();
+    expect(unmatched([a, b], [row('r1', 'k1'), row('r2', 'k2')])).toEqual([]);
+  });
+
   it('a queued mirrored row stands for a queued bubble', () => {
     const q = settleSend(sent(), { message: 'q1', queued: true, position: 1 });
     const left = unmatched(

@@ -80,6 +80,7 @@ impl Core {
         let sent = self
             .space_send_as(
                 SpaceSendRequest {
+                    client_id: None,
                     space: row.id.clone(),
                     text: APPROVED_TEXT.into(),
                     agent: None,

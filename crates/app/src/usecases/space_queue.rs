@@ -111,6 +111,7 @@ impl Core {
             self.set_hosted_turn(&id, Some(h)).await?;
         }
         let message = ChatMessage {
+            client_id: crate::usecases::spaces::clean_client_id(req.client_id.as_deref()),
             id: id.clone(),
             pr: space_chat_key(&space.id),
             author: Author::Me,
@@ -250,6 +251,7 @@ impl Core {
         self.fleet_queued_take(&message.id);
         let queued = message.queued.clone();
         let req = SpaceSendRequest {
+            client_id: None,
             space: space.id.clone(),
             text: message.text.clone(),
             agent: queued.as_ref().and_then(|q| q.agent),
@@ -260,6 +262,7 @@ impl Core {
             mentions: None,
         };
         let message = ChatMessage {
+            client_id: crate::usecases::spaces::clean_client_id(req.client_id.as_deref()),
             // Sent now: it sorts after the turn it waited for.
             at: self.0.deps.clock.now(),
             queued: None,
@@ -543,6 +546,7 @@ impl Core {
         }
         crate::usecases::telemetry::space_action("send_now");
         let message = ChatMessage {
+            client_id: crate::usecases::spaces::clean_client_id(req.client_id.as_deref()),
             id: id.clone(),
             pr: space_chat_key(&space.id),
             author: Author::Me,

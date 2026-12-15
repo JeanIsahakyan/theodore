@@ -43,17 +43,31 @@ export const SpaceLog = observer(function SpaceLog({
 }) {
   const store = useRootStore();
   // Queued messages wait under the running turn, in the order they send.
-  const stored = splitQueue([
+  const storedRows = [
     ...store.models.chatMessages.byPr(spaceChatKey(space.id)),
-  ]);
+  ];
+  const stored = splitQueue(storedRows);
+  // A row that carries the id one of your sends went with is that send,
+  // as soon as it is stored (a space on another device echoes it): the
+  // send is never shown beside it, and the row keeps the send's key.
+  const echoed = new Map<string, string>();
+  for (const m of storedRows) if (m.client_id) echoed.set(m.client_id, m.id);
   // What you just sent shows at once, last, until its row takes over.
-  const sends = store.ephemeral.spaceSends.get(space.id) ?? EMPTY_SENDS;
+  const sends = (
+    store.ephemeral.spaceSends.get(space.id) ?? EMPTY_SENDS
+  ).filter((s) => !echoed.has(s.key));
   const sending = sends.map((s) => sendingMessage(space.id, s));
   const sent = [...stored.sent, ...sending.filter((m) => !m.queued)];
   // Who asked this space what: shown between turns, never part of them.
   const notes = store.models.spaceNotes.byPr(spaceChatKey(space.id));
   const queued = [...stored.queued, ...sending.filter((m) => m.queued)];
-  const keyOf = (id: string) => store.ephemeral.turnKeys.get(id) ?? id;
+  const keyOfClient = new Map(
+    storedRows
+      .filter((m) => m.client_id)
+      .map((m) => [m.id, m.client_id!] as const),
+  );
+  const keyOf = (id: string) =>
+    store.ephemeral.turnKeys.get(id) ?? keyOfClient.get(id) ?? id;
   const turns = pairTurns(sent, keyOf);
   const run = space.status === 'running' ? space.run : null;
   // A turn whose check still runs has its reply stored already: its steps
