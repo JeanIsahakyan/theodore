@@ -971,3 +971,6 @@ async fn the_hosts_removal_of_a_followed_space_takes_its_tree() {
     wait_until("the space gone", || row(&f, models::SPACE, &rs).is_none()).await;
     assert!(sub_row(&f, &rs, "c1").is_none());
 }
+
+#[path = "space_remote_tests.rs"]
+mod remote_origin;

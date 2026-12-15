@@ -4460,6 +4460,9 @@ mod auto;
 #[path = "fleet_spaces_tests.rs"]
 mod spaces;
 
+#[path = "space_remote_duo_tests.rs"]
+mod duo;
+
 #[path = "fleet_drafts_tests.rs"]
 mod drafts;
 

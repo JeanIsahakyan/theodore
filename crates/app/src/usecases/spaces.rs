@@ -13,7 +13,7 @@ use theodore_contract::{
     SetSpaceSettingsRequest, Space, SpaceMode, SpaceReviewRequest, SpaceSendRequest, SpaceStatus,
     SpaceTurn, ToastLevel, models,
 };
-use theodore_domain::{AgentId, Author, PrId, PrRef};
+use theodore_domain::{AgentId, Author, PrId, PrRef, Sha};
 use theodore_ports::{
     AgentAttachment, AgentEvent, AgentMode, AgentRequest, DEFAULT_ACCOUNT, NewAction,
     SPACE_REF_PREFIX, SyncActionCode, space_ref,
@@ -57,6 +57,11 @@ pub(crate) struct NewSpaceExtras {
     pub source: Option<theodore_contract::SpaceSource>,
     /// The host issue its PR closes, when nothing in `start_from` says.
     pub issue: Option<u64>,
+    /// The parent's state the worktree starts from instead of the base: a
+    /// snapshot commit (docs/spaces.md "Sub-spaces fork from the parent's
+    /// state"). It is also the space's `base_sha`, so its diff, and what a
+    /// merge brings back, are its own work only.
+    pub fork: Option<Sha>,
 }
 
 impl Core {
@@ -88,6 +93,7 @@ impl Core {
             parent,
             source,
             issue,
+            fork,
         } = extras;
         let project = self
             .project_row(&req.project)
@@ -151,10 +157,14 @@ impl Core {
         }
         let repo_path = self.ensure_project_cache(&project).await?;
         let base_sha = self.0.deps.git.resolve_ref(&repo_path, &base).await?;
+        // A sub-space starts on its parent's state: that commit is its
+        // diff base too (docs/spaces.md "Sub-spaces fork from the parent's
+        // state"); `base` stays the branch it ships against.
+        let diff_base = fork.clone().unwrap_or_else(|| base_sha.clone());
         // The worktree starts on the adopted branch's tip when there is
         // one; `base_sha` stays the diff base (docs/spaces.md §3 "the diff
         // is the whole branch vs its base").
-        let fork_sha = start.adopt.as_ref().map_or(&base_sha, |a| &a.fork_sha);
+        let fork_sha = start.adopt.as_ref().map_or(&diff_base, |a| &a.fork_sha);
         // The project's config (docs/config.md), as of the space's base.
         let layers = self.project_layers(&project, Some(&base_sha)).await;
         let cfg = self.config_with_trust(&layers, &project, false).await;
@@ -242,7 +252,7 @@ impl Core {
             goal: req.goal.trim().to_string(),
             branch,
             base,
-            base_sha,
+            base_sha: diff_base,
             head_sha: wt.head,
             worktree: wt.path.display().to_string(),
             status: SpaceStatus::Idle,

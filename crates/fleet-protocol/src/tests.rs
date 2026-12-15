@@ -1582,3 +1582,24 @@ mod drafts {
         const { assert!(PROTOCOL_VERSION >= 14) };
     }
 }
+
+#[test]
+fn a_host_new_enough_to_take_a_fork_is_told_by_its_app_version() {
+    for (v, ok) in [
+        ("0.1.52", true),
+        ("0.1.53", true),
+        ("0.2.0", true),
+        ("1.0.0", true),
+        ("v0.1.52", true),
+        ("0.1.52-staging.4", true),
+        ("0.1.51", false),
+        ("0.1.9", false),
+        ("0.1", false),
+        ("", false),
+        ("junk", false),
+    ] {
+        assert_eq!(app_version_at_least(v, FORK_MIN_APP_VERSION), ok, "{v:?}");
+    }
+    // The names a host matches on can't be written to `.context/` by chance.
+    assert_eq!(safe_attachment_name(FORK_BUNDLE_NAME), FORK_BUNDLE_NAME);
+}

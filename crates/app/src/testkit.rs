@@ -522,8 +522,23 @@ pub struct ApplyCall {
     pub theirs: String,
 }
 
+/// A bundle `FakeGit` made or took in (docs/spaces.md "Sub-spaces on other
+/// devices"): its bytes are `BUNDLE <name> <tip> <exclude…>`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BundleCall {
+    pub import: bool,
+    /// The ref the bundle carries (`create`) or lands on (`import`).
+    pub name: String,
+    pub tip: Sha,
+    pub exclude: Vec<Sha>,
+}
+
 pub struct FakeGit {
     pub repo_path: PathBuf,
+    /// Every `bundle_create` and `bundle_import`, in order.
+    pub bundles: Mutex<Vec<BundleCall>>,
+    /// `bundle_create` / `bundle_import` errors, consumed before succeeding.
+    pub bundle_errors: Mutex<VecDeque<GitError>>,
     /// What `grep` returns for any pattern; `None`: `Unsupported`, like
     /// the trait's default.
     pub grep_hits: Mutex<Option<Vec<theodore_ports::GrepHit>>>,
@@ -749,6 +764,8 @@ impl FakeGit {
             merge_bases: Mutex::new(HashMap::new()),
             apply_results: Mutex::new(VecDeque::new()),
             apply_calls: Mutex::new(Vec::new()),
+            bundles: Mutex::new(Vec::new()),
+            bundle_errors: Mutex::new(VecDeque::new()),
             reset_heads: Mutex::new(Vec::new()),
             space_heads: Mutex::new(HashMap::new()),
             restored: Mutex::new(Vec::new()),
@@ -1482,6 +1499,54 @@ impl GitPort for FakeGit {
         _message: &str,
     ) -> GitResult<theodore_ports::SpaceMerge> {
         Ok(self.merge_call("finish", space, tip))
+    }
+
+    async fn bundle_create(
+        &self,
+        _repo: &Path,
+        name: &str,
+        tip: &Sha,
+        exclude: &[Sha],
+    ) -> GitResult<Vec<u8>> {
+        if let Some(e) = self.bundle_errors.lock().unwrap().pop_front() {
+            return Err(e);
+        }
+        self.bundles.lock().unwrap().push(BundleCall {
+            import: false,
+            name: name.to_string(),
+            tip: tip.clone(),
+            exclude: exclude.to_vec(),
+        });
+        let ex: Vec<&str> = exclude.iter().map(|e| e.as_str()).collect();
+        Ok(format!("BUNDLE {name} {} {}", tip.as_str(), ex.join(" ")).into_bytes())
+    }
+
+    async fn bundle_import(&self, _repo: &Path, bytes: &[u8], into: &str) -> GitResult<Sha> {
+        if let Some(e) = self.bundle_errors.lock().unwrap().pop_front() {
+            return Err(e);
+        }
+        let text = String::from_utf8_lossy(bytes).to_string();
+        let mut words = text.split_whitespace();
+        let (Some("BUNDLE"), Some(_), Some(tip)) = (words.next(), words.next(), words.next())
+        else {
+            return Err(GitError::Refused("not a git bundle".into()));
+        };
+        let tip = Sha::new(tip);
+        let exclude: Vec<Sha> = words.map(Sha::new).collect();
+        self.bundles.lock().unwrap().push(BundleCall {
+            import: true,
+            name: into.to_string(),
+            tip: tip.clone(),
+            exclude,
+        });
+        // Resolvable by its sha and the ref, as git would after a fetch.
+        {
+            let mut refs = self.resolve_refs.lock().unwrap();
+            refs.insert(tip.0.clone(), tip.clone());
+            refs.insert(into.to_string(), tip.clone());
+        }
+        self.ensure_commit(&tip, "bundled");
+        Ok(tip)
     }
 
     async fn space_apply(

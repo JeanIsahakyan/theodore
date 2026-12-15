@@ -246,6 +246,19 @@ here that trust this one, within their `max_mode` and its own turn's mode.
 | `fleet_wait` | until each space is idle, waiting, stopped or failed (≤ 10 min) | every space turn |
 | `fleet_read` | status, last reply, question, history after `since` | every space turn |
 
+Two tool families, one fleet (2026-12-14): `fleet_*` is the fleet's own
+view of a space on another device (its status, replies and history by
+`rs_` id); `space_*` is a space's view of its sub-spaces, local or remote.
+`space_start {device}` starts a *sub-space* on another device — forked from
+the caller's state, listed under it, merged back with `space_merge`
+("Sub-spaces on another device" below) — and `space_wait`, `space_read`,
+`space_send`, `space_stop`, `space_archive` reach it like a local one. Both
+reach the same space: a remote sub-space is also a `fleet_*` space (it
+shows in `fleet_wait` and `fleet_read`), and `fleet_start_space` is what
+starts a space on another device *without* a fork or a parent link beyond
+the stable fleet id (another project's base). Its `fleet_send` and
+`fleet_stop` stay for those; a sub-space is steered with `space_*`.
+
 Every tool that names a space works only on spaces the calling space (or
 one of its children) started: not ones the user started from the UI, not
 another space's. The run context carries the turn's mode and whether the
@@ -399,6 +412,55 @@ mirror{space, rs_, null} / archive here (forget) ─▶ every <rs_>:* row delete
 | `list_spaces`, recovery, sweep, MCP `spaces_list` | not read | read |
 | a client transaction may write it | no (core-owned) | no |
 | key | `<rs_>:<host-local id>` (unique only on its host) | its id |
+
+## Sub-spaces on another device
+
+Protocol 15, no new version: `space_start {device}` (docs/spaces.md
+"Sub-spaces on other devices") starts a space on a trusted device that is a
+sub-space of a space here — forked from its state, listed under it, merged
+back. It rides what exists: attachments of a `start_space` (protocol 8) and
+a `read_file` (protocol 7/8), so the cloud, the phone and the web app see
+nothing new, and an older host is told apart by its `app_version`.
+
+```
+origin O (parent P)                                            host H
+S = space_snapshot(P)            bundle S ^<P's base>, ≤ 20 MiB
+seal_blob(H's pin, bundle) ─▶ PUT chunks ─▶ start_space{attachments:[BlobRef{name: "theodore-fork.bundle"}],
+                                                parent: P's stable rs_ id, depth, … }
+                                 H: gate as any start (trust, accept_remote, mode ≤ max_mode, project)
+                                    ─▶ GET + open the blobs ─▶ the one named theodore-fork.bundle
+                                       is not a `.context/` file: git fetch it into
+                                       refs/theodore/fork/<rs_> ─▶ DELETE its blob
+                                    ─▶ create_space on the bundle's tip, base_sha = tip
+                                 ◀─ reply ok{space, name, branch}; mirrored rows follow
+O: space.fork:<rs_> = {parent: P, from: S, project, device}; a stub row (remote, parent P)
+...
+space_merge ─▶ request{read_file{space: rs_, path: "@git-bundle/<from>", max_bytes}}
+               H (Ask, as any read_file): bundle(from..head_sha) as refs/theodore/bundle/<local>,
+                 seal_blob(O's pin) ─▶ reply ok{blob}
+               O: GET + open ─▶ git fetch into refs/theodore/fleet/<rs_> ─▶ space_apply(from, to)
+                 ─▶ space.fork:<rs_>.merged = {head: to}
+space_stop ─▶ stop{rs_}     space_send ─▶ send{rs_}     space_archive ─▶ archive_space{rs_} ─▶ forget here
+```
+
+| Wire | |
+| --- | --- |
+| `start_space.attachments[]` with `name == "theodore-fork.bundle"` | a git bundle of one ref under `refs/theodore/`, built on commits the host has (`FORK_BUNDLE_NAME`); taken in, never written to `.context/`; counts against the 10 attachments and 20 MiB of any start |
+| `read_file.path` = `@git-bundle/<hex commit>` | the space's work since that commit as a bundle (`BUNDLE_PATH_PREFIX`); the commit is 7 to 64 hex characters, else `fleet.invalid`. A host that doesn't know it answers `fleet.invalid` (no such file) |
+| `DeviceInfo.app_version ≥ 0.1.52` | what an origin needs before it sends a forked start (`FORK_MIN_APP_VERSION`) |
+| `start_space.parent`, `depth` | as for `fleet_start_space`: the caller's stable fleet id, depth + 1 |
+
+- The host's hosted space has no local parent: its tree is the origin's.
+  The host shows it as a space hosted for the origin, as any (its header
+  names the device); only the origin lists it under the parent.
+- Followed rows get the origin's parent and fork point over the host's
+  (`remote_child_overlay`); the merge mark is the origin's alone.
+- The bundle's blob is deleted by whoever fetched it; one a failed start
+  leaves is deleted by the origin.
+- Failure modes, each leaving both sides as they were: the host lacks the
+  base (`fleet.invalid`, nothing made), the host is older (refused before
+  anything is sent), no reply in time (the space shows as starting, the
+  agent hears it didn't answer), the bundle too large (not sent).
 
 ## Settings (per device)
 

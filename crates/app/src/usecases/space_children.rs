@@ -119,8 +119,10 @@ const ASK_SYSTEM: &str = "The agent of another space on this computer is asking 
 /// Added when the turn may start sub-spaces.
 pub(crate) const SUB_SPACES_PROMPT: &str = "When the work splits into clearly independent \
      parts (separate modules, separate fixes), you may start sub-spaces with space_start: \
-     each gets its own branch and worktree and a goal that must say everything it needs \
-     (it doesn't see this conversation). A sub-space runs on your model and effort unless \
+     each gets its own branch and worktree, starting from this space's current state (its \
+     commits and uncommitted edits), and a goal that must say everything it needs (it \
+     doesn't see this conversation). With `device` (from fleet_devices) it runs on another \
+     of the user's computers, steered and merged back with the same tools. A sub-space runs on your model and effort unless \
      you pass agent/model/effort; pick a cheaper model for search or mechanical work and a \
      stronger one for hard work. Then space_wait for them and space_read their \
      results. Each sub-space's work stays on its own branch until you space_merge it: \
@@ -185,7 +187,7 @@ fn failed(e: AppError) -> SpaceToolError {
     refuse("failed", e.user_message())
 }
 
-fn rank(m: SpaceMode) -> u8 {
+pub(crate) fn rank(m: SpaceMode) -> u8 {
     match m {
         SpaceMode::Ask => 0,
         SpaceMode::Plan => 1,
@@ -203,7 +205,7 @@ pub(crate) fn mode_word(m: SpaceMode) -> &'static str {
     }
 }
 
-fn parse_mode(mode: &str) -> Result<SpaceMode, SpaceToolError> {
+pub(crate) fn parse_mode(mode: &str) -> Result<SpaceMode, SpaceToolError> {
     match mode.trim().to_ascii_lowercase().as_str() {
         "ask" => Ok(SpaceMode::Ask),
         "plan" => Ok(SpaceMode::Plan),
@@ -216,7 +218,7 @@ fn parse_mode(mode: &str) -> Result<SpaceMode, SpaceToolError> {
     }
 }
 
-fn lower(a: SpaceMode, b: SpaceMode) -> SpaceMode {
+pub(crate) fn lower(a: SpaceMode, b: SpaceMode) -> SpaceMode {
     if rank(a) <= rank(b) { a } else { b }
 }
 
@@ -338,7 +340,7 @@ fn fresh_ask_prompt(
 }
 
 /// `s` as the agent of `caller` (its row) sees it.
-fn item(s: &Space, caller: Option<&Space>) -> LocalSpaceItem {
+pub(crate) fn item(s: &Space, caller: Option<&Space>) -> LocalSpaceItem {
     let relation = caller.and_then(|c| {
         if c.id == s.id {
             Some("self")
@@ -367,9 +369,56 @@ fn item(s: &Space, caller: Option<&Space>) -> LocalSpaceItem {
         }),
         relation: relation.map(str::to_string),
         remote: s.remote.is_some(),
+        device: s.remote.as_ref().map(|r| r.host_name.clone()),
         done: s.done_at.is_some(),
         updated_at: s.updated_at,
         fleet_space: None,
+    }
+}
+
+/// What `space_merge` tells the agent: the files it changed, the conflicts
+/// left in the worktree, what to do next.
+pub(crate) fn merge_report(
+    row: &Space,
+    viewer: Option<&Space>,
+    target: &str,
+    theirs: &str,
+    from: theodore_domain::Sha,
+    to: theodore_domain::Sha,
+    applied: theodore_ports::SpaceApply,
+) -> LocalSpaceMerge {
+    let note = if applied.conflicts.is_empty() {
+        format!(
+            "Applied to this space's worktree as uncommitted edits of this turn. Check the \
+                 result (run_check). {target} is now marked merged into this space."
+        )
+    } else {
+        format!(
+            "Applied to this space's worktree as uncommitted edits of this turn, but {} \
+                 file(s) changed on both sides and have conflict markers (<<<<<<< this space \
+                 … ======= … >>>>>>> {theirs}). Resolve them keeping what both sides meant, \
+                 then check the result (run_check). {target} is now marked merged into this \
+                 space.",
+            applied.conflicts.len()
+        )
+    };
+    LocalSpaceMerge {
+        space: item(row, viewer),
+        from: from.0,
+        to: to.0,
+        additions: applied.files.iter().map(|f| f.additions).sum(),
+        deletions: applied.files.iter().map(|f| f.deletions).sum(),
+        files: applied
+            .files
+            .into_iter()
+            .map(|f| LocalMergedFile {
+                path: f.path,
+                additions: f.additions,
+                deletions: f.deletions,
+            })
+            .collect(),
+        conflicts: applied.conflicts,
+        note,
     }
 }
 
@@ -640,8 +689,9 @@ impl Core {
         target: &str,
         messages: usize,
     ) -> Result<LocalSpaceRead, SpaceToolError> {
+        // A sub-space on another device reads from its mirror here.
         let row = self
-            .space_row(target)
+            .space_row_any(target)
             .await
             .map_err(|_| refuse("unknown", format!("no space {target} here")))?;
         let n = messages.min(SPACE_READ_MESSAGES_MAX);
@@ -677,7 +727,11 @@ impl Core {
                 })
                 .collect(),
         });
-        let diff = self.diff_stat(&row).await;
+        let diff = if row.remote.is_some() {
+            None
+        } else {
+            self.diff_stat(&row).await
+        };
         let (progress, progress_note) = match &row.progress {
             Some(p) => (
                 p.steps
@@ -935,8 +989,9 @@ impl Core {
 
     /// `target`, when `caller` started it.
     async fn own_child(&self, caller: &str, target: &str) -> Result<Space, SpaceToolError> {
+        // A sub-space on another device is its mirror row here.
         let row = self
-            .space_row(target)
+            .space_row_any(target)
             .await
             .map_err(|_| refuse("unknown", format!("no space {target} here")))?;
         if row.parent.as_ref().map(|p| p.space.as_str()) != Some(caller) {
@@ -1011,6 +1066,37 @@ impl Core {
         };
         let text = |v: Option<String>| v.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
         let (model, effort) = (text(req.model), text(req.effort));
+        // On another device: forked from this space's state, run there,
+        // steered from here like a local one (docs/spaces.md "Sub-spaces
+        // on other devices").
+        if let Some(device) = text(req.device.clone()) {
+            if self.fleet_hosts_local(&me.id).await {
+                return Err(refuse(
+                    "hosted",
+                    "this space runs here for another device: it can't start sub-spaces on \
+                     other devices",
+                ));
+            }
+            let max_children = self
+                .space_limit(MAX_CHILDREN_KEY, &me, DEFAULT_MAX_CHILDREN)
+                .await;
+            self.check_children(&me, max_children).await?;
+            return self
+                .sub_space_start_remote(
+                    &me,
+                    &device,
+                    crate::usecases::space_remote::RemoteStart {
+                        goal: goal.to_string(),
+                        project: text(req.project),
+                        mode,
+                        agent,
+                        model,
+                        effort,
+                        depth,
+                    },
+                )
+                .await;
+        }
         // On the parent's agent, model and effort unless named; checked
         // before a person is asked (hosted) or a slot is counted.
         let pick = self
@@ -1072,31 +1158,11 @@ impl Core {
             .await;
         // Counted and created under one lock: two starts can't both pass.
         let _start = self.0.sub_spaces.start_lock.lock().await;
-        let all = self.local_spaces(None).await.map_err(failed)?;
-        let mut children = 0;
-        for s in all
-            .iter()
-            .filter(|s| s.status != SpaceStatus::Archived)
-            .filter(|s| s.parent.as_ref().is_some_and(|p| p.space == me.id))
-        {
-            // A merged (done) child no longer counts, like an archived
-            // one — unless something is still going on in it: a turn, a
-            // queued message, turns after the merge, live sub-spaces of
-            // its own (docs/spaces.md §7 "Merged is not archived").
-            if s.done_at.is_some() && self.space_unsettled(s, &all, false).await.is_none() {
-                continue;
-            }
-            children += 1;
-        }
-        if children >= max_children as usize {
-            return Err(refuse(
-                "children",
-                format!(
-                    "a space has at most {max_children} live sub-spaces; wait for one and \
-                     space_merge it (or have it archived), or do the work here"
-                ),
-            ));
-        }
+        self.check_children(&me, max_children).await?;
+        // Forked from the parent's state, not the base: its worktree as
+        // it is now, HEAD and uncommitted edits as one commit (docs/spaces.md
+        // "Sub-spaces fork from the parent's state").
+        let fork = self.fork_point(&me).await?;
         let space = self
             .create_space_with(
                 CreateSpaceRequest {
@@ -1117,6 +1183,7 @@ impl Core {
                         space: me.id.clone(),
                         depth,
                     }),
+                    fork,
                     ..Default::default()
                 },
             )
@@ -1124,6 +1191,68 @@ impl Core {
             .map_err(failed)?;
         tracing::info!(space = %space.id, parent = %me.id, depth, "started a sub-space");
         Ok(item(&space, Some(&me)))
+    }
+
+    /// Refuses a start when `me` has `max_children` live sub-spaces:
+    /// every child not archived, a merged (done) one only while something
+    /// still goes on in it. Local and remote ones count alike.
+    async fn check_children(&self, me: &Space, max_children: u32) -> Result<(), SpaceToolError> {
+        let all = self.local_spaces(None).await.map_err(failed)?;
+        let mut children = 0;
+        let mirrors = self
+            .list_spaces(None)
+            .await
+            .map_err(failed)?
+            .into_iter()
+            .filter(|s| s.remote.is_some());
+        for s in all
+            .iter()
+            .cloned()
+            .chain(mirrors)
+            .filter(|s| s.status != SpaceStatus::Archived)
+            .filter(|s| s.parent.as_ref().is_some_and(|p| p.space == me.id))
+        {
+            // A merged (done) child no longer counts, like an archived
+            // one — unless something is still going on in it: a turn, a
+            // queued message, turns after the merge, live sub-spaces of
+            // its own (docs/spaces.md §7 "Merged is not archived").
+            if s.done_at.is_some() && self.space_unsettled(&s, &all, false).await.is_none() {
+                continue;
+            }
+            children += 1;
+        }
+        if children >= max_children as usize {
+            return Err(refuse(
+                "children",
+                format!(
+                    "a space has at most {max_children} live sub-spaces; wait for one and \
+                     space_merge it (or have it archived), or do the work here"
+                ),
+            ));
+        }
+        Ok(())
+    }
+
+    /// The commit a sub-space of `me` starts from: `me`'s worktree as it
+    /// is now (`HEAD` plus uncommitted edits). `None` when it has no
+    /// worktree to snapshot (it starts from the base, as before).
+    async fn fork_point(&self, me: &Space) -> Result<Option<theodore_domain::Sha>, SpaceToolError> {
+        if me.worktree.is_empty() {
+            return Ok(None);
+        }
+        match self
+            .0
+            .deps
+            .git
+            .space_snapshot(Path::new(&me.worktree))
+            .await
+        {
+            Ok(sha) => Ok(Some(sha)),
+            Err(e) => Err(refuse(
+                "failed",
+                format!("couldn't snapshot this space to fork from: {e}"),
+            )),
+        }
     }
 
     /// `space_send`: to any other local space (a child or not), marked as
@@ -1142,6 +1271,11 @@ impl Core {
         mode: Option<&str>,
     ) -> Result<LocalSpaceItem, SpaceToolError> {
         let me = self.sub_space_steer(caller, turn).await?;
+        if let Some(remote) = self.own_remote_child(&me, target).await {
+            return self
+                .remote_child_send(&me, turn, remote, message, mode)
+                .await;
+        }
         let acting = self.acting_for(&me.id).await;
         let child = self.other_local_space(&me, acting.as_ref(), target).await?;
         if message.trim().is_empty() {
@@ -1247,6 +1381,13 @@ impl Core {
     ) -> Result<LocalSpaceItem, SpaceToolError> {
         let me = self.sub_space_steer(caller, turn).await?;
         let child = self.own_descendant(caller, target).await?;
+        if child.remote.is_some() {
+            // On another device: its host stops the turn.
+            self.fleet_stop_req(&child.id)
+                .await
+                .map_err(|e| refuse("device", e.for_agent().user_message()))?;
+            return self.remote_item(&child.id, &me).await;
+        }
         self.space_stop(&child.id).await.map_err(failed)?;
         let row = self.space_row(&child.id).await.map_err(failed)?;
         Ok(item(&row, Some(&me)))
@@ -1368,6 +1509,9 @@ impl Core {
         let caller = me.id.as_str();
         let _merge = self.0.sub_spaces.merge_lock.lock().await;
         let child = self.own_child(caller, target).await?;
+        if child.remote.is_some() {
+            return self.merge_remote_child_into(me, &child, viewer).await;
+        }
         let setting_up = child
             .setup
             .as_ref()
@@ -1450,46 +1594,16 @@ impl Core {
             "merged a sub-space into its parent"
         );
         let row = self.space_row(&child.id).await.map_err(failed)?;
-        let note = if applied.conflicts.is_empty() {
-            format!(
-                "Applied to this space's worktree as uncommitted edits of this turn. Check the \
-                 result (run_check). {target} is now marked merged into this space."
-            )
-        } else {
-            format!(
-                "Applied to this space's worktree as uncommitted edits of this turn, but {} \
-                 file(s) changed on both sides and have conflict markers (<<<<<<< this space \
-                 … ======= … >>>>>>> {theirs}). Resolve them keeping what both sides meant, \
-                 then check the result (run_check). {target} is now marked merged into this \
-                 space.",
-                applied.conflicts.len()
-            )
-        };
-        Ok(LocalSpaceMerge {
-            space: item(&row, viewer),
-            from: from.0,
-            to: to.0,
-            additions: applied.files.iter().map(|f| f.additions).sum(),
-            deletions: applied.files.iter().map(|f| f.deletions).sum(),
-            files: applied
-                .files
-                .into_iter()
-                .map(|f| LocalMergedFile {
-                    path: f.path,
-                    additions: f.additions,
-                    deletions: f.deletions,
-                })
-                .collect(),
-            conflicts: applied.conflicts,
-            note,
-        })
+        Ok(merge_report(
+            &row, viewer, target, &theirs, from, to, applied,
+        ))
     }
 
     /// `target`, when it sits under `caller`: a child, or a child's child
     /// and so on (`Space::parent` chain).
     async fn own_descendant(&self, caller: &str, target: &str) -> Result<Space, SpaceToolError> {
         let row = self
-            .space_row(target)
+            .space_row_any(target)
             .await
             .map_err(|_| refuse("unknown", format!("no space {target} here")))?;
         let mut up = row.parent.as_ref().map(|p| p.space.clone());
@@ -1504,7 +1618,7 @@ impl Core {
                 break;
             }
             up = self
-                .space_row(&id)
+                .space_row_any(&id)
                 .await
                 .ok()
                 .and_then(|s| s.parent.map(|p| p.space));
@@ -1534,6 +1648,9 @@ impl Core {
         let mut child = self.own_descendant(caller, target).await?;
         if child.status == SpaceStatus::Archived {
             return Ok(item(&child, Some(&me)));
+        }
+        if child.remote.is_some() {
+            return self.remote_child_archive_checked(&me, &child, force).await;
         }
         let setting_up = |c: &Space| {
             c.setup
@@ -1644,6 +1761,15 @@ impl Core {
     ) -> Result<LocalSpaceItem, SpaceToolError> {
         let me = self.sub_space_steer(caller, turn).await?;
         let child = self.own_descendant(caller, target).await?;
+        if child.remote.is_some() {
+            return Err(refuse(
+                "remote",
+                format!(
+                    "{target} runs on another device: unarchive it there (its archive left \
+                     this space's list)"
+                ),
+            ));
+        }
         if child.status != SpaceStatus::Archived {
             return Err(refuse("not_archived", format!("{target} isn't archived")));
         }
@@ -1675,7 +1801,7 @@ impl Core {
         loop {
             let mut rows = Vec::with_capacity(targets.len());
             for t in targets {
-                rows.push(self.space_row(t).await.map_err(failed)?);
+                rows.push(self.space_row_any(t).await.map_err(failed)?);
             }
             let done: Vec<String> = rows
                 .iter()

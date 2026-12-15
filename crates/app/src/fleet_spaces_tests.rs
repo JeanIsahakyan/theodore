@@ -999,6 +999,9 @@ mod queue;
 #[path = "fleet_files_tests.rs"]
 mod files;
 
+#[path = "space_remote_host_tests.rs"]
+mod remote_host;
+
 #[tokio::test]
 async fn list_spaces_lists_top_level_spaces_paged_and_read_space_names_the_sub_spaces() {
     let f = fixtures();

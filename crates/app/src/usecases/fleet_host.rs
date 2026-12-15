@@ -1173,7 +1173,24 @@ impl Core {
             .map_err(|why| refuse(codes::AGENT_UNAVAILABLE, why))?;
         // Its files first, in memory: they go into the worktree once it
         // exists, before the goal's turn (`fleet_write_pending_context`).
-        let files = self.fleet_fetch_attachments(&attachments).await?;
+        let mut files = self.fleet_fetch_attachments(&attachments).await?;
+        // The parent's state, when a space started this one: a git bundle
+        // among the files, taken in instead of written to `.context/`; the
+        // space starts on it (docs/fleet.md "Sub-spaces on another device").
+        let fork = match files
+            .iter()
+            .position(|f| f.name == theodore_fleet_protocol::FORK_BUNDLE_NAME)
+        {
+            Some(i) => {
+                let bundle = files.remove(i);
+                let tip = self
+                    .fleet_import_fork(&project_id, &remote, &bundle.bytes)
+                    .await?;
+                self.fleet_drop_blobs(&[bundle.blob_id]).await;
+                Some(tip)
+            }
+            None => None,
+        };
         // Marked hosted before its first turn starts: that turn's tools
         // must already be a hosted space's.
         let core = self.clone();
@@ -1202,6 +1219,7 @@ impl Core {
                 crate::usecases::spaces::NewSpaceExtras {
                     source,
                     issue,
+                    fork,
                     ..Default::default()
                 },
             )
