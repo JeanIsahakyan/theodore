@@ -199,7 +199,6 @@ impl Core {
             model_resolved: false,
             text_in_steps: false,
             run: None,
-            vote: None,
             effort: None,
             effort_resolved: false,
             mode: None,

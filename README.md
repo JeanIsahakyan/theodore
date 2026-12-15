@@ -156,7 +156,7 @@ All screenshots: [docs/screenshots](docs/screenshots/README.md).
   has **Manage skills…**.
 - A skill runs on the agent the panel's chip shows. Automatic runs (`review.auto_skills`) use the
   `agents.skills` list, one agent after another, and merge the findings.
-- A question can carry files (📎, paste or drop). Each reply has copy, vote, and **Report this**.
+- A question can carry files (📎, paste or drop). Each reply has copy and **Report this**.
 - A finding becomes a draft comment or a task, or gets a proposed fix attached.
 - Tasks: an agent edits inside the PR worktree.
   Accept commits and pushes (your own or a local PR) or drafts a suggestion (someone else's PR).
@@ -238,7 +238,7 @@ local folder:  Merge locally  ·  Keep as branch
   and report. Input and output are kept with the space (the newest 64 MB).
 - Hover a file in the chat for its diff in that turn.
 - The agent's status is the glasses mark on the space's sidebar row and tab, in the build's colour.
-- A message can carry files (📎, paste or drop). Each reply has copy, vote, and **Report this**.
+- A message can carry files (📎, paste or drop). Each reply has copy and **Report this**.
 - The project config's `setup` / `run` / `check` / `archive` commands run with the space; logs on
   the space page, **Open app** for the `run` command's port.
 - Undo the last turn: worktree and ref go back to the previous checkpoint.

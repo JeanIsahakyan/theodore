@@ -754,11 +754,6 @@ export type ChatMessage = {
 	 */
 	run?: string | null,
 	/**
-	 *  Your thumbs on an agent's reply; none until you vote, or after you
-	 *  take it back.
-	 */
-	vote?: MessageVote | null,
-	/**
 	 *  The effort the reply's run asked for, the setting's default applied;
 	 *  none: the CLI's default, on rows with `effort_resolved`.
 	 */
@@ -2278,9 +2273,6 @@ export type MergeSpaceResult = {
 
 export type MergeState = "clean" | "blocked" | "behind" | "dirty" | "unstable" | "unknown";
 
-/**  A thumbs up or down on an agent's reply. */
-export type MessageVote = "up" | "down";
-
 /**
  *  Mirroring into a local folder project ("Try in my folder" — some
  *  projects can't run from a separate worktree: fixed ports, one local
@@ -2876,12 +2868,6 @@ export type SetLinearTokenRequest = {
 	 *  Linear's `viewer` query before being stored.
 	 */
 	token: string | null,
-};
-
-/**  Sets the vote on a reply; `vote: None` takes it back. */
-export type SetMessageVoteRequest = {
-	message: string,
-	vote: MessageVote | null,
 };
 
 /**

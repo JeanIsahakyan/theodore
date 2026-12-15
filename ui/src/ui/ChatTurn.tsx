@@ -1,7 +1,7 @@
 /**
  * One look for every chat with an agent — the review's AI panel and a
  * space's chat: the scrolling log, the empty state, a message (yours as a
- * bubble on the right, the agent's under its tag with copy / vote), and
+ * bubble on the right, the agent's under its tag with copy), and
  * the live reply still being written. Each chat adds its own bits through
  * slots (file:line chips, undo, a turn's check); Stop is the composer's.
  */
@@ -11,8 +11,6 @@ import {
   Check,
   Copy,
   Flag,
-  ThumbsDown,
-  ThumbsUp,
 } from '@gravity-ui/icons';
 import { Alert, Button, Tooltip, Typography } from '@heroui/react';
 import { observer } from 'mobx-react-lite';
@@ -21,9 +19,7 @@ import type {
   Attachment,
   ChatMessage as Message,
   ChatNotice,
-  MessageVote,
 } from '../gen/contract';
-import { api } from '../core/api';
 import { useRootStore, useRootStoreOrNull } from '../stores/context';
 import { reportChat } from './reportChat';
 import { Md, rich } from '../highlight';
@@ -126,19 +122,14 @@ export function StalledHint() {
   );
 }
 
-/** Under an agent's reply: copy, its vote (kept on the reply; pressed again,
- *  taken back), (`onRetry`) ask again and (`onReport`) report a problem with
+/** Under an agent's reply: copy, (`onRetry`) ask again and (`onReport`) report a problem with
  *  it. */
 export function MessageActions({
   text,
-  vote,
-  onVote,
   onRetry,
   onReport,
 }: {
   text: string;
-  vote: MessageVote | null;
-  onVote: (vote: MessageVote | null) => void;
   onRetry?: () => void;
   onReport?: () => void;
 }) {
@@ -147,7 +138,6 @@ export function MessageActions({
     label: string,
     icon: ReactNode,
     onPress: () => void,
-    on = false,
   ) => (
     <Tooltip key={label}>
       <Button
@@ -155,7 +145,7 @@ export function MessageActions({
         size="sm"
         variant="ghost"
         aria-label={label}
-        className={`size-7 min-w-7 ${on ? 'text-foreground' : 'text-muted'}`}
+        className="size-7 min-w-7 text-muted"
         onPress={onPress}
       >
         {icon}
@@ -173,18 +163,6 @@ export function MessageActions({
           setCopied(true);
           setTimeout(() => setCopied(false), 1500);
         },
-      )}
-      {act(
-        'Helpful',
-        <ThumbsUp className="size-3.5" />,
-        () => onVote(vote === 'up' ? null : 'up'),
-        vote === 'up',
-      )}
-      {act(
-        'Not helpful',
-        <ThumbsDown className="size-3.5" />,
-        () => onVote(vote === 'down' ? null : 'down'),
-        vote === 'down',
       )}
       {onReport && act('Report this', <Flag className="size-3.5" />, onReport)}
       {onRetry && (
@@ -298,7 +276,7 @@ const PAUSED = 'paused for the restart';
 
 /** One stored message. Yours: a `UserBubble`. The agent's: its tag, a space
  *  turn's activity, the markdown reply, its chips and files, `after` (a turn's
- *  check), then how long it took, copy / vote and the files it changed. A run
+ *  check), then how long it took, copy and the files it changed. A run
  *  that failed shows why instead, with Retry when `onRetryFailed` is given. */
 /** Above a reply the CLI wrote on its own: what started it. */
 function fromTasksLabel(tasks: readonly string[]): string {
@@ -450,12 +428,6 @@ export function ChatMessage({
             {!m.failed && (
               <MessageActions
                 text={m.text}
-                vote={m.vote ?? null}
-                onVote={(vote) =>
-                  void api
-                    .setMessageVote({ message: m.id, vote })
-                    .catch(() => {})
-                }
                 onRetry={onAskAgain}
                 onReport={onReport}
               />
