@@ -75,3 +75,17 @@ describe('the composer paste warning', () => {
     expect(plan.text).toBe('$GITHUB_TOKEN and $ANTHROPIC_API_KEY');
   });
 });
+
+describe('sending a key from the phone', () => {
+  it('the way on is the redacted send; there is no raw one', async () => {
+    const { SEND_REDACTED } = await import('../src/ui/secretRules');
+    expect(SEND_REDACTED).toBe('Send with the key redacted');
+    const source = (await import('node:fs')).readFileSync(
+      new URL('../src/ui/SecretWarning.tsx', import.meta.url),
+      'utf8',
+    );
+    expect(source).toContain('SEND_REDACTED');
+    expect(source.toLowerCase()).not.toContain('send raw');
+    expect(source).not.toContain('Send anyway');
+  });
+});

@@ -149,7 +149,64 @@ export function withReferences(
   return out + text.slice(at);
 }
 
+/** `text` as the core will store it: each key-like string already `$NAME`
+ *  (the names are the suggested ones; the core picks free ones). */
+export function redactPreview(text: string): string {
+  const hits = findSecrets(text);
+  return hits.length ? withReferences(text, hits, uniqueNames(hits)) : text;
+}
+
 /** A valid variable name for a secret: `UPPER_SNAKE`, up to 64 characters. */
 export function validSecretName(name: string): boolean {
   return /^[A-Z_][A-Z0-9_]{0,63}$/.test(name);
+}
+
+// ── References to stored secrets in a message ──────────────────────────────
+
+/** Names this device has seen listed or stored: `$NAME` of one is a chip. */
+const knownNames = new Set<string>();
+
+/** Remembers `names` as secrets, so a `$NAME` of one renders as a chip. */
+export function noteSecretNames(names: Iterable<string>): void {
+  for (const n of names) knownNames.add(n);
+}
+
+/** What the names Theodore gives a key it takes out of a message, and the
+ *  usual ones for a credential, end in (`GITHUB_TOKEN_2`, `AWS_ACCESS_KEY_ID`):
+ *  `$HOME` and `$PATH` are not secrets. */
+const SECRET_NAME_HINT =
+  /(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|PAT|DSN|JWT|CREDENTIALS?)(?:_ID)?(?:_\d+)?$/;
+
+/** Whether `$name` in a message is a secret reference rather than an
+ *  ordinary shell variable. */
+export function isSecretRef(name: string): boolean {
+  return knownNames.has(name) || SECRET_NAME_HINT.test(name);
+}
+
+/** A piece of a message: plain text, or a reference to secret `name`. */
+export interface RefPart {
+  text: string;
+  /** Set for `$NAME` and the masked `••••$NAME`. */
+  name?: string;
+  /** The reference is the mask of a value (`••••$NAME`). */
+  masked?: boolean;
+}
+
+/** `text` split around its secret references (`$NAME`, `••••$NAME`), in
+ *  order; a `$HOME` or `$PATH` stays plain text. */
+export function splitSecretRefs(text: string): RefPart[] {
+  const parts: RefPart[] = [];
+  let at = 0;
+  for (const m of text.matchAll(/(••••)?\$([A-Z_][A-Z0-9_]{0,63})\b/g)) {
+    const name = m[2]!;
+    const masked = m[1] !== undefined;
+    if (!masked && !isSecretRef(name)) continue;
+    const start = m.index ?? 0;
+    if (start > at) parts.push({ text: text.slice(at, start) });
+    parts.push({ text: m[0], name, masked });
+    at = start + m[0].length;
+  }
+  if (at < text.length || parts.length === 0)
+    parts.push({ text: text.slice(at) });
+  return parts;
 }

@@ -1318,6 +1318,8 @@ const SpaceComposer = observer(function SpaceComposer({
   // until it's stored as a secret, edited out or sent anyway.
   const secretHits = useMemo(() => findSecrets(text), [text]);
   const [secretOk, setSecretOk] = useState<string | null>(null);
+  // The text sent raw, after the second confirmation: this one only.
+  const [rawOk, setRawOk] = useState<string | null>(null);
   const holdSecret = secretHits.length > 0 && secretOk !== text;
   const send = (now = false) => {
     const t = text.trim();
@@ -1377,7 +1379,13 @@ const SpaceComposer = observer(function SpaceComposer({
         attachments: attached.length ? attached.map((a) => a.id) : null,
         mentions: mentioned.length ? mentioned.map((m) => m.space) : null,
       },
-      { now, agent, attachments: attached, mentions: mentioned },
+      {
+        now,
+        agent,
+        attachments: attached,
+        mentions: mentioned,
+        raw: secretHits.length > 0 && rawOk === text,
+      },
     ).catch(() => {
       setText(t);
       attached.forEach(files.addSaved);
@@ -1442,7 +1450,15 @@ const SpaceComposer = observer(function SpaceComposer({
             hits={secretHits}
             canStore
             onReplace={setText}
-            onSendAnyway={() => setSecretOk(text)}
+            onSendRedacted={() => setSecretOk(text)}
+            onSendRaw={
+              remote
+                ? undefined
+                : () => {
+                    setSecretOk(text);
+                    setRawOk(text);
+                  }
+            }
           />
         )}
         {hint && (

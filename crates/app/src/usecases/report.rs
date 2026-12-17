@@ -87,10 +87,29 @@ impl ReportDrafts {
 /// link made inline code — a prompt-injected agent can't make the issue
 /// leak a secret or ping anyone the user didn't see.
 fn agent_prefill(title: String, description: String) -> (String, String) {
+    use crate::usecases::secret_mask::mask_text;
     let r = theodore_telemetry::issue::redactor();
+    let (title, description) = (mask_text(&title), mask_text(&description));
     let title = r.text(&title).replace(['\r', '\n'], " ");
     let description = theodore_telemetry::issue::quiet(&r.text(&description));
     (title, description)
+}
+
+/// `c` with every stored secret's value masked.
+fn mask_context(c: ChatContext) -> ChatContext {
+    use crate::usecases::secret_mask::mask_text;
+    ChatContext {
+        about: mask_text(&c.about),
+        rows: c
+            .rows
+            .into_iter()
+            .map(|(k, v)| (k, mask_text(&v)))
+            .collect(),
+        prompt: c.prompt.map(|t| mask_text(&t)),
+        reply: c.reply.map(|t| mask_text(&t)),
+        tools: c.tools.iter().map(|t| mask_text(t)).collect(),
+        error: c.error.map(|t| mask_text(&t)),
+    }
 }
 
 /// What a report says about its chat, read now.
@@ -276,7 +295,10 @@ impl Core {
         };
         let messages = self.report_messages(chat).await?;
         let found = self.find_turn(&stored, space, messages);
-        let context = self.chat_context(&stored, &found).await;
+        // A stored secret's value never goes into a report: not in the
+        // prompt (an old message may hold one), the reply, a tool call or an
+        // error — it reads `••••$NAME`.
+        let context = mask_context(self.chat_context(&stored, &found).await);
         Ok(ChatReport {
             context,
             run: found.run,
@@ -607,6 +629,30 @@ fn about_line(d: &ReportDraft, f: &Found) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_report_never_carries_a_stored_value() {
+        theodore_telemetry::redact::register_named_secret("REPORT_KEY", "report-secret-value-4455");
+        let masked = mask_context(ChatContext {
+            about: "turn".into(),
+            rows: vec![("Space error".into(), "bad report-secret-value-4455".into())],
+            prompt: Some("use report-secret-value-4455".into()),
+            reply: Some("it is report-secret-value-4455".into()),
+            tools: vec!["Bash echo report-secret-value-4455".into()],
+            error: Some("report-secret-value-4455".into()),
+        });
+        let all = format!("{masked:?}");
+        assert!(!all.contains("report-secret-value-4455"), "{all}");
+        assert!(all.contains("••••$REPORT_KEY"));
+        let (title, description) = agent_prefill(
+            "report-secret-value-4455 broke".into(),
+            "key report-secret-value-4455".into(),
+        );
+        assert!(
+            !title.contains("report-secret-value-4455")
+                && !description.contains("report-secret-value-4455")
+        );
+    }
+
     use super::*;
 
     #[test]

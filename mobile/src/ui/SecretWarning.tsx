@@ -1,23 +1,26 @@
 /**
  * Above the composer while the message holds something that looks like a
- * secret (docs/spaces.md "Secrets"): sent as is, it goes to the model and
- * stays in the chat. "Store as secret instead" takes the value out of the
+ * secret (docs/spaces.md "Secrets"): sent as is, it would go to the model and
+ * stay in the chat. "Store as secret instead" takes the value out of the
  * text (`$NAME` in its place) so it can't reach a draft or the history; it
  * goes sealed for the computer's device key, into its project's keychain.
+ * "Send with the key redacted" sends the message and the computer does the
+ * same before anything is saved; there is no way to send it raw from here.
  */
 import { StyleSheet, Text, View } from 'react-native';
 import { Button } from './native';
+import { SEND_REDACTED } from './secretRules';
 import type { SecretHit } from './secrets';
 import { usePalette } from './theme';
 
 export function SecretWarning({
   hits,
   onStore,
-  onSendAnyway,
+  onSendRedacted,
 }: {
   hits: readonly SecretHit[];
   onStore: () => void;
-  onSendAnyway: () => void;
+  onSendRedacted: () => void;
 }) {
   const p = usePalette();
   const kinds = [...new Set(hits.map((h) => h.kind))].join(', ');
@@ -27,9 +30,9 @@ export function SecretWarning({
         This looks like a secret ({kinds}).
       </Text>
       <Text style={[styles.hint, { color: p.muted }]}>
-        Sent as is, it goes to the model and stays in this chat’s history.
+        Sent as is, it would go to the model and stay in this chat’s history.
         {
-          ' Store it instead: it goes sealed to the computer’s keychain and the message gets a $NAME the agent can use.'
+          ' Store it instead, or send the message and the computer keeps the key in its keychain and puts a $NAME the agent can use in its place.'
         }
       </Text>
       <View style={styles.buttons}>
@@ -40,10 +43,10 @@ export function SecretWarning({
           onPress={onStore}
         />
         <Button
-          label="Send anyway"
+          label={SEND_REDACTED}
           variant="secondary"
           pill
-          onPress={onSendAnyway}
+          onPress={onSendRedacted}
         />
       </View>
     </View>

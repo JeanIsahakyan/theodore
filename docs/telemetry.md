@@ -260,6 +260,10 @@ the file included.
   (docs/spaces.md "Secrets") is registered with the redactor when stored or put in an
   environment and masked as `[redacted:secret]` wherever it appears, whatever its shape
   (`register_secret`, `scrub_secrets`; also on the space command logs and stored tool output).
+  A value registered with its name (`register_named_secret`) reads `••••$NAME` in what people and
+  the agent see (`mask_named`: the transcript, tool results, file previews, report contexts);
+  `[redacted:secret]` stays for logs and telemetry. A report (`report_problem`, "Report this")
+  never carries a value either way.
 - **Credential fields:** any field named or segmented `token`, `secret`, `password`,
   `authorization`, `cookie`, `code_verifier`, `api_key`, `credential(s)` → `[redacted]`.
 - **Content fields:** `diff`, `hunk(s)`, `patch`, `body`, `comment(s)`, `content(s)`,

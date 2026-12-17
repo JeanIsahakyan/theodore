@@ -108,6 +108,8 @@ import type {
   Space,
   SpaceBaseStatus,
   SpaceAnswerRequest,
+  SecretEntry,
+  SecretScope,
   SpaceSecretAnswer,
   SpaceFeedbackRequest,
   SpaceFixCiRequest,
@@ -396,6 +398,10 @@ export const api = {
   listSpaces: (project: string | null) =>
     call<Space[]>('list_spaces', { project }),
   spaceSend: (req: SpaceSendRequest) => call<string>('space_send', { req }),
+  /** A message holding a key, as typed, once: the composer asks twice
+   *  first. A space on another computer always redacts. */
+  spaceSendRaw: (req: SpaceSendRequest) =>
+    call<string>('space_send_raw', { req }),
   /** "Send now": into the running turn when it can take it, else queued. */
   spaceSendNow: (req: SpaceSendRequest) =>
     call<string>('space_send_now', { req }),
@@ -468,14 +474,24 @@ export const api = {
    *  isn't this one). */
   putSpaceSecret: (space: string, name: string, value: string) =>
     call<null>('put_space_secret', { space, name, value }),
-  /** The names of a project's saved secrets (never a value). */
-  listProjectSecrets: (project: string) =>
-    call<string[]>('list_project_secrets', { project }, true),
-  /** Adds or replaces a project secret. */
-  setProjectSecret: (project: string, name: string, value: string) =>
-    call<null>('set_project_secret', { project, name, value }),
-  deleteProjectSecret: (project: string, name: string) =>
-    call<null>('delete_project_secret', { project, name }),
+  /** The secrets that apply to a project (and a space): global, project
+   *  and space ones — names and scopes, never a value. */
+  listSecrets: (project: string, space: string | null = null) =>
+    call<SecretEntry[]>('list_secrets', { project, space }, true),
+  /** Adds or replaces a secret of a scope (`space` for the space scope). */
+  setSecret: (
+    scope: SecretScope,
+    project: string,
+    space: string | null,
+    name: string,
+    value: string,
+  ) => call<null>('set_secret', { scope, project, space, name, value }),
+  deleteSecret: (
+    scope: SecretScope,
+    project: string,
+    space: string | null,
+    name: string,
+  ) => call<null>('delete_secret', { scope, project, space, name }),
   /** "Mirror into `<folder>`": on fresh, or resuming a paused one. */
   mirrorSpace: (space: string) => call<Space>('mirror_space', { space }),
   /** "Sync now": re-syncs a mirrored space into its folder by hand. */

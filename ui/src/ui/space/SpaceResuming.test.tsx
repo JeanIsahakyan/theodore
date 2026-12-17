@@ -50,7 +50,9 @@ describe('SpaceResuming', () => {
       />,
     );
     expect(html).toContain('Paused for update · resuming…');
-    expect(resumingText({ kind: 'quit' })).toBe('Paused for restart · resuming…');
+    expect(resumingText({ kind: 'quit' })).toBe(
+      'Paused for restart · resuming…',
+    );
   });
 
   it('shows nothing once the turn runs again, or without a pause', () => {

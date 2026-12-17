@@ -77,7 +77,8 @@ async function render(s: Space) {
   transport.onCall('space_skills', () => []);
   transport.onCall('space_send', () => 'stored');
   transport.onCall('answer_space_secret', () => null);
-  transport.onCall('set_project_secret', () => null);
+  transport.onCall('set_secret', () => null);
+  transport.onCall('space_send_raw', () => 'stored-raw');
   transport.onCall('put_space_secret', () => null);
   setTransport(transport);
   const store = new RootStore();
@@ -194,10 +195,13 @@ describe('pasting a key into the composer', () => {
     expect((name as HTMLInputElement).value).toBe('GITHUB_TOKEN');
     await act(async () => q('.secret-store')!.click());
     await settle();
-    expect(
-      transport.calls.find((c) => c.cmd === 'set_project_secret'),
-    ).toMatchObject({
-      args: { project: 'github:acme/app', name: 'GITHUB_TOKEN', value: KEY },
+    expect(transport.calls.find((c) => c.cmd === 'set_secret')).toMatchObject({
+      args: {
+        scope: 'project',
+        project: 'github:acme/app',
+        name: 'GITHUB_TOKEN',
+        value: KEY,
+      },
     });
     // The message holds a reference, the key is gone from it.
     expect((box() as HTMLTextAreaElement).value).toBe(
@@ -210,15 +214,46 @@ describe('pasting a key into the composer', () => {
     expect(JSON.stringify(sends()[0])).not.toContain(KEY);
   });
 
-  it('Send anyway sends it as typed', async () => {
+  it('"Send with the key redacted" sends the message; the bubble shows $NAME', async () => {
     await render(space());
     await typeInto(box(), `key ${KEY}`);
-    await act(async () => q('.secret-send-anyway')!.click());
+    expect(q('.secret-send-anyway')).toBeNull();
+    await act(async () => q('.secret-send-redacted')!.click());
     await settle();
     expect(q('.secret-warning')).toBeNull();
     await act(async () => q('.chat-input button[aria-label="Send"]')!.click());
     await settle();
     expect(sends()).toHaveLength(1);
+    // Through the plain send: the core redacts, never the raw command.
+    expect(transport.calls.some((c) => c.cmd === 'space_send_raw')).toBe(false);
+    // What the chat shows meanwhile has no key in it.
+    expect(document.body.textContent).not.toContain(KEY);
+    expect(document.body.textContent).toContain('key $GITHUB_TOKEN');
+  });
+
+  it('"Send raw" needs a second confirmation, then sends it as typed once', async () => {
+    await render(space());
+    await typeInto(box(), `key ${KEY}`);
+    await act(async () => q('.secret-send-raw')!.click());
+    await settle();
+    // The first press only asks again; nothing is sent, the warning stays.
+    expect(q('.secret-raw-confirm')!.textContent).toContain('as typed');
+    expect(q('.secret-warning')).not.toBeNull();
+    expect(transport.calls.some((c) => c.cmd === 'space_send_raw')).toBe(false);
+    await act(async () => q('.secret-send-raw-cancel')!.click());
+    await settle();
+    expect(q('.secret-raw-confirm')).toBeNull();
+
+    await act(async () => q('.secret-send-raw')!.click());
+    await act(async () => q('.secret-send-raw-confirm-button')!.click());
+    await settle();
+    expect(q('.secret-warning')).toBeNull();
+    await act(async () => q('.chat-input button[aria-label="Send"]')!.click());
+    await settle();
+    const raw = transport.calls.filter((c) => c.cmd === 'space_send_raw');
+    expect(raw).toHaveLength(1);
+    expect(JSON.stringify(raw[0])).toContain(KEY);
+    expect(sends()).toHaveLength(0);
   });
 
   it('says nothing about ordinary messages', async () => {
@@ -229,6 +264,21 @@ describe('pasting a key into the composer', () => {
 });
 
 describe('pasting a key in a space on another device', () => {
+  it('has no "Send raw": that computer always redacts', async () => {
+    await render(
+      space({
+        remote: {
+          host: 'h1',
+          host_name: 'Studio Mac',
+          id: 'r1',
+        } as unknown as Space['remote'],
+      }),
+    );
+    await typeInto(box(), `deploy with ${KEY} please`);
+    expect(q('.secret-send-redacted')).not.toBeNull();
+    expect(q('.secret-send-raw')).toBeNull();
+  });
+
   it('stores it on that computer through put_space_secret', async () => {
     await render(
       space({
@@ -249,9 +299,7 @@ describe('pasting a key in a space on another device', () => {
     ).toMatchObject({
       args: { space: 's1', name: 'GITHUB_TOKEN', value: KEY },
     });
-    expect(transport.calls.some((c) => c.cmd === 'set_project_secret')).toBe(
-      false,
-    );
+    expect(transport.calls.some((c) => c.cmd === 'set_secret')).toBe(false);
     expect((box() as HTMLTextAreaElement).value).toBe(
       'deploy with $GITHUB_TOKEN please',
     );

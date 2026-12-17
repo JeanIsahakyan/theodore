@@ -162,12 +162,20 @@ export const commands = {
 	 *  isn't this one). Never logged: `op.run` logs the command, not its input.
 	 */
 	putSpaceSecret: (space: string, name: string, value: string) => typedError<null, CommandError>(__TAURI_INVOKE("put_space_secret", { space, name, value })),
-	/**  Settings: the names of a project's saved secrets (never a value). */
-	listProjectSecrets: (project: string) => typedError<string[], CommandError>(__TAURI_INVOKE("list_project_secrets", { project })),
-	/**  Settings: adds or replaces a project secret. */
-	setProjectSecret: (project: string, name: string, value: string) => typedError<null, CommandError>(__TAURI_INVOKE("set_project_secret", { project, name, value })),
-	/**  Settings: deletes a project secret. */
-	deleteProjectSecret: (project: string, name: string) => typedError<null, CommandError>(__TAURI_INVOKE("delete_project_secret", { project, name })),
+	/**
+	 *  Settings: the secrets that apply to a project (and a space) — global,
+	 *  project and space ones: names and scopes, never a value.
+	 */
+	listSecrets: (project: string, space: string | null) => typedError<SecretEntry[], CommandError>(__TAURI_INVOKE("list_secrets", { project, space })),
+	/**  Settings: adds or replaces a secret of a scope. */
+	setSecret: (scope: SecretScope, project: string, space: string | null, name: string, value: string) => typedError<null, CommandError>(__TAURI_INVOKE("set_secret", { scope, project, space, name, value })),
+	/**  Settings: deletes a secret of a scope. */
+	deleteSecret: (scope: SecretScope, project: string, space: string | null, name: string) => typedError<null, CommandError>(__TAURI_INVOKE("delete_secret", { scope, project, space, name })),
+	/**
+	 *  "Send raw": a message holding a key, as typed, once — the composer asks
+	 *  twice first. Never logged: `op.run` logs the command, not its input.
+	 */
+	spaceSendRaw: (req: SpaceSendRequest) => typedError<string, CommandError>(__TAURI_INVOKE("space_send_raw", { req })),
 	mirrorSpace: (space: string) => typedError<Space, CommandError>(__TAURI_INVOKE("mirror_space", { space })),
 	syncMirror: (space: string) => typedError<Space, CommandError>(__TAURI_INVOKE("sync_mirror", { space })),
 	unmirrorSpace: (req: UnmirrorSpaceRequest) => typedError<Space, CommandError>(__TAURI_INVOKE("unmirror_space", { req })),
@@ -2913,6 +2921,27 @@ export type SecretAsk = {
 	/**  Why the agent needs it, shown on the card. */
 	reason: string,
 };
+
+/**
+ *  One stored secret as Settings lists it: its name and scope, never its
+ *  value.
+ */
+export type SecretEntry = {
+	name: string,
+	scope: SecretScope,
+};
+
+/**
+ *  Whose a stored secret is (docs/spaces.md "Secrets"). A space's wins over
+ *  its project's, which wins over a global one of the same name.
+ */
+export type SecretScope =
+/**  One space only. */
+"space" |
+/**  Every space of the project. */
+"project" |
+/**  Every space of every project. */
+"global";
 
 /**
  *  One item a "Send to agent" sent, and the turn it went as — `Space::turns`
