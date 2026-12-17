@@ -1130,6 +1130,72 @@ pub async fn approve_space_plan(
         .await
 }
 
+/// The masked card of a `secret_request`: the value goes to the keychain,
+/// never into an operation log (`op.run` logs the command, not its input).
+#[tauri::command]
+#[specta::specta]
+pub async fn answer_space_secret(
+    op: crate::op::Op,
+    req: theodore_contract::SpaceSecretAnswer,
+    core: State<'_, Arc<dyn CoreApi>>,
+) -> Result<(), CommandError> {
+    op.run(async move { core.answer_space_secret(req).await })
+        .await
+}
+
+/// The composer's "Store as secret instead" in `space`: into the keychain of
+/// its project, on the computer the space runs on (sealed for it when that
+/// isn't this one). Never logged: `op.run` logs the command, not its input.
+#[tauri::command]
+#[specta::specta]
+pub async fn put_space_secret(
+    op: crate::op::Op,
+    space: String,
+    name: String,
+    value: String,
+    core: State<'_, Arc<dyn CoreApi>>,
+) -> Result<(), CommandError> {
+    op.run(async move { core.put_space_secret(space, name, value).await })
+        .await
+}
+
+/// Settings: the names of a project's saved secrets (never a value).
+#[tauri::command]
+#[specta::specta]
+pub async fn list_project_secrets(
+    project: String,
+    core: State<'_, Arc<dyn CoreApi>>,
+) -> Result<Vec<String>, CommandError> {
+    core.list_project_secrets(project).await
+}
+
+/// Settings: adds or replaces a project secret.
+#[tauri::command]
+#[specta::specta]
+pub async fn set_project_secret(
+    op: crate::op::Op,
+    project: String,
+    name: String,
+    value: String,
+    core: State<'_, Arc<dyn CoreApi>>,
+) -> Result<(), CommandError> {
+    op.run(async move { core.set_project_secret(project, name, value).await })
+        .await
+}
+
+/// Settings: deletes a project secret.
+#[tauri::command]
+#[specta::specta]
+pub async fn delete_project_secret(
+    op: crate::op::Op,
+    project: String,
+    name: String,
+    core: State<'_, Arc<dyn CoreApi>>,
+) -> Result<(), CommandError> {
+    op.run(async move { core.delete_project_secret(project, name).await })
+        .await
+}
+
 #[tauri::command]
 #[specta::specta]
 pub async fn answer_space_question(

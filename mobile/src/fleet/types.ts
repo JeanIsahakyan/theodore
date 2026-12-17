@@ -380,6 +380,24 @@ export interface FleetClient {
   unarchiveSpace(space: string): Promise<void>;
   /** One entry per question: chosen options, or one free text. */
   answer(space: string, askId: string, answers: string[][]): Promise<void>;
+  /**
+   * A value for a `secret_request` card of a followed space: sealed for the
+   * host's pinned key (`answer_secret`, docs/fleet.md "Secrets"), so the
+   * cloud relays ciphertext only. `save`: "Save to project" (the host's
+   * keychain), else "Use once". Never stored or logged here.
+   */
+  answerSecret(
+    space: string,
+    askId: string,
+    value: string,
+    save: boolean,
+  ): Promise<void>;
+  /**
+   * "Store as secret instead": a value with no card waiting, sealed for the
+   * host's pinned key (`put_secret`) and stored in its project's keychain.
+   * Never stored or logged here.
+   */
+  putSecret(space: string, name: string, value: string): Promise<void>;
   /** Pins exactly `publicKey` (refused if the cloud now lists another). */
   trust(deviceId: string, publicKey: string): Promise<void>;
   untrust(deviceId: string): Promise<void>;

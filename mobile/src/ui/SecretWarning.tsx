@@ -1,0 +1,58 @@
+/**
+ * Above the composer while the message holds something that looks like a
+ * secret (docs/spaces.md "Secrets"): sent as is, it goes to the model and
+ * stays in the chat. "Store as secret instead" takes the value out of the
+ * text (`$NAME` in its place) so it can't reach a draft or the history; it
+ * goes sealed for the computer's device key, into its project's keychain.
+ */
+import { StyleSheet, Text, View } from 'react-native';
+import { Button } from './native';
+import type { SecretHit } from './secrets';
+import { usePalette } from './theme';
+
+export function SecretWarning({
+  hits,
+  onStore,
+  onSendAnyway,
+}: {
+  hits: readonly SecretHit[];
+  onStore: () => void;
+  onSendAnyway: () => void;
+}) {
+  const p = usePalette();
+  const kinds = [...new Set(hits.map((h) => h.kind))].join(', ');
+  return (
+    <View style={styles.box} accessibilityRole="alert" testID="secret-warning">
+      <Text style={[styles.title, { color: p.warning }]}>
+        This looks like a secret ({kinds}).
+      </Text>
+      <Text style={[styles.hint, { color: p.muted }]}>
+        Sent as is, it goes to the model and stays in this chat’s history.
+        {
+          ' Store it instead: it goes sealed to the computer’s keychain and the message gets a $NAME the agent can use.'
+        }
+      </Text>
+      <View style={styles.buttons}>
+        <Button
+          label="Store as secret instead"
+          variant="primary"
+          pill
+          onPress={onStore}
+        />
+        <Button
+          label="Send anyway"
+          variant="secondary"
+          pill
+          onPress={onSendAnyway}
+        />
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  box: { gap: 6 },
+  title: { fontSize: 14, fontWeight: '600' },
+  hint: { fontSize: 12, lineHeight: 17 },
+  buttons: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+});

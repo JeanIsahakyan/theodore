@@ -12,6 +12,7 @@ import {
   ArrowLeft,
   Code,
   FileText,
+  Key,
   ListCheck,
   Sliders,
   Sparkles,
@@ -30,6 +31,7 @@ import { AI_KEYS, AI_TITLE, SOURCE_NOTE, effectiveOf } from '../Settings';
 import { ConfigEditor } from './ConfigEditor';
 import { ProjectLanguages } from './ProjectLanguages';
 import { ProjectSpaces } from './ProjectSpaces';
+import { ProjectSecrets } from './ProjectSecrets';
 import { ProjectAutomation } from '../automation/ProjectAutomation';
 
 export const SECTION_INFO: Record<
@@ -50,6 +52,11 @@ export const SECTION_INFO: Record<
     title: 'Spaces',
     sub: 'The commands this project’s spaces run, and its own limits and auto-archive.',
     icon: <Sparkles />,
+  },
+  secrets: {
+    title: 'Secrets',
+    sub: 'The keys and tokens saved for this project: names only, never values.',
+    icon: <Key />,
   },
   automation: {
     title: 'Automation',
@@ -285,6 +292,8 @@ export const ProjectSettingsPage = observer(function ProjectSettingsPage({
               <ProjectLanguages key={project.id} project={project} />
             ) : section === 'spaces' ? (
               <ProjectSpaces key={project.id} project={project} />
+            ) : section === 'secrets' ? (
+              <ProjectSecrets key={project.id} project={project} />
             ) : section === 'automation' ? (
               <ProjectAutomation key={project.id} project={project} />
             ) : (

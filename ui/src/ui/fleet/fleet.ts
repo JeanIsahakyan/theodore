@@ -222,3 +222,19 @@ export function confirmAction(c: FleetConfirm): string {
       return `merge a sub-space into ${space}`;
   }
 }
+
+/** A `secret_request` of a space on another device reaches here as one
+ *  question with no options (an `ask_user` has 2 to 4) whose text is
+ *  `NAME: reason`: answered with a masked card, the value sealed for that
+ *  device's key (docs/fleet.md "Secrets"). */
+export function isSecretNotice(questions: { options: string[] }[]): boolean {
+  return questions.length === 1 && questions[0]!.options.length === 0;
+}
+
+/** The variable and the reason of a secret question's text. */
+export function secretOf(text: string): { name: string; reason: string } {
+  const i = text.indexOf(': ');
+  return i < 0
+    ? { name: text.trim(), reason: '' }
+    : { name: text.slice(0, i).trim(), reason: text.slice(i + 2).trim() };
+}

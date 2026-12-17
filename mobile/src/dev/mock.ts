@@ -744,6 +744,18 @@ export function createMock(options: MockOptions = {}): Mock {
         questions: s.questions.filter((q) => q.askId !== askId),
       }));
     },
+    async answerSecret(space, askId, _value, save) {
+      // The value is never passed on: not to the call log either.
+      await call('answerSecret', space, askId, save);
+      patchSpace(space, { question: null, status: 'running' });
+      useFleetState.setState((s) => ({
+        questions: s.questions.filter((q) => q.askId !== askId),
+      }));
+    },
+    async putSecret(space, name, _value) {
+      // The value is never passed on: not to the call log either.
+      await call('putSecret', space, name);
+    },
     async trust(deviceId, publicKey) {
       await call('trust', deviceId, publicKey);
       useFleetState.setState((s) => ({

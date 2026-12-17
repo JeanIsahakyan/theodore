@@ -9,6 +9,8 @@ import {
   confirmAction,
   isAnswered,
   isClient,
+  isSecretNotice,
+  secretOf,
   kindLabel,
   lastSeenLabel,
   modesUpTo,
@@ -203,5 +205,21 @@ describe('auto mode', () => {
       'Its key is held by the Theodore cloud: with auto on, the cloud could make this computer edit without you.',
     );
     expect(autoWarning('full')).toContain('edit and run commands without you');
+  });
+});
+
+describe('a secret_request from another device', () => {
+  it('arrives as a question with no options: NAME: reason, answered with a masked card', () => {
+    expect(isSecretNotice([{ options: [] }])).toBe(true);
+    expect(secretOf('STRIPE_API_KEY: to call Stripe: live')).toEqual({
+      name: 'STRIPE_API_KEY',
+      reason: 'to call Stripe: live',
+    });
+    expect(secretOf('STRIPE_API_KEY')).toEqual({
+      name: 'STRIPE_API_KEY',
+      reason: '',
+    });
+    expect(isSecretNotice([{ options: ['a', 'b'] }])).toBe(false);
+    expect(isSecretNotice([])).toBe(false);
   });
 });

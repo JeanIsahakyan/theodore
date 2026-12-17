@@ -12,8 +12,8 @@ import {
 } from '../src/automation/source';
 
 describe('start_space source (protocol 15)', () => {
-  it('speaks protocol 15', () => {
-    expect(PROTOCOL_VERSION).toBe(15);
+  it('speaks protocol 15 or newer', () => {
+    expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(15);
   });
 
   it('routes both vectors as starts', () => {

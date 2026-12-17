@@ -5290,3 +5290,6 @@ async fn a_start_with_a_bad_source_is_refused_before_anything_runs() {
 
 #[path = "automation_tests.rs"]
 mod automation;
+
+#[path = "fleet_secrets_tests.rs"]
+mod secrets;

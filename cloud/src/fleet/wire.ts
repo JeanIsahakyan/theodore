@@ -176,6 +176,9 @@ export const V14 = 14;
 /** Protocol 15: the `cloud` device (kind, `DeviceInfo.cloud`), shard
  *  hellos (`Hello.shard`) and `StartSpace.machine` (docs/cloud-spaces.md). */
 export const V15 = 15;
+/** Protocol 16: `answer_secret` (a secret value sealed for the host's key;
+ *  docs/fleet.md "Secrets"). */
+export const V16 = 16;
 
 /** A cloud space id as an origin makes them (`rs_<uuid>`). */
 export const SPACE_ID = /^rs_[0-9A-Za-z-]{1,64}$/;
@@ -213,6 +216,7 @@ export function protocolFor(op: string): number {
   if (op === 'confirm' || op === 'set_mcp_auto') return V6;
   if (archives(op)) return V9;
   if (op === 'queued_message') return V10;
+  if (op === 'answer_secret' || op === 'put_secret') return V16;
   return onAnySpace(op) ? V7 : MIN_PROTOCOL_VERSION;
 }
 
@@ -663,6 +667,8 @@ export interface Routing {
     | 'send'
     | 'stop'
     | 'answer'
+    | 'answer_secret'
+    | 'put_secret'
     | 'confirm'
     | 'set_mcp_auto'
     | AnySpaceOp
@@ -690,6 +696,21 @@ function parseBody(body: string, what: string): Obj {
   return obj(v, what);
 }
 
+/**
+ * `answer_secret`: bounds only. The cloud never opens it (it can't: the key
+ * is the host's) and never reads more than its shape; the value isn't in
+ * any log line, error or stored column of the cloud but as these opaque
+ * strings inside the signed body.
+ */
+function sealedSecret(op: Obj, hasSave = true): void {
+  if (hasSave) bool(op, 'save');
+  const s = obj(op.sealed, 'sealed');
+  str(s, 'eph_pk', 64);
+  str(s, 'nonce', 64);
+  // 16 KiB value + length prefix + padding + tag, in base64.
+  str(s, 'ciphertext', 24_000);
+}
+
 export function peekRequest(body: string): Routing {
   const o = parseBody(body, 'request body');
   const op = obj(o.op, 'op');
@@ -698,6 +719,8 @@ export function peekRequest(body: string): Routing {
     'send',
     'stop',
     'answer',
+    'answer_secret',
+    'put_secret',
     'confirm',
     'set_mcp_auto',
     ...ANY_SPACE_OPS,
@@ -718,6 +741,11 @@ export function peekRequest(body: string): Routing {
     op.machine !== null
   ) {
     oneOf(op, 'machine', MACHINE_SIZES);
+  }
+  if (kind === 'answer_secret') sealedSecret(op);
+  if (kind === 'put_secret') {
+    str(op, 'name', 128);
+    sealedSecret(op, false);
   }
   if (kind === 'confirm') {
     str(op, 'confirm_id');
@@ -740,7 +768,8 @@ export function peekRequest(body: string): Routing {
     space: onSpace ? str(op, 'space') : '',
     parent: kind === 'start_space' ? optStr(op, 'parent') : null,
     depth: kind === 'start_space' ? uint(op, 'depth') : 0,
-    ask_id: kind === 'answer' ? str(op, 'ask_id') : null,
+    ask_id:
+      kind === 'answer' || kind === 'answer_secret' ? str(op, 'ask_id') : null,
   };
 }
 

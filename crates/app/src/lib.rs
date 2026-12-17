@@ -105,6 +105,8 @@ mod space_queue_tests;
 #[cfg(test)]
 mod space_restart_tests;
 #[cfg(test)]
+mod space_secrets_tests;
+#[cfg(test)]
 mod space_source_tests;
 #[cfg(test)]
 mod space_tasks_tests;

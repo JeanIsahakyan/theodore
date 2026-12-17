@@ -7,6 +7,7 @@ import {
   capMode,
   emptyDraft,
   isAnswered,
+  isSecretNotice,
   mergeLines,
   modeRows,
   modesUpTo,
@@ -290,5 +291,15 @@ describe('who a question is from', () => {
     });
     expect(questionFrom(q, [titled])).toBe('mac-A · Red or blue color file');
     expect(questionFrom(q, [])).toBe('mac-A · ask-me-red-or-blue');
+  });
+});
+
+describe('a secret_request on this device', () => {
+  it('is a question with no options: shown, never answered here', () => {
+    expect(isSecretNotice([{ options: [] }])).toBe(true);
+    expect(isSecretNotice([{ options: ['a', 'b'] }])).toBe(false);
+    expect(isSecretNotice([{ options: [] }, { options: ['a', 'b'] }])).toBe(
+      false,
+    );
   });
 });

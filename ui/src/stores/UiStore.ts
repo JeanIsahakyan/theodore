@@ -54,7 +54,7 @@ export type SettingsPage =
 /** A project's own settings: its own menu, outside Settings. `spaces`: its
  *  config as it applies and its overrides of the space settings. */
 export type ProjectSettingsSection =
-  'general' | 'languages' | 'spaces' | 'automation' | 'config';
+  'general' | 'languages' | 'spaces' | 'secrets' | 'automation' | 'config';
 
 export interface ContextMenuState {
   x: number;

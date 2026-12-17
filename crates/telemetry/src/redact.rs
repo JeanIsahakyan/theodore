@@ -148,6 +148,64 @@ fn max_len_for(name: &str) -> usize {
     }
 }
 
+/// Values Theodore holds as secrets (docs/spaces.md "Secrets"): masked
+/// wherever they show up, whatever their format. Process-wide, in memory
+/// only; a value is registered when it's stored or put in an environment.
+static KNOWN_SECRETS: std::sync::RwLock<Vec<String>> = std::sync::RwLock::new(Vec::new());
+
+/// Shorter values are not registered: they'd mask ordinary words.
+const MIN_KNOWN_SECRET: usize = 6;
+
+/// Masks `value` from now on in every record, log line and report.
+pub fn register_secret(value: &str) {
+    if value.len() < MIN_KNOWN_SECRET {
+        return;
+    }
+    let mut known = KNOWN_SECRETS.write().unwrap_or_else(|p| p.into_inner());
+    if !known.iter().any(|k| k == value) {
+        known.push(value.to_string());
+        // Longest first: a value that contains another is masked whole.
+        known.sort_by_key(|k| std::cmp::Reverse(k.len()));
+    }
+}
+
+/// Stops masking `value` (the secret was deleted or replaced).
+pub fn forget_secret(value: &str) {
+    KNOWN_SECRETS
+        .write()
+        .unwrap_or_else(|p| p.into_inner())
+        .retain(|k| k != value);
+}
+
+fn mask_known(s: &str) -> Cow<'_, str> {
+    let known = KNOWN_SECRETS.read().unwrap_or_else(|p| p.into_inner());
+    let mut out = Cow::Borrowed(s);
+    for k in known.iter() {
+        if out.contains(k.as_str()) {
+            out = Cow::Owned(out.replace(k.as_str(), "[redacted:secret]"));
+        }
+    }
+    out
+}
+
+/// `s` with the registered secret values masked; nothing else changes.
+pub fn mask_registered(s: &str) -> String {
+    mask_known(s).into_owned()
+}
+
+/// Secrets only, in free text: the registered values and the known token
+/// shapes. For text that isn't a record (a command's output on its way to
+/// the agent); [`Redactor::text`] does this and more.
+pub fn scrub_secrets(s: &str) -> String {
+    let mut out = mask_known(s);
+    for (re, with) in SECRET_PATTERNS.iter() {
+        if re.is_match(&out) {
+            out = Cow::Owned(re.replace_all(&out, *with).into_owned());
+        }
+    }
+    out.into_owned()
+}
+
 /// `(pattern, replacement)`, applied in order to every string.
 static SECRET_PATTERNS: LazyLock<Vec<(Regex, &'static str)>> = LazyLock::new(|| {
     let p = |re: &str, with: &'static str| (Regex::new(re).expect("valid redaction regex"), with);
@@ -268,7 +326,7 @@ impl Redactor {
 
     /// Secrets, emails and the home directory in free text.
     pub fn text(&self, s: &str) -> String {
-        let mut out: Cow<str> = Cow::Borrowed(s);
+        let mut out: Cow<str> = mask_known(s);
         for (re, with) in SECRET_PATTERNS.iter() {
             if re.is_match(&out) {
                 out = Cow::Owned(re.replace_all(&out, *with).into_owned());
@@ -481,6 +539,24 @@ mod tests {
         ] {
             assert_eq!(r.text(input), want, "{input}");
         }
+    }
+
+    #[test]
+    fn registered_values_are_masked_whatever_their_shape() {
+        register_secret("hunter2-but-longer");
+        assert_eq!(
+            r().text("login with hunter2-but-longer ok"),
+            "login with [redacted:secret] ok"
+        );
+        assert_eq!(
+            scrub_secrets("x hunter2-but-longer y"),
+            "x [redacted:secret] y"
+        );
+        forget_secret("hunter2-but-longer");
+        assert_eq!(r().text("hunter2-but-longer"), "hunter2-but-longer");
+        // Too short to register: it would mask words.
+        register_secret("abc");
+        assert_eq!(r().text("abc"), "abc");
     }
 
     #[test]

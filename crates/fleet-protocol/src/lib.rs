@@ -28,6 +28,7 @@ use specta::Type;
 pub mod blob;
 pub mod draft;
 pub mod keys;
+pub mod secret;
 
 pub use blob::{BlobError, SealParams, open_blob, safe_attachment_name, seal_blob};
 pub use draft::{
@@ -35,10 +36,11 @@ pub use draft::{
     local_draft_key, open_draft, seal_draft,
 };
 pub use keys::{DeviceKey, KeyError, fingerprint, verify};
+pub use secret::{SealedSecret, SecretError, open_secret, put_ask_id, seal_secret};
 
 /// Protocol version sent in `hello`; the cloud refuses others with
 /// `fleet.version`.
-pub const PROTOCOL_VERSION: u32 = 15;
+pub const PROTOCOL_VERSION: u32 = 16;
 /// The oldest protocol the cloud still accepts (it hides `mobile` / `web`
 /// devices from protocol-3 connections and `mcp` ones from protocol < 5,
 /// whose `DeviceKind` can't read them; `confirm` / `confirm_dismissed` and
@@ -55,7 +57,8 @@ pub const PROTOCOL_VERSION: u32 = 15;
 /// (`draft_put`, `drafts_sync`, `drafts`, docs/fleet.md "Drafts") need
 /// protocol 14; a cloud device ([`DeviceKind::Cloud`], `machine`, `shard`)
 /// and a `start_space` with a `source` (automation, [`SpaceSource`]) need
-/// protocol 15).
+/// protocol 15; the `answer_secret` op ([`SealedSecret`], docs/fleet.md
+/// "Secrets") needs protocol 16).
 pub const MIN_PROTOCOL_VERSION: u32 = 3;
 /// Most earlier device ids one `adopt` may name.
 pub const MAX_ADOPT_PREVIOUS: usize = 10;
@@ -583,6 +586,28 @@ pub enum RemoteOp {
         ask_id: String,
         answers: Vec<Vec<String>>,
     },
+    /// A person's value for a `secret_request` card of `space` (protocol 16,
+    /// docs/fleet.md "Secrets"): sealed for the target's device key, so the
+    /// cloud relays ciphertext only. `save`: "Save to project" (the target's
+    /// keychain) or "Use once" (its memory). Never from an `mcp` device.
+    AnswerSecret {
+        space: RemoteSpaceId,
+        ask_id: String,
+        save: bool,
+        sealed: SealedSecret,
+    },
+    /// A person's value for a project secret with no card waiting
+    /// (protocol 16, docs/fleet.md "Secrets"): the composer's "Store as
+    /// secret instead". Sealed for the target's device key with
+    /// [`secret::put_ask_id`] as the question id; stored in the keychain of
+    /// `space`'s project on the target, as "Save to project". Counts as Edit;
+    /// never from an `mcp` device.
+    PutSecret {
+        space: RemoteSpaceId,
+        /// `UPPER_SNAKE`, as `secret_request` takes it.
+        name: String,
+        sealed: SealedSecret,
+    },
     /// A person's Allow or Deny, on a device the target delegates to, of a
     /// request from Claude via the cloud waiting on the target
     /// ([`RemoteConfirm::confirm_id`]). Never taken from an `mcp` device.
@@ -907,6 +932,8 @@ impl RemoteOp {
             | RemoteOp::Send { space, .. }
             | RemoteOp::Stop { space }
             | RemoteOp::Answer { space, .. }
+            | RemoteOp::AnswerSecret { space, .. }
+            | RemoteOp::PutSecret { space, .. }
             | RemoteOp::ArchiveSpace { space }
             | RemoteOp::UnarchiveSpace { space } => space,
             RemoteOp::Confirm { .. }
@@ -945,6 +972,7 @@ impl RemoteOp {
             RemoteOp::StartSpace { source, .. } if source.source.is_some() => 15,
             RemoteOp::Confirm { .. } | RemoteOp::SetMcpAuto { .. } => 6,
             RemoteOp::QueuedMessage { .. } => 10,
+            RemoteOp::AnswerSecret { .. } | RemoteOp::PutSecret { .. } => 16,
             RemoteOp::ArchiveSpace { .. } | RemoteOp::UnarchiveSpace { .. } => 9,
             RemoteOp::ReadFile { .. } => 8,
             _ if self.on_any_space() => 7,

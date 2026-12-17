@@ -193,6 +193,22 @@ pub(crate) fn ui_status(s: RemoteSpaceStatus) -> FleetSpaceStatus {
     }
 }
 
+/// What goes over the fleet of a waiting question. A `secret_request`
+/// travels as a question with no options (real ones have 2 to 4) whose text
+/// is `NAME: reason`: other devices show a masked card for it and answer with
+/// `answer_secret`, the value sealed for this device's key (docs/fleet.md
+/// "Secrets"). Never a value: there isn't one yet.
+pub(crate) fn wire_items(q: &theodore_contract::SpaceQuestion) -> Vec<SpaceQuestionItem> {
+    match &q.secret {
+        Some(s) => vec![SpaceQuestionItem {
+            question: format!("{}: {}", s.name, s.reason),
+            options: vec![],
+            multi: false,
+        }],
+        None => q.questions.clone(),
+    }
+}
+
 pub(crate) fn remote_questions(items: &[SpaceQuestionItem]) -> Vec<RemoteQuestion> {
     items
         .iter()
@@ -753,6 +769,55 @@ impl Core {
                     None => Ok(()),
                 }
             }
+            RemoteOp::AnswerSecret {
+                space,
+                ask_id,
+                sealed,
+                ..
+            } => {
+                // A person's value, never Claude via the cloud's.
+                if self.fleet_origin_mcp(pin) {
+                    return Err(refuse(
+                        codes::INVALID,
+                        "Claude via the cloud can't enter a secret",
+                    ));
+                }
+                sealed
+                    .validate()
+                    .map_err(|_| refuse(codes::INVALID, "the sealed secret is malformed"))?;
+                let local = self.fleet_hosted_local(space).ok_or_else(unknown)?;
+                if self.pending_secret(&local, ask_id).is_none() {
+                    return Err(refuse(
+                        codes::UNKNOWN_SPACE,
+                        "this request is no longer waiting",
+                    ));
+                }
+                Ok(())
+            }
+            RemoteOp::PutSecret {
+                space,
+                name,
+                sealed,
+            } => {
+                if self.fleet_origin_mcp(pin) {
+                    return Err(refuse(
+                        codes::INVALID,
+                        "Claude via the cloud can't enter a secret",
+                    ));
+                }
+                // Writes the keychain: as much as an edit.
+                if FleetMode::Edit > s.max_mode {
+                    return Err(above(FleetMode::Edit));
+                }
+                if let Some(why) = theodore_ports::invalid_secret_name(name) {
+                    return Err(refuse(codes::INVALID, why));
+                }
+                sealed
+                    .validate()
+                    .map_err(|_| refuse(codes::INVALID, "the sealed secret is malformed"))?;
+                self.fleet_hosted_local(space).ok_or_else(unknown)?;
+                Ok(())
+            }
             // A person's yes, or auto mode, never from Claude via the cloud
             // itself: its key is the cloud's.
             RemoteOp::Confirm { confirm_id, .. } => {
@@ -1080,6 +1145,57 @@ impl Core {
                     .await
                     .map(|()| serde_json::json!({}))
                     .map_err(app_refusal)
+                }
+                None => Err(refuse(codes::UNKNOWN_SPACE, "no such space on this device")),
+            },
+            RemoteOp::AnswerSecret {
+                space,
+                ask_id,
+                save,
+                sealed,
+            } => match self.fleet_hosted_local(&space) {
+                Some(local) => {
+                    // Opened with this device's own key, on the way into the
+                    // keychain; nothing of it is logged or replied.
+                    let key = self
+                        .fleet_key()
+                        .await
+                        .map_err(|e| refuse(codes::INTERNAL, e.to_string()))?;
+                    let value =
+                        theodore_fleet_protocol::open_secret(key.seed(), &space, &ask_id, &sealed)
+                            .map_err(|_| {
+                                refuse(codes::INVALID, "the secret doesn't open on this device")
+                            })?;
+                    self.store_secret_answer(&local, &ask_id, &value, save)
+                        .await
+                        .map(|()| serde_json::json!({}))
+                        .map_err(app_refusal)
+                }
+                None => Err(refuse(codes::UNKNOWN_SPACE, "no such space on this device")),
+            },
+            RemoteOp::PutSecret {
+                space,
+                name,
+                sealed,
+            } => match self.fleet_hosted_local(&space) {
+                Some(local) => {
+                    let key = self
+                        .fleet_key()
+                        .await
+                        .map_err(|e| refuse(codes::INTERNAL, e.to_string()))?;
+                    let value = theodore_fleet_protocol::open_secret(
+                        key.seed(),
+                        &space,
+                        &theodore_fleet_protocol::put_ask_id(&name),
+                        &sealed,
+                    )
+                    .map_err(|_| {
+                        refuse(codes::INVALID, "the secret doesn't open on this device")
+                    })?;
+                    self.put_space_secret(&local, &name, &value)
+                        .await
+                        .map(|()| serde_json::json!({}))
+                        .map_err(app_refusal)
                 }
                 None => Err(refuse(codes::UNKNOWN_SPACE, "no such space on this device")),
             },
@@ -1675,7 +1791,7 @@ impl Core {
                 asks.push(Outgoing::Resolved(old));
             }
             if let Some(q) = &space.question {
-                let questions = remote_questions(&q.questions);
+                let questions = remote_questions(&wire_items(q));
                 events.push(RemoteSpaceEvent::Question {
                     ask_id: q.id.clone(),
                     questions: questions.clone(),
@@ -1730,7 +1846,7 @@ impl Core {
                 ask_id: q.id.clone(),
                 space: remote.to_string(),
                 from: format!("{device_name} · {}", space_label(&space)),
-                questions: ui_questions(&remote_questions(&q.questions)),
+                questions: ui_questions(&remote_questions(&wire_items(q))),
                 via: None,
             });
             h.view = view.clone();
@@ -1900,7 +2016,7 @@ impl Core {
                     space: remote.clone(),
                     host_device: me.clone(),
                     from: format!("{device_name} · {}", space_label(&space)),
-                    questions: remote_questions(&q.questions),
+                    questions: remote_questions(&wire_items(q)),
                 })
                 .await;
             }

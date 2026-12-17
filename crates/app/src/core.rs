@@ -106,6 +106,10 @@ pub(crate) struct Inner {
     /// The window just came to the front: the inbox poller looks at once
     /// if its last look is not fresh.
     pub inbox_kick: std::sync::atomic::AtomicBool,
+    /// Test hook: counts the inbox poller's finished passes, so a test
+    /// waits for the poller's own tick instead of real time.
+    #[cfg(test)]
+    pub inbox_ticks: tokio::sync::watch::Sender<u64>,
     /// A rate-limit episode is going: the warning was logged, and the next
     /// one waits for a host read that gets through.
     pub rate_episode: std::sync::atomic::AtomicBool,
@@ -162,6 +166,9 @@ pub(crate) struct Inner {
     /// (`usecases::space_questions`).
     pub questions:
         std::sync::Mutex<HashMap<String, crate::usecases::space_questions::PendingQuestion>>,
+    /// Secrets given as "Use once", by space then variable name: in memory
+    /// only, gone when Theodore quits (`usecases::space_secrets`).
+    pub once_secrets: std::sync::Mutex<HashMap<String, std::collections::BTreeMap<String, String>>>,
     /// "My reports": what follows report issues (`Core::follow_reports`);
     /// `None` until the shell sets one, and for good in sandbox/fixtures.
     pub reports: std::sync::Mutex<Option<crate::usecases::reports::ReportsFollow>>,
@@ -227,6 +234,8 @@ impl Core {
             poll_plan: std::sync::Mutex::new(crate::poll_plan::PollPlan::default()),
             window_focused: std::sync::atomic::AtomicBool::new(true),
             inbox_kick: std::sync::atomic::AtomicBool::new(false),
+            #[cfg(test)]
+            inbox_ticks: tokio::sync::watch::channel(0).0,
             rate_episode: std::sync::atomic::AtomicBool::new(false),
             reconciled: std::sync::Mutex::new(HashMap::new()),
             login: Mutex::new(None),
@@ -247,6 +256,7 @@ impl Core {
             space_tasks: Default::default(),
             space_link_base: std::sync::Mutex::new(None),
             questions: std::sync::Mutex::new(HashMap::new()),
+            once_secrets: std::sync::Mutex::new(HashMap::new()),
             reports: std::sync::Mutex::new(None),
             report_drafts: Default::default(),
             fleet: Default::default(),

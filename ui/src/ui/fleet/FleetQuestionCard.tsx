@@ -4,10 +4,14 @@
 import { useState } from 'react';
 import { Button, Card, Input, TextField, ToggleButton } from '@heroui/react';
 import type { FleetQuestion } from '../../gen/contract';
+import { api } from '../../core/api';
 import { useRootStore } from '../../stores/context';
+import { SecretForm } from '../space/SecretCard';
 import {
   emptyDraft,
   isAnswered,
+  isSecretNotice,
+  secretOf,
   pickOption,
   toWireAnswers,
   typeOther,
@@ -38,6 +42,26 @@ export function FleetQuestionCard({
       })
       .finally(() => setBusy(false));
   };
+  if (isSecretNotice(question.questions)) {
+    const { name, reason } = secretOf(question.questions[0]?.question ?? '');
+    return (
+      <SecretForm
+        name={name}
+        reason={reason}
+        questionId={question.ask_id}
+        host={question.from}
+        className={`fleet-question fleet-secret ${className}`}
+        onSend={(value, save) =>
+          api.answerSpaceSecret({
+            space: question.space,
+            question: question.ask_id,
+            value,
+            save,
+          })
+        }
+      />
+    );
+  }
   return (
     <Card
       variant="secondary"
