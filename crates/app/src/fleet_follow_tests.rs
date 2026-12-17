@@ -481,6 +481,7 @@ async fn send_stop_answer_and_approve_go_to_the_host() {
         let rs = rs.clone();
         tokio::spawn(async move {
             core.space_send(SpaceSendRequest {
+                client_id: None,
                 space: rs,
                 text: "Go on".into(),
                 agent: Some(theodore_domain::AgentId::Codex),
@@ -496,6 +497,7 @@ async fn send_stop_answer_and_approve_go_to_the_host() {
     assert_eq!(
         answered(&f, &host, n).await,
         RemoteOp::Send {
+            client_id: None,
             space: rs.clone(),
             text: "Go on".into(),
             mode: Some(FleetMode::Plan),
@@ -509,6 +511,7 @@ async fn send_stop_answer_and_approve_go_to_the_host() {
     // Files can't go along: refused here, nothing sent.
     let with_files = core
         .space_send(SpaceSendRequest {
+            client_id: None,
             space: rs.clone(),
             text: "See this".into(),
             agent: None,
@@ -572,6 +575,7 @@ async fn send_stop_answer_and_approve_go_to_the_host() {
     assert_eq!(
         answered(&f, &host, n + 3).await,
         RemoteOp::Send {
+            client_id: None,
             space: rs.clone(),
             text: crate::usecases::space_plan::APPROVED_TEXT.into(),
             mode: Some(FleetMode::Edit),
@@ -970,4 +974,123 @@ async fn the_hosts_removal_of_a_followed_space_takes_its_tree() {
     mirror(&f, &host, &rs, 3, models::SPACE, &rs, Value::Null);
     wait_until("the space gone", || row(&f, models::SPACE, &rs).is_none()).await;
     assert!(sub_row(&f, &rs, "c1").is_none());
+}
+
+/// #341: the sender's id goes to the host with the message, and the
+/// host's row (mirrored back) keeps it, so the follower swaps its
+/// optimistic copy for the row by that id.
+#[tokio::test]
+async fn a_send_carries_its_client_id_and_the_mirrored_row_keeps_it() {
+    let f = fixtures();
+    let (core, _recv, host, rs) = following(&f).await;
+    mirrored(&f, &host, &rs, 1, "idle").await;
+    let n = requests(&f).len();
+    let sent = {
+        let core = core.clone();
+        let rs = rs.clone();
+        tokio::spawn(async move {
+            core.space_send(SpaceSendRequest {
+                client_id: Some("sending-7".into()),
+                space: rs,
+                text: "Hello".into(),
+                agent: None,
+                model: None,
+                mode: None,
+                attachments: None,
+                effort: None,
+                mentions: None,
+            })
+            .await
+        })
+    };
+    match answered(&f, &host, n).await {
+        RemoteOp::Send {
+            client_id, text, ..
+        } => {
+            assert_eq!(client_id.as_deref(), Some("sending-7"));
+            assert_eq!(text, "Hello");
+        }
+        other => panic!("not a send: {other:?}"),
+    }
+    sent.await.unwrap().unwrap();
+    // The host's row, with the id echoed: kept as it came, once.
+    let mut m = host_message(&rs, "m1", "Hello");
+    m["client_id"] = json!("sending-7");
+    mirror(&f, &host, &rs, 2, models::CHAT_MESSAGE, "m1", m);
+    wait_until("the echo", || {
+        row(&f, models::CHAT_MESSAGE, "m1").is_some_and(|r| r["client_id"] == json!("sending-7"))
+    })
+    .await;
+}
+
+/// #342: a space the cloud lists (`my_spaces`) that this device doesn't
+/// follow yet is followed at once: subscribed from 0, its row made from
+/// the host's mirror, without a restart.
+#[tokio::test]
+async fn a_listed_space_not_followed_yet_is_followed_and_shown() {
+    let f = fixtures();
+    let (core, _recv) = start(&f);
+    let host = DeviceKey::generate().unwrap();
+    connect(
+        &f,
+        &core,
+        false,
+        vec![summary(TARGET, &host, "mac1", vec![app_project()])],
+    )
+    .await;
+    trust(&core, TARGET).await;
+    let rs = "rs_listed".to_string();
+    let listed = |status| theodore_fleet_protocol::MySpace {
+        space: rs.clone(),
+        host_device: TARGET.into(),
+        origin_device: super::ME.replace("0001", "0009"),
+        name: Some("from the phone".into()),
+        mode: Some(FleetMode::Edit),
+        status,
+        last_seq: 3,
+        last_ms: 0,
+    };
+    let subs = |f: &Fixtures| {
+        f.fleet
+            .sent()
+            .iter()
+            .filter(|m| matches!(m, ClientMessage::Subscribe { space, since: 0 } if *space == rs))
+            .count()
+    };
+    f.fleet.push(theodore_ports::FleetInbound::Message(
+        theodore_fleet_protocol::ServerMessage::MySpaces {
+            list: vec![listed(None)],
+        },
+    ));
+    wait_until("subscribed", || subs(&f) == 1).await;
+    // Listed again (a refresh): not subscribed twice.
+    f.fleet.push(theodore_ports::FleetInbound::Message(
+        theodore_fleet_protocol::ServerMessage::MySpaces {
+            list: vec![listed(None)],
+        },
+    ));
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    assert_eq!(subs(&f), 1);
+    // The host's mirror makes the row, marked as running elsewhere and
+    // followed, not started here.
+    mirrored(&f, &host, &rs, 1, "idle").await;
+    let remote = space_here(&f, &rs).remote.expect("remote");
+    assert!(!remote.started_here);
+    assert_eq!(remote.host_name, "mac1");
+    // Archived on its host: never followed.
+    let gone = theodore_fleet_protocol::MySpace {
+        space: "rs_gone".into(),
+        status: Some(theodore_fleet_protocol::RemoteSpaceStatus::Stopped),
+        ..listed(None)
+    };
+    f.fleet.push(theodore_ports::FleetInbound::Message(
+        theodore_fleet_protocol::ServerMessage::MySpaces { list: vec![gone] },
+    ));
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    assert!(
+        !f.fleet
+            .sent()
+            .iter()
+            .any(|m| matches!(m, ClientMessage::Subscribe { space, .. } if space == "rs_gone"))
+    );
 }

@@ -26,7 +26,8 @@ import { SpaceMessage } from './SpaceMessage';
 import { BackgroundCallsContext } from '../backgroundCalls';
 import { runningCalls } from './backgroundTaskRows';
 import { QuestionCard } from './SpacePlan';
-import { spaceChatKey } from './spaces';
+import { SecretCard } from './SecretCard';
+import { remoteFilesNote, spaceChatKey } from './spaces';
 import { VirtualChat, type VirtualChatControl } from './VirtualChat';
 
 const EMPTY_SENDS: readonly SpaceSend[] = [];
@@ -43,17 +44,31 @@ export const SpaceLog = observer(function SpaceLog({
 }) {
   const store = useRootStore();
   // Queued messages wait under the running turn, in the order they send.
-  const stored = splitQueue([
+  const storedRows = [
     ...store.models.chatMessages.byPr(spaceChatKey(space.id)),
-  ]);
+  ];
+  const stored = splitQueue(storedRows);
+  // A row that carries the id one of your sends went with is that send,
+  // as soon as it is stored (a space on another device echoes it): the
+  // send is never shown beside it, and the row keeps the send's key.
+  const echoed = new Map<string, string>();
+  for (const m of storedRows) if (m.client_id) echoed.set(m.client_id, m.id);
   // What you just sent shows at once, last, until its row takes over.
-  const sends = store.ephemeral.spaceSends.get(space.id) ?? EMPTY_SENDS;
+  const sends = (
+    store.ephemeral.spaceSends.get(space.id) ?? EMPTY_SENDS
+  ).filter((s) => !echoed.has(s.key));
   const sending = sends.map((s) => sendingMessage(space.id, s));
   const sent = [...stored.sent, ...sending.filter((m) => !m.queued)];
   // Who asked this space what: shown between turns, never part of them.
   const notes = store.models.spaceNotes.byPr(spaceChatKey(space.id));
   const queued = [...stored.queued, ...sending.filter((m) => m.queued)];
-  const keyOf = (id: string) => store.ephemeral.turnKeys.get(id) ?? id;
+  const keyOfClient = new Map(
+    storedRows
+      .filter((m) => m.client_id)
+      .map((m) => [m.id, m.client_id!] as const),
+  );
+  const keyOf = (id: string) =>
+    store.ephemeral.turnKeys.get(id) ?? keyOfClient.get(id) ?? id;
   const turns = pairTurns(sent, keyOf);
   const run = space.status === 'running' ? space.run : null;
   // A turn whose check still runs has its reply stored already: its steps
@@ -86,13 +101,21 @@ export const SpaceLog = observer(function SpaceLog({
   const tail = (
     <>
       <QueuedMessages space={space} queued={queued} keyOf={keyOf} />
-      {asking && space.question && (
-        <QuestionCard
-          key={space.question.id}
-          space={space}
-          question={space.question}
-        />
-      )}
+      {asking &&
+        space.question &&
+        (space.question.secret ? (
+          <SecretCard
+            key={space.question.id}
+            space={space}
+            question={space.question}
+          />
+        ) : (
+          <QuestionCard
+            key={space.question.id}
+            space={space}
+            question={space.question}
+          />
+        ))}
     </>
   );
 
@@ -240,7 +263,11 @@ const SpaceLive = observer(function SpaceLive({
   // Before its run starts: the agent you picked for it.
   const sending = ephemeral.spaceSends.get(spaceId)?.find((s) => !s.queued);
   return (
-    <FilePreviewScope space={spaceId} reply={null}>
+    <FilePreviewScope
+      space={spaceId}
+      reply={null}
+      unreachable={space.remote ? remoteFilesNote(space.remote) : null}
+    >
       <ChatLive
         run={run}
         agent={run ? space.agent : (sending?.agent ?? space.agent)}

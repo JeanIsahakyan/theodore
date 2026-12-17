@@ -583,6 +583,7 @@ async fn theodore_errors_open_the_next_prompt_once() {
         .note_space_error(&s, "space.auto_archive_failed", "auto-archive failed: busy");
 
     let send = |text: &str| SpaceSendRequest {
+        client_id: None,
         space: s.id.clone(),
         text: text.into(),
         agent: None,

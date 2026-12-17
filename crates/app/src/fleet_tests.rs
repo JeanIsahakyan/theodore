@@ -791,6 +791,7 @@ async fn send_and_stop_steer_a_hosted_space() {
         &f,
         &origin,
         RemoteOp::Send {
+            client_id: None,
             space: "rs_1".into(),
             text: "go".into(),
             mode: Some(FleetMode::Run),
@@ -809,6 +810,7 @@ async fn send_and_stop_steer_a_hosted_space() {
         &f,
         &origin,
         RemoteOp::Send {
+            client_id: Some("sending-1".into()),
             space: "rs_1".into(),
             text: "next".into(),
             mode: None,
@@ -827,6 +829,21 @@ async fn send_and_stop_steer_a_hosted_space() {
     })
     .await;
     assert_eq!(space(&f, &local).status, SpaceStatus::Running);
+    // The host's row of the message keeps the sender's id (#341): what
+    // the follower replaces its optimistic copy by.
+    let rows = f
+        .store
+        .query(
+            models::CHAT_MESSAGE,
+            "pr",
+            &crate::usecases::spaces::space_chat_key(&local).0,
+        )
+        .unwrap();
+    assert!(
+        rows.iter()
+            .any(|r| r.data["text"] == "next" && r.data["client_id"] == "sending-1"),
+        "{rows:?}"
+    );
 
     let stopped = run(
         &f,
@@ -2351,6 +2368,7 @@ async fn a_claimed_request_is_checked_again_right_before_it_runs() {
         &f,
         &origin,
         RemoteOp::Send {
+            client_id: None,
             space: "rs_3".into(),
             text: "next".into(),
             mode: None,
@@ -2991,6 +3009,7 @@ async fn an_agent_reads_a_refusal_by_its_code_and_the_ui_by_its_words() {
         let space = made.space.clone();
         async move {
             core.fleet_send(theodore_contract::FleetSendRequest {
+                client_id: None,
                 space,
                 text: "again".into(),
                 mode: None,
@@ -4205,6 +4224,7 @@ async fn remote_picks_are_checked_against_what_the_host_lists_then_applied() {
     wait_until("idle", || space(&f, &local).status == SpaceStatus::Idle).await;
 
     let send = |agent: Option<&str>, model: Option<&str>, effort: Option<&str>| RemoteOp::Send {
+        client_id: None,
         space: "rs_1".into(),
         text: "next".into(),
         mode: None,
@@ -5267,3 +5287,6 @@ async fn a_start_with_a_bad_source_is_refused_before_anything_runs() {
 
 #[path = "automation_tests.rs"]
 mod automation;
+
+#[path = "fleet_secrets_tests.rs"]
+mod secrets;

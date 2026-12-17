@@ -583,6 +583,7 @@ impl Core {
                 .fleet_request(
                     &host,
                     RemoteOp::Send {
+                        client_id: req.client_id.clone(),
                         space: req.space.clone(),
                         text: req.text.clone(),
                         mode: req.mode.map(fleet_mode),
@@ -641,6 +642,108 @@ impl Core {
         if self.fleet().asks.remove(&req.ask_id).is_some() {
             self.emit(Ephemeral::FleetAskDismissed { ask_id: req.ask_id });
         }
+        Ok(())
+    }
+
+    /// A value for a secret card of a space on another device: sealed for the
+    /// host's pinned device key (`theodore-secret-v1`) and sent as
+    /// `answer_secret`, so the cloud relays ciphertext only. The value lives
+    /// in this call's stack and the sealed request; nothing is stored, logged
+    /// or put in an error here.
+    pub(crate) async fn fleet_answer_secret(
+        &self,
+        space: &str,
+        ask_id: &str,
+        value: &str,
+        save: bool,
+    ) -> AppResult<()> {
+        let value = value.trim();
+        if value.is_empty() {
+            return Err(AppError::Invalid("the value is empty".into()));
+        }
+        let host = self.fleet_host_of(space)?;
+        let pinned = self.fleet_pinned(&host).await.ok_or_else(|| {
+            AppError::Invalid(format!(
+                "device {host} isn't trusted on this device: trust it in Settings → Devices first"
+            ))
+        })?;
+        let sealed = theodore_fleet_protocol::seal_secret(&pinned.public_key, space, ask_id, value)
+            .map_err(|e| match e {
+                theodore_fleet_protocol::SecretError::TooLong => {
+                    AppError::Invalid("the value is too long".into())
+                }
+                _ => AppError::Invalid("couldn't seal the value for that computer".into()),
+            })?;
+        let rx = self
+            .fleet_request(
+                &host,
+                RemoteOp::AnswerSecret {
+                    space: space.to_string(),
+                    ask_id: ask_id.to_string(),
+                    save,
+                    sealed,
+                },
+                false,
+            )
+            .await?;
+        Self::fleet_await(rx, REPLY_WAIT)
+            .await
+            .map_err(FleetFail::for_ui)?;
+        if self.fleet().asks.remove(ask_id).is_some() {
+            self.emit(Ephemeral::FleetAskDismissed {
+                ask_id: ask_id.to_string(),
+            });
+        }
+        Ok(())
+    }
+
+    /// `put_secret`: [`fleet_answer_secret`](Self::fleet_answer_secret)'s
+    /// sibling for a value with no card waiting.
+    pub(crate) async fn fleet_put_secret(
+        &self,
+        space: &str,
+        name: &str,
+        value: &str,
+    ) -> AppResult<()> {
+        let value = value.trim();
+        if value.is_empty() {
+            return Err(AppError::Invalid("the value is empty".into()));
+        }
+        if let Some(why) = theodore_ports::invalid_secret_name(name) {
+            return Err(AppError::Invalid(why));
+        }
+        let host = self.fleet_host_of(space)?;
+        let pinned = self.fleet_pinned(&host).await.ok_or_else(|| {
+            AppError::Invalid(format!(
+                "device {host} isn't trusted on this device: trust it in Settings → Devices first"
+            ))
+        })?;
+        let sealed = theodore_fleet_protocol::seal_secret(
+            &pinned.public_key,
+            space,
+            &theodore_fleet_protocol::put_ask_id(name),
+            value,
+        )
+        .map_err(|e| match e {
+            theodore_fleet_protocol::SecretError::TooLong => {
+                AppError::Invalid("the value is too long".into())
+            }
+            _ => AppError::Invalid("couldn't seal the value for that computer".into()),
+        })?;
+        let rx = self
+            .fleet_request(
+                &host,
+                RemoteOp::PutSecret {
+                    space: space.to_string(),
+                    name: name.to_string(),
+                    sealed,
+                },
+                false,
+            )
+            .await?;
+        Self::fleet_await(rx, REPLY_WAIT)
+            .await
+            .map_err(FleetFail::for_ui)?;
         Ok(())
     }
 

@@ -105,6 +105,7 @@ async fn turn(f: &Fixtures, core: &Core, s: &Space, text: &str, head: &str) -> S
     f.agents.push_script(done("ok"));
     f.git.push_checkpoint(Sha::new(head));
     core.space_send(SpaceSendRequest {
+        client_id: None,
         space: s.id.clone(),
         text: text.into(),
         agent: None,

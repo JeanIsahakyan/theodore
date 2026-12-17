@@ -481,6 +481,35 @@ pub struct SpaceQuestion {
     /// 1–3, each with 2–4 options; "Other" is always offered too.
     pub questions: Vec<SpaceQuestionItem>,
     pub asked_at: Millis,
+    /// Set when this is a `secret_request`, not an `ask_user`: the card is a
+    /// masked field, answered with [`SpaceSecretAnswer`] on this computer
+    /// only (never through [`SpaceAnswerRequest`], never over the fleet).
+    #[serde(default)]
+    pub secret: Option<SecretAsk>,
+}
+
+/// What a `secret_request` asks for (docs/spaces.md "Secrets"). The value
+/// is never part of any type that reaches the transcript, the store or a
+/// log: it travels in [`SpaceSecretAnswer`] straight to the keychain.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct SecretAsk {
+    /// The environment variable it becomes: `UPPER_SNAKE`.
+    pub name: String,
+    /// Why the agent needs it, shown on the card.
+    pub reason: String,
+}
+
+/// Your value for a [`SecretAsk`]. Deliberately no `Debug`: it must not
+/// end up in a log by accident.
+#[derive(Clone, Serialize, Deserialize, Type)]
+pub struct SpaceSecretAnswer {
+    pub space: String,
+    /// `SpaceQuestion::id`.
+    pub question: String,
+    pub value: String,
+    /// "Save to project": keeps it in the keychain for the project's next
+    /// spaces too; otherwise "Use once": this space, until Theodore quits.
+    pub save: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -694,6 +723,12 @@ pub struct SpaceSendRequest {
     /// Other spaces mentioned (`@`, docs/spaces.md "Mentions"): their ids.
     #[serde(default)]
     pub mentions: Option<Vec<String>>,
+    /// The sender's own id for this message, kept on its row and echoed
+    /// back by whoever stores it (a fleet host): the sender's optimistic
+    /// copy is replaced by the row with this id, never shown beside it.
+    /// At most 64 of `[A-Za-z0-9_.:-]`; anything else is dropped.
+    #[serde(default)]
+    pub client_id: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]

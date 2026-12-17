@@ -187,6 +187,8 @@ export const sentMs = (p: PendingSend | undefined): number =>
 /** A row of the chat an optimistic bubble may stand for. */
 export interface ChatRow {
   id: string | null;
+  /** The id the sender gave it (`PendingSend.key`), echoed by the host. */
+  clientId?: string | null;
   text: string;
   /** The host's clock. */
   at: number;
@@ -196,6 +198,7 @@ export interface ChatRow {
 
 export const rowOfMessage = (m: ChatMessage): ChatRow => ({
   id: m.id,
+  clientId: m.client_id ?? null,
   text: m.text,
   at: m.at,
   mine: m.author.kind === 'me',
@@ -209,13 +212,16 @@ export const rowOfSubSpaceMessage = (m: SubSpaceMessage): ChatRow => ({
 });
 
 /**
- * `row` is the host's copy of `p`: the id its reply named, else your text
- * close in time. A refused send matches nothing: it never reached the
+ * `row` is the host's copy of `p`: the client id the send went with (the
+ * host echoes it on the row: exact, however early the row comes), else the
+ * id its reply named, else your text close in time. A refused send matches nothing: it never reached the
  * host; one the host didn't answer in time (`unsure`) may have, so its row
  * still takes the bubble.
  */
 export function matchesRow(p: PendingSend, row: ChatRow): boolean {
   if ((p.state === 'failed' && !p.unsure) || !row.mine) return false;
+  // A row that carries a client id is that send's, and no other's.
+  if (row.clientId != null) return row.clientId === p.key;
   if (p.messageId !== null && row.id !== null) return row.id === p.messageId;
   return (
     row.text.trim() === p.text.trim() &&

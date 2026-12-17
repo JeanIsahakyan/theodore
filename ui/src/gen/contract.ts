@@ -704,6 +704,12 @@ export type ChatMessage = {
 	refs: Anchor[],
 	at: number,
 	/**
+	 *  The sender's id for this message (`SpaceSendRequest::client_id`),
+	 *  so a device that showed it before the row existed (a follower)
+	 *  swaps its copy for the row by this id.
+	 */
+	client_id?: string | null,
+	/**
 	 *  Set instead of a normal reply when the run behind this message
 	 *  errored, crashed, hit its runtime cap, or was cancelled — the error
 	 *  text (or a short cancelled/stalled note). The UI renders this as a
@@ -1868,6 +1874,8 @@ export type FleetSendRequest = {
 	agent?: AgentId | null,
 	model?: string | null,
 	effort?: string | null,
+	/**  The sender's id for the message: the host stores it on the row. */
+	client_id?: string | null,
 };
 
 export type FleetSettingsRequest = {
@@ -2854,6 +2862,18 @@ export type SavedOutput = {
 };
 
 /**
+ *  What a `secret_request` asks for (docs/spaces.md "Secrets"). The value
+ *  is never part of any type that reaches the transcript, the store or a
+ *  log: it travels in [`SpaceSecretAnswer`] straight to the keychain.
+ */
+export type SecretAsk = {
+	/**  The environment variable it becomes: `UPPER_SNAKE`. */
+	name: string,
+	/**  Why the agent needs it, shown on the card. */
+	reason: string,
+};
+
+/**
  *  One item a "Send to agent" sent, and the turn it went as — `Space::turns`
  *  once that turn finishes (`space_send_feedback`, docs/spaces.md §3).
  */
@@ -3522,6 +3542,12 @@ export type SpaceQuestion = {
 	/**  1–3, each with 2–4 options; "Other" is always offered too. */
 	questions: SpaceQuestionItem[],
 	asked_at: number,
+	/**
+	 *  Set when this is a `secret_request`, not an `ask_user`: the card is a
+	 *  masked field, answered with [`SpaceSecretAnswer`] on this computer
+	 *  only (never through [`SpaceAnswerRequest`], never over the fleet).
+	 */
+	secret?: SecretAsk | null,
 };
 
 export type SpaceQuestionItem = {
@@ -3606,6 +3632,22 @@ export type SpaceRunRequest = {
 	start: boolean,
 };
 
+/**
+ *  Your value for a [`SecretAsk`]. Deliberately no `Debug`: it must not
+ *  end up in a log by accident.
+ */
+export type SpaceSecretAnswer = {
+	space: string,
+	/**  `SpaceQuestion::id`. */
+	question: string,
+	value: string,
+	/**
+	 *  "Save to project": keeps it in the keychain for the project's next
+	 *  spaces too; otherwise "Use once": this space, until Theodore quits.
+	 */
+	save: boolean,
+};
+
 export type SpaceSendRequest = {
 	space: string,
 	text: string,
@@ -3619,6 +3661,13 @@ export type SpaceSendRequest = {
 	effort?: string | null,
 	/**  Other spaces mentioned (`@`, docs/spaces.md "Mentions"): their ids. */
 	mentions?: string[] | null,
+	/**
+	 *  The sender's own id for this message, kept on its row and echoed
+	 *  back by whoever stores it (a fleet host): the sender's optimistic
+	 *  copy is replaced by the row with this id, never shown beside it.
+	 *  At most 64 of `[A-Za-z0-9_.:-]`; anything else is dropped.
+	 */
+	client_id?: string | null,
 };
 
 /**  The "Setting up…" stage after create, before the first turn. */

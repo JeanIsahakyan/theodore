@@ -131,7 +131,7 @@ describe('connect', () => {
       device(ME, myKey, { kind: 'mobile' }),
     ]);
     const hello = sock.of('hello')[0]!;
-    expect(hello.protocol).toBe(15);
+    expect(hello.protocol).toBe(16);
     expect(hello.device_id).toBeNull();
     expect(hello.public_key).toBe(myKey.publicKey);
     expect(hello.spaces).toEqual([]);
@@ -1227,7 +1227,21 @@ describe('mirrored rows', () => {
       model: null,
       effort: null,
       attachments: [],
+      client_id: null,
     });
+    sock.deliver({
+      type: 'reply',
+      envelope: await reply(req, { outcome: 'ok', value: null }),
+    });
+    await sent;
+  });
+
+  it("sends the bubble's client id for the host to echo", async () => {
+    const { client, sock, space } = await runningSpace();
+    const sent = client.send(space, 'hi', null, {}, [], 'send_k1_1');
+    await waitFor(() => sock.of('request').length === 2, 'send');
+    const req = lastRequest(sock);
+    expect(req.op).toMatchObject({ op: 'send', client_id: 'send_k1_1' });
     sock.deliver({
       type: 'reply',
       envelope: await reply(req, { outcome: 'ok', value: null }),
@@ -1257,6 +1271,7 @@ describe('steering', () => {
       model: null,
       effort: null,
       attachments: [],
+      client_id: null,
     });
     sock.deliver({
       type: 'reply',
@@ -1307,6 +1322,7 @@ describe('steering', () => {
       model: null,
       effort: 'high',
       attachments: [],
+      client_id: null,
     });
     sock.deliver({
       type: 'reply',

@@ -244,6 +244,7 @@ describe('attachments (phone ─▶ computer)', () => {
       model: null,
       effort: null,
       attachments: [a],
+      client_id: null,
     });
 
     void client

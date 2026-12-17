@@ -569,6 +569,7 @@ async fn back_to_here_over_an_update_restores_the_base_and_waits_for_it() {
     // `HEAD` both.
     f.agents.push_script(done("Resolved."));
     core.space_send(theodore_contract::SpaceSendRequest {
+        client_id: None,
         space: s.id.clone(),
         text: "resolve it".into(),
         agent: None,
@@ -606,6 +607,7 @@ async fn next_turn(f: &Fixtures, core: &Core, s: &Space, head: &str) -> Space {
     f.agents.push_script(done("done"));
     f.git.push_checkpoint(Sha::new(head));
     core.space_send(theodore_contract::SpaceSendRequest {
+        client_id: None,
         space: s.id.clone(),
         text: "more".into(),
         agent: None,

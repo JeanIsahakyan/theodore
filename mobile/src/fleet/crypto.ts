@@ -130,6 +130,7 @@ function opInOrder(op: RemoteOp): RemoteOp {
         model: op.model ?? null,
         effort: op.effort ?? null,
         attachments: op.attachments ?? [],
+        client_id: op.client_id ?? null,
       };
     case 'stop':
       return { op: 'stop', space: op.space };
@@ -139,6 +140,29 @@ function opInOrder(op: RemoteOp): RemoteOp {
         space: op.space,
         ask_id: op.ask_id,
         answers: op.answers,
+      };
+    case 'answer_secret':
+      return {
+        op: 'answer_secret',
+        space: op.space,
+        ask_id: op.ask_id,
+        save: op.save,
+        sealed: {
+          eph_pk: op.sealed.eph_pk,
+          nonce: op.sealed.nonce,
+          ciphertext: op.sealed.ciphertext,
+        },
+      };
+    case 'put_secret':
+      return {
+        op: 'put_secret',
+        space: op.space,
+        name: op.name,
+        sealed: {
+          eph_pk: op.sealed.eph_pk,
+          nonce: op.sealed.nonce,
+          ciphertext: op.sealed.ciphertext,
+        },
       };
     case 'confirm':
       return { op: 'confirm', confirm_id: op.confirm_id, allow: op.allow };

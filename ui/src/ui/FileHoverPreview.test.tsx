@@ -135,6 +135,25 @@ describe('hover', () => {
     });
   });
 
+  it('a space on another device says where its files are and fetches nothing', async () => {
+    m?.unmount();
+    m = await mount(
+      <RootStoreProvider store={new RootStore()}>
+        <FilePreviewScope
+          space="s1"
+          reply="r1"
+          unreachable="Files are on Zhan-mac: open this space there"
+        >
+          <TurnFiles files={files} />
+        </FilePreviewScope>
+      </RootStoreProvider>,
+    );
+    await hover(chips()[0]!);
+    await elapse(300);
+    expect(card()?.textContent).toContain('Files are on Zhan-mac');
+    expect(calls()).toHaveLength(0);
+  });
+
   it('leaving before the delay opens nothing', async () => {
     await render(<TurnFiles files={files} />);
     await hover(chips()[0]!);

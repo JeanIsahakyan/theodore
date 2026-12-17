@@ -41,8 +41,8 @@ use crate::tools::{
     FindSymbolParams, GetBaseFileParams, GetGroupParams, GetSymbolParams, GroupResult, HitItem,
     InsertAfterSymbolParams, PositionParams, PrContextResult, ProposePatchParams,
     ProposePatchResult, REPORT_NOTE, ReadLogsParams, ReadTerminalParams, RenameSymbolParams,
-    ReplaceSymbolBodyParams, ReportProblemParams, ReportProblemResult, SymbolBodyResult,
-    SymbolItem,
+    ReplaceSymbolBodyParams, ReportProblemParams, ReportProblemResult, SecretRequestParams,
+    SecretRequestResult, SymbolBodyResult, SymbolItem,
 };
 
 /// Live run registrations: bearer token → run context. Shared between the auth
@@ -431,6 +431,26 @@ impl ReviewToolsServer {
                 .ask_user(&space, &run.run_id, questions)
                 .await
                 .map(|answers| AskUserResult { answers }),
+        )
+    }
+
+    #[tool(
+        description = "Ask the user for a secret you need (an API key, a token, a password): Theodore shows a masked field the user fills; the value goes to their keychain and never reaches you or the chat. Returns only \"stored as $NAME\": use $NAME in commands (Theodore's run_check/start_app see it at once, your own shell from your next turn). Never ask for a secret in a message, never print or echo it, and never ask for the same name twice."
+    )]
+    async fn secret_request(
+        &self,
+        Extension(parts): Extension<http::request::Parts>,
+        Parameters(p): Parameters<SecretRequestParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let (run, space) = run_space(&parts)?;
+        if let Some(why) = theodore_ports::invalid_secret_name(&p.name) {
+            return Err(ErrorData::invalid_params(why, None));
+        }
+        space_result(
+            self.spaces
+                .secret_request(&space, &run.run_id, &p.name, &p.reason)
+                .await
+                .map(|result| SecretRequestResult { result }),
         )
     }
 }

@@ -74,6 +74,11 @@ export const remoteOf = (s: Pick<Space, 'remote'>): SpaceRemote | null =>
  *  the first other device that can take it, not this one. */
 export const RUN_ELSEWHERE = 'elsewhere';
 
+/** Why a file of a remote space can't be opened here: its worktree is on
+ *  its host, and no file is fetched from there. */
+export const remoteFilesNote = (r: Pick<SpaceRemote, 'host_name'>): string =>
+  `Files are on ${r.host_name}: open this space there`;
+
 /** The quiet note on a remote space's page. */
 export const runsOnLabel = (r: Pick<SpaceRemote, 'host_name'>): string =>
   `Runs on ${r.host_name}`;

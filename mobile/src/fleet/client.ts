@@ -129,6 +129,7 @@ import type { DeviceKey, KeyStore } from '../keys/types';
 import { initialFleet, useFleetState } from '../state/fleet';
 import { log, track } from '../telemetry/log';
 import { open, peek, seal, signHello } from './crypto';
+import { sealSecret } from './secret';
 import type { DataStorage } from './data';
 import {
   DraftError,
@@ -196,7 +197,7 @@ import type {
 
 export { FleetError } from './errors';
 
-export const PROTOCOL_VERSION = 15;
+export const PROTOCOL_VERSION = 16;
 /**
  * A subscription the cloud refused (`fleet.not_yours` naming the space: it
  * lost the space, or it is hosted for this device's earlier id) is tried
@@ -2543,7 +2544,14 @@ export function createFleetClient(
       return { ...(tracked.get(space)?.view ?? x.view) };
     },
 
-    async send(space, text, mode = null, picks = {}, attachments = []) {
+    async send(
+      space,
+      text,
+      mode = null,
+      picks = {},
+      attachments = [],
+      clientId,
+    ) {
       if (!text.trim()) throw new FleetError('empty message');
       const files = checkedAttachments(attachments);
       const x = tracked.get(space);
@@ -2564,6 +2572,7 @@ export function createFleetClient(
           model: picks.model ?? null,
           effort: picks.effort ?? null,
           attachments: files,
+          client_id: clientId ?? null,
         });
         return sendResult(value);
       } catch (e) {
@@ -2600,6 +2609,29 @@ export function createFleetClient(
     async answer(space, askId, answers) {
       await steer(space, { op: 'answer', space, ask_id: askId, answers });
       if (questions.delete(askId)) publishQuestions();
+    },
+
+    async answerSecret(space, askId, value, save) {
+      const host = hostOf(space);
+      const pin = await pinnedHost(host);
+      // Sealed here, for the host's pinned key; errors carry no value.
+      const sealed = sealSecret(pin.publicKey, space, askId, value);
+      await steerOn(host, {
+        op: 'answer_secret',
+        space,
+        ask_id: askId,
+        save,
+        sealed,
+      });
+      if (questions.delete(askId)) publishQuestions();
+    },
+
+    async putSecret(space, name, value) {
+      const host = hostOf(space);
+      const pin = await pinnedHost(host);
+      // Sealed here, for the host's pinned key, bound to the variable name.
+      const sealed = sealSecret(pin.publicKey, space, `put:${name}`, value);
+      await steerOn(host, { op: 'put_secret', space, name, sealed });
     },
 
     async trust(deviceId, publicKey) {

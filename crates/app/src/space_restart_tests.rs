@@ -97,6 +97,7 @@ fn request(project: &Project, goal: &str) -> CreateSpaceRequest {
 
 fn send(id: &str, text: &str) -> SpaceSendRequest {
     SpaceSendRequest {
+        client_id: None,
         space: id.into(),
         text: text.into(),
         agent: None,

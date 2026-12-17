@@ -152,12 +152,22 @@ async fn going_quiet_while_failing_to_connect_ends_the_run_as_offline() {
 
 #[tokio::test]
 async fn output_after_a_connection_error_means_it_recovered() {
-    // Wide margins (fake_agent.sh: 0.5s from the error to the first line,
-    // 2.5s to the second): stderr and stdout are read separately, so under
-    // load a tight gap can reorder the error and the first output, and the
-    // stall must fire only in the second gap.
-    let run = spawn_and_stream(spec("offline_recovered", 1_000), Box::new(EchoParser)).unwrap();
-    let events = collect(run.events).await;
+    // The agent speaks, fails to connect, speaks again (0.5 s on, well
+    // under the 3 s stall: stderr and stdout are read separately, so a
+    // tight gap could reorder them), then goes silent until the test has
+    // seen `Stalled` and lets it finish. Only that first gap is timed.
+    let dir = pid_dir("offline-recovered");
+    let mut spec = spec_in("offline_recovered", &dir);
+    spec.stall_after_ms = 3_000;
+    let run = spawn_and_stream(spec, Box::new(EchoParser)).unwrap();
+    let mut rx = run.events;
+    let mut events = Vec::new();
+    while let Some(ev) = rx.recv().await {
+        if ev == AgentEvent::Stalled {
+            std::fs::write(dir.join("go"), "").unwrap();
+        }
+        events.push(ev);
+    }
     assert!(events.contains(&AgentEvent::Stalled), "{events:?}");
     assert!(
         matches!(events.last(), Some(AgentEvent::Done { .. })),

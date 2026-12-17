@@ -182,6 +182,9 @@ import {
 import { MergedChip } from '../../../src/ui/MergedChip';
 import { Glass, confirm } from '../../../src/ui/native';
 import { QuestionCard } from '../../../src/ui/QuestionCard';
+import { findSecrets, uniqueNames } from '../../../src/ui/secrets';
+import { planStore, secretAskOf } from '../../../src/ui/secretRules';
+import { SecretWarning } from '../../../src/ui/SecretWarning';
 import { PrChip, SourceBadge } from '../../../src/ui/SourceBadge';
 import { prChipUrl, sourceBadge } from '../../../src/ui/source';
 import { SubSpaces } from '../../../src/ui/SubSpaces';
@@ -472,6 +475,11 @@ function LiveSpaceScreen({ id }: { id: string }) {
   const draft = useDraft(spaceDraftKey(id));
   const text = draft.text;
   const setText = draft.setText;
+  // A pasted key-like string (docs/spaces.md "Secrets"): warned before it
+  // goes to the model; "Send anyway" lets this very text through.
+  const secretHits = useMemo(() => findSecrets(text), [text]);
+  const [secretOk, setSecretOk] = useState<string | null>(null);
+  const holdSecret = secretHits.length > 0 && secretOk !== text;
   const [reviseAsked, setRevising] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -616,7 +624,7 @@ function LiveSpaceScreen({ id }: { id: string }) {
   ) => {
     const row = () => pending.find((x) => x.key === key);
     fleet
-      .send(id, t, mode, with_, attachments)
+      .send(id, t, mode, with_, attachments, key)
       .then((r) => {
         track('message_sent', {
           surface: 'space',
@@ -671,7 +679,39 @@ function LiveSpaceScreen({ id }: { id: string }) {
   };
 
   // Send waits for every attached file to be in the cloud.
-  const canSubmit = sendable && canSendWith(text, attach.list);
+  const canSubmit = sendable && canSendWith(text, attach.list) && !holdSecret;
+
+  // "Store as secret instead": the value leaves the text (so no draft sync
+  // or message carries it) for $NAME; a waiting secret card gets it sealed.
+  const waitingSecret = question ? secretAskOf(question.questions) : null;
+  const storeSecret = () => {
+    const plan = planStore(
+      text,
+      secretHits,
+      uniqueNames([...secretHits]),
+      waitingSecret,
+    );
+    // Sealed for the host first; the value leaves the text (and so the
+    // draft sync) only once it is stored there.
+    const sent: Promise<unknown>[] = plan.puts.map((p) =>
+      fleet.putSecret(id, p.name, p.value),
+    );
+    if (plan.send && question) {
+      sent.push(
+        fleet.answerSecret(
+          question.space,
+          question.askId,
+          plan.send.value,
+          true,
+        ),
+      );
+    }
+    Promise.all(sent)
+      .then(() => setText(plan.text))
+      .catch((e: unknown) =>
+        setError(`Couldn't store the secret: ${errorText(e)}`),
+      );
+  };
 
   const send = () => {
     const t = text.trim();
@@ -810,6 +850,14 @@ function LiveSpaceScreen({ id }: { id: string }) {
     );
 
   const notes = [
+    holdSecret ? (
+      <SecretWarning
+        key="secret-warning"
+        hits={secretHits}
+        onStore={storeSecret}
+        onSendAnyway={() => setSecretOk(text)}
+      />
+    ) : null,
     activity.shown ? (
       <ActivityStrip
         key="activity"

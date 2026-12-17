@@ -108,6 +108,7 @@ import type {
   Space,
   SpaceBaseStatus,
   SpaceAnswerRequest,
+  SpaceSecretAnswer,
   SpaceFeedbackRequest,
   SpaceFixCiRequest,
   SpaceIssue,
@@ -458,6 +459,23 @@ export const api = {
   /** Your answers to the agent's `ask_user` questions. */
   answerSpaceQuestion: (req: SpaceAnswerRequest) =>
     call<null>('answer_space_question', { req }),
+  /** The value for an agent's `secret_request` card: into the keychain
+   *  ("Save to project") or memory ("Use once"). Never logged or stored. */
+  answerSpaceSecret: (req: SpaceSecretAnswer) =>
+    call<null>('answer_space_secret', { req }),
+  /** "Store as secret instead" in a space's composer: the project's
+   *  keychain on the computer the space runs on (sealed for it when that
+   *  isn't this one). */
+  putSpaceSecret: (space: string, name: string, value: string) =>
+    call<null>('put_space_secret', { space, name, value }),
+  /** The names of a project's saved secrets (never a value). */
+  listProjectSecrets: (project: string) =>
+    call<string[]>('list_project_secrets', { project }, true),
+  /** Adds or replaces a project secret. */
+  setProjectSecret: (project: string, name: string, value: string) =>
+    call<null>('set_project_secret', { project, name, value }),
+  deleteProjectSecret: (project: string, name: string) =>
+    call<null>('delete_project_secret', { project, name }),
   /** "Mirror into `<folder>`": on fresh, or resuming a paused one. */
   mirrorSpace: (space: string) => call<Space>('mirror_space', { space }),
   /** "Sync now": re-syncs a mirrored space into its folder by hand. */

@@ -55,6 +55,7 @@ fn vectors_json() -> String {
         target_key: "target-key".into(),
         issued_at_ms: 1_700_000_000_000,
         op: RemoteOp::Send {
+            client_id: None,
             space: "rs_vector".into(),
             text: "hello".into(),
             mode: Some(FleetMode::Edit),
@@ -123,8 +124,50 @@ fn vectors_json() -> String {
         },
         "blobs": blob_vectors(),
         "drafts": draft_vectors(),
+        "secrets": secret_vectors(),
     });
     serde_json::to_string_pretty(&v).expect("vectors serialize") + "\n"
+}
+
+/// Secret crypto vectors (docs/fleet.md "Secrets"): a fixed host seed,
+/// ephemeral secret, nonce, space, question and value, and the sealed
+/// secret as it goes on the wire. The TS seals with the same parts and must
+/// produce these bytes, and opens them with the host's seed.
+fn secret_vectors() -> serde_json::Value {
+    use theodore_fleet_protocol::secret::seal_secret_with;
+    use theodore_fleet_protocol::{DeviceKey, b64};
+
+    let host_seed = [12u8; 32];
+    let host = DeviceKey::from_seed_for_vectors(&host_seed).expect("seed key");
+    let eph_sk = [0x41u8; 32];
+    let nonce = [0x42u8; 24];
+    let cases: Vec<serde_json::Value> = [
+        ("short", "sk-test-0123456789"),
+        ("unicode", "pässwörd-🔑-✓"),
+    ]
+    .iter()
+    .map(|(title, value)| {
+        let sealed = seal_secret_with(
+            &eph_sk,
+            &nonce,
+            &host.public_key(),
+            "rs_vector",
+            "ask_vector",
+            value,
+        )
+        .expect("seal");
+        serde_json::json!({ "title": title, "value": value, "sealed": sealed })
+    })
+    .collect();
+    serde_json::json!({
+        "host_seed_b64": b64(&host_seed),
+        "host_public_key": host.public_key(),
+        "eph_secret_b64": b64(&eph_sk),
+        "nonce_b64": b64(&nonce),
+        "space": "rs_vector",
+        "ask_id": "ask_vector",
+        "cases": cases,
+    })
 }
 
 /// Blob crypto vectors (docs/fleet.md "Files (blobs)"): fixed recipient

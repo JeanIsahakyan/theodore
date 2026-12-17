@@ -142,6 +142,25 @@ describe('my_spaces', () => {
     expect(lists(tablet)).toEqual([[]]);
   });
 
+  it('tells an online delegate of a new space at once, without a welcome', async () => {
+    const { h, mac, phone } = await setup();
+    const mac2 = await h.device('user_1', 'mac2');
+    await mac2.connect();
+    // mac2 is the phone's delegate: it follows what the phone starts.
+    await delegateTo(phone, mac2);
+    mac2.clear();
+    await startSpace(phone, mac, 'rs_new');
+    const lists2 = lists(mac2);
+    expect(lists2.length).toBeGreaterThan(0);
+    expect(ids(lists2[lists2.length - 1]!)).toContain('rs_new');
+    // The host itself is never told its hosted space as "mine".
+    expect(
+      lists(mac)
+        .flat()
+        .map((s) => s.space),
+    ).not.toContain('rs_new');
+  });
+
   it('lists the spaces an adopt moved, asked again after it', async () => {
     const { h, mac, phone } = await setup();
     const old = phone.id!;

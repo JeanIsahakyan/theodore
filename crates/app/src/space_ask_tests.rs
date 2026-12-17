@@ -701,6 +701,7 @@ async fn your_own_answer_names_no_one() {
 #[test]
 fn a_replayed_transcript_names_the_sending_space() {
     let m = |from: Option<FromSpace>| ChatMessage {
+        client_id: None,
         id: "m".into(),
         pr: theodore_domain::PrId("space:o".into()),
         author: Author::Me,

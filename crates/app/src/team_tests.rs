@@ -334,6 +334,10 @@ async fn admin_writes_go_to_the_cloud_and_sync_back() {
 async fn a_plan_refusal_keeps_the_upgrade_link() {
     let f = fixtures();
     let (core, _recv) = start(&f, true).await;
+    // A first sync settles the view (off → no team) before the refusal:
+    // `team_view` rebuilds an `Off` view from the cache, with no link, and
+    // would race the poller's own first sync otherwise.
+    synced(&core).await;
     f.team.fail_always(Some(TeamError::PlanRequired {
         message: "Teams need the Team plan".into(),
         upgrade_url: Some("https://theodore.cloud/pricing".into()),
@@ -453,6 +457,7 @@ async fn the_policy_is_checked_again_at_every_turn() {
     synced(&core).await;
     let err = core
         .space_send(SpaceSendRequest {
+            client_id: None,
             space: space.id.clone(),
             text: "go".into(),
             agent: None,

@@ -130,6 +130,7 @@ async fn turn(f: &Fixtures, core: &Core, s: &Space, head: &str) {
     f.agents.push_script(done());
     f.git.push_checkpoint(Sha::new(head));
     core.space_send(SpaceSendRequest {
+        client_id: None,
         space: s.id.clone(),
         text: "and the logout".into(),
         agent: None,

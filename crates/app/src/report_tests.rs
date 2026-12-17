@@ -117,6 +117,7 @@ async fn two_turns(f: &Fixtures) -> (Core, Receivers, Space) {
     f.agents.push_script(tool_then_done("two"));
     f.git.push_checkpoint(Sha::new("turn2"));
     core.space_send(SpaceSendRequest {
+        client_id: None,
         space: s.id.clone(),
         text: "second".into(),
         agent: None,

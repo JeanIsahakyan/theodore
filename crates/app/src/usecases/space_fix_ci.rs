@@ -93,6 +93,7 @@ impl Core {
         let check_cmd = cfg.command(SpaceCommandKind::Check).map(|c| c.script);
 
         self.system_send(SpaceSendRequest {
+            client_id: None,
             space: space.id,
             text: fix_ci_prompt(&items, check_cmd.as_deref()),
             agent: None,

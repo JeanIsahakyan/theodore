@@ -127,6 +127,7 @@ async fn send(f: &Fixtures, core: &Core, s: &Space, text: &str, head: Option<&st
         f.git.push_checkpoint(Sha::new(head));
     }
     core.space_send(SpaceSendRequest {
+        client_id: None,
         space: s.id.clone(),
         text: text.into(),
         agent: None,
@@ -707,6 +708,7 @@ async fn send_reply(
     f.agents.push_script(done(reply));
     f.git.push_checkpoint(Sha::new(head));
     core.space_send(SpaceSendRequest {
+        client_id: None,
         space: s.id.clone(),
         text: text.into(),
         agent: None,
@@ -1120,6 +1122,7 @@ async fn back_to_here_stops_at_continue() {
     let (core, _recv, project) = host_project(&f).await;
     let s = in_review(&f, &core, &project, "Retry on 429").await;
     let send = |text: &str| theodore_contract::SpaceSendRequest {
+        client_id: None,
         space: s.id.clone(),
         text: text.into(),
         agent: None,
@@ -1287,6 +1290,7 @@ async fn a_message_to_a_merged_space_fails_when_it_cant_continue_and_the_agent_h
     f.git.set_offline(true);
     let err = core
         .space_send(SpaceSendRequest {
+            client_id: None,
             space: s.id.clone(),
             text: "Now the 503s".into(),
             agent: None,

@@ -533,13 +533,37 @@ agent?: string | null; model?: string | null; effort?: string | null;
  *  Files for the space's `.context/`, encrypted for the target
  *  (protocol 8).
  */
-attachments?: BlobRef[] } | { op: "stop"; space: string } |
+attachments?: BlobRef[];
+/**
+ *  The sender's id for the message (protocol-compatible: an older
+ *  host ignores it): kept on the host's row and mirrored back, so
+ *  the sender replaces its optimistic copy by this id.
+ */
+client_id?: string | null } | { op: "stop"; space: string } |
 /**
  *  Answers the question set `ask_id` of `space`: one entry per question,
  *  the chosen options (several when the question allows), or a free
  *  text as the single entry for "Other".
  */
 { op: "answer"; space: string; ask_id: string; answers: string[][] } |
+/**
+ *  A person's value for a `secret_request` card of `space` (protocol 16,
+ *  docs/fleet.md "Secrets"): sealed for the target's device key, so the
+ *  cloud relays ciphertext only. `save`: "Save to project" (the target's
+ *  keychain) or "Use once" (its memory). Never from an `mcp` device.
+ */
+{ op: "answer_secret"; space: string; ask_id: string; save: boolean; sealed: SealedSecret } |
+/**
+ *  A person's value for a project secret with no card waiting
+ *  (protocol 16, docs/fleet.md "Secrets"): the composer's "Store as
+ *  secret instead". Sealed for the target's device key with
+ *  [`secret::put_ask_id`] as the question id; stored in the keychain of
+ *  `space`'s project on the target, as "Save to project". Counts as Edit;
+ *  never from an `mcp` device.
+ */
+{ op: "put_secret"; space: string;
+/**  `UPPER_SNAKE`, as `secret_request` takes it. */
+name: string; sealed: SealedSecret } |
 /**
  *  A person's Allow or Deny, on a device the target delegates to, of a
  *  request from Claude via the cloud waiting on the target
@@ -700,6 +724,19 @@ export type SealedDraft = {
 	ciphertext: string,
 	/**  One per recipient, the writer included. */
 	keys: DraftKeyWrap[],
+};
+
+/**
+ *  A secret value encrypted for one device. No `Debug` of the plaintext
+ *  exists; this holds ciphertext only.
+ */
+export type SealedSecret = {
+	/**  Base64 of the sender's ephemeral X25519 public key (32 bytes). */
+	eph_pk: string,
+	/**  Base64 of the 24-byte nonce. */
+	nonce: string,
+	/**  Base64 of the ciphertext with its 16-byte tag. */
+	ciphertext: string,
 };
 
 /**  Device ⇄ cloud, cloud side. */

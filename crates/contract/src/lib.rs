@@ -1003,6 +1003,11 @@ pub struct ChatMessage {
     pub text: String,
     pub refs: Vec<Anchor>,
     pub at: Millis,
+    /// The sender's id for this message (`SpaceSendRequest::client_id`),
+    /// so a device that showed it before the row existed (a follower)
+    /// swaps its copy for the row by this id.
+    #[serde(default)]
+    pub client_id: Option<String>,
     /// Set instead of a normal reply when the run behind this message
     /// errored, crashed, hit its runtime cap, or was cancelled — the error
     /// text (or a short cancelled/stalled note). The UI renders this as a
@@ -1274,6 +1279,8 @@ pub fn types() -> specta::Types {
         .register::<SpaceQuestion>()
         .register::<SpaceQuestionItem>()
         .register::<SpaceAnswerRequest>()
+        .register::<SecretAsk>()
+        .register::<SpaceSecretAnswer>()
         .register::<SpaceAnswerItem>()
         .register::<MirrorStatus>()
         .register::<SpaceMirror>()

@@ -200,6 +200,7 @@ impl Core {
         let id = uuid::Uuid::new_v4().to_string();
         let now = self.0.deps.clock.now();
         let message = ChatMessage {
+            client_id: None,
             id: id.clone(),
             pr: space_chat_key(&space.id),
             author: Author::Me,

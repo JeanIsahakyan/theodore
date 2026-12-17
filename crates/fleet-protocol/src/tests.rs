@@ -73,7 +73,7 @@ fn a_start_without_source_leaves_the_key_out() {
 
 #[test]
 fn a_start_with_source_round_trips_and_needs_protocol_15() {
-    assert_eq!(PROTOCOL_VERSION, 15);
+    assert_eq!(PROTOCOL_VERSION, 16);
     let mut r = req("dev_a");
     let RemoteOp::StartSpace { source: s, .. } = &mut r.op else {
         unreachable!()
@@ -554,6 +554,7 @@ fn device_info_agents_round_trip_and_default_to_none() {
 #[test]
 fn ops_carry_agent_model_and_effort_and_older_bodies_still_read() {
     let send = RemoteOp::Send {
+        client_id: None,
         space: "rs_1".into(),
         text: "go".into(),
         mode: None,
@@ -570,6 +571,7 @@ fn ops_carry_agent_model_and_effort_and_older_bodies_still_read() {
     assert!(matches!(
         old,
         RemoteOp::Send {
+            client_id: None,
             agent: None,
             model: None,
             effort: None,
@@ -1262,6 +1264,7 @@ mod blobs {
     fn ops_carry_attachments_and_older_bodies_default_to_none() {
         let r = good();
         let op = RemoteOp::Send {
+            client_id: None,
             space: "rs_1".into(),
             text: "see the file".into(),
             mode: None,
@@ -1283,6 +1286,7 @@ mod blobs {
         assert_eq!(op.attachments(), std::slice::from_ref(&r));
         // Without files: an empty list, written (an older peer ignores it).
         let none = RemoteOp::Send {
+            client_id: None,
             space: "rs_1".into(),
             text: "see the file".into(),
             mode: None,
@@ -1581,4 +1585,39 @@ mod drafts {
         assert_eq!(Domain::Draft.tag(), b"theodore-fleet-draft-v3\0");
         const { assert!(PROTOCOL_VERSION >= 14) };
     }
+}
+
+/// `answer_secret` (protocol 16): the wire shape the cloud and the phone
+/// read, with the value sealed; the plaintext is in no field of it.
+#[test]
+fn answer_secret_carries_ciphertext_only_and_needs_protocol_16() {
+    let host = DeviceKey::generate().unwrap();
+    let sealed = seal_secret(&host.public_key(), "rs_1", "ask_1", "sk-live-secret").unwrap();
+    let op = RemoteOp::AnswerSecret {
+        space: "rs_1".into(),
+        ask_id: "ask_1".into(),
+        save: true,
+        sealed: sealed.clone(),
+    };
+    assert_eq!(op.protocol(), 16);
+    assert_eq!(op.space(), "rs_1");
+    assert!(!op.on_any_space());
+    let text = serde_json::to_string(&op).unwrap();
+    assert!(!text.contains("sk-live-secret"));
+    assert!(text.starts_with(
+        r#"{"op":"answer_secret","space":"rs_1","ask_id":"ask_1","save":true,"sealed":{"eph_pk":"#
+    ));
+    let back: RemoteOp = serde_json::from_str(&text).unwrap();
+    assert_eq!(back, op);
+    // Signed with the rest of the request: altering the sealed part breaks it.
+    let key = DeviceKey::generate().unwrap();
+    let mut r = req("dev_a");
+    r.op = op;
+    let env = SignedEnvelope::seal(&r, &key);
+    assert!(env.open(&key.public_key()).is_ok());
+    let mut forged = env.clone();
+    forged.body = forged
+        .body
+        .replace(&sealed.ciphertext, &"A".repeat(sealed.ciphertext.len()));
+    assert!(forged.open(&key.public_key()).is_err());
 }

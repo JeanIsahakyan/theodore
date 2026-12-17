@@ -206,6 +206,7 @@ describe('a remote space on the space page', () => {
           effort: null,
           mode: null,
           attachments: null,
+          client_id: expect.stringMatching(/^sending-/),
         },
       },
     ]);
@@ -272,6 +273,7 @@ describe('a remote space on the space page', () => {
           effort: null,
           mode: null,
           attachments: null,
+          client_id: expect.stringMatching(/^sending-/),
         },
       },
     ]);

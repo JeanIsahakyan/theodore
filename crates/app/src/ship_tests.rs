@@ -160,6 +160,7 @@ async fn turn(f: &Fixtures, core: &Core, s: &Space, text: &str, head: &str) -> S
     f.agents.push_script(done("ok", 0.0));
     f.git.push_checkpoint(Sha::new(head));
     core.space_send(SpaceSendRequest {
+        client_id: None,
         space: s.id.clone(),
         text: text.into(),
         agent: None,
@@ -658,6 +659,7 @@ async fn a_push_commit_says_what_changed_not_what_was_said() {
     };
     let send = |text: &str| {
         core.space_send(SpaceSendRequest {
+            client_id: None,
             space: s.id.clone(),
             text: text.into(),
             agent: None,
@@ -937,6 +939,7 @@ async fn run_mode_reaches_the_agent() {
     let s = one_turn(&f, &core, &project, "Add export").await;
     f.agents.push_script(done("ran tests", 0.0));
     core.space_send(SpaceSendRequest {
+        client_id: None,
         space: s.id.clone(),
         text: "run the tests".into(),
         agent: None,

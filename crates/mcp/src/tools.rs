@@ -768,6 +768,23 @@ impl AskUserParams {
     }
 }
 
+// ── secret_request ───────────────────────────────────────────────────────────
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct SecretRequestParams {
+    /// The environment variable it becomes, `UPPER_SNAKE_CASE`
+    /// (e.g. `STRIPE_API_KEY`).
+    pub name: String,
+    /// Why you need it, one sentence the user reads on the card.
+    pub reason: String,
+}
+
+/// `secret_request`'s result: never the value.
+#[derive(Debug, Serialize)]
+pub struct SecretRequestResult {
+    pub result: String,
+}
+
 /// `ask_user`'s result: one answer per question, in order.
 #[derive(Debug, Serialize)]
 pub struct AskUserResult {

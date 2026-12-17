@@ -345,3 +345,10 @@ export const KIND_GLYPH: Record<string, string> = {
 
 export const kindGlyph = (kind: string): string =>
   KIND_GLYPH[kind] ?? '\u{25A1}';
+
+/** A `secret_request` as it reaches this device: one question with no
+ *  options (an `ask_user` has 2 to 4). The card says to enter it on the
+ *  computer and offers no field. */
+export function isSecretNotice(questions: { options: string[] }[]): boolean {
+  return questions.length === 1 && questions[0]!.options.length === 0;
+}
