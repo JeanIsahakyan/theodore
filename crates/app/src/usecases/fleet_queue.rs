@@ -118,6 +118,13 @@ impl Core {
         from: RemoteQueued,
         files: Vec<theodore_contract::Attachment>,
     ) -> Result<Value, Refusal> {
+        // A phone's message holds a key as often as the desktop's: it is
+        // stored as a secret and `$NAME` goes on (docs/spaces.md "Sent keys").
+        let mut req = req;
+        req.text = self
+            .redact_sent_keys(&req.space, req.text)
+            .await
+            .map_err(app_refusal)?;
         let _queue = self.space_queue_lock(&req.space).await;
         let row = self.space_row(&req.space).await.map_err(app_refusal)?;
         let running = row.status == SpaceStatus::Running;

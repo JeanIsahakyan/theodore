@@ -116,6 +116,8 @@ impl Core {
         // common case, a fresh branch off the project's default.
         let from = crate::usecases::telemetry::start_label(req.start_from.as_ref());
         let start = self.resolve_space_start(&project, &mut req).await?;
+        // The goal is stored on the space and sent as its first message.
+        req.goal = self.redact_keys(&project.id, None, req.goal).await?;
         let base = req
             .base
             .clone()
@@ -460,6 +462,10 @@ impl Core {
         from: Option<FromSpace>,
         hosted: Option<HostedTurn>,
     ) -> AppResult<String> {
+        // Before anything is stored, queued or sent to the model: a key in
+        // the text becomes `$NAME` (docs/spaces.md "Sent keys").
+        let mut req = req;
+        req.text = self.redact_sent_keys(&req.space, req.text).await?;
         let queue = self.space_queue_lock(&req.space).await;
         // Yours, so a blank space's first one: that's what starts it.
         let start = self.begin_blank(&req).await?;
@@ -1980,6 +1986,9 @@ async fn stream_run(
                     continue;
                 }
                 let event = with_worktree_paths(event, &cwd);
+                // A stored secret's value reads `••••$NAME` from here on:
+                // the tool payloads, the live view, the steps, the reply.
+                let event = crate::usecases::secret_mask::mask_event(event);
                 if matches!(event, AgentEvent::BackgroundTasks { .. }
                     | AgentEvent::TaskStarted { .. }
                     | AgentEvent::TaskStatus { .. }

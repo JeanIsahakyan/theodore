@@ -2,7 +2,9 @@
  * Above the composer while the message holds something that looks like a
  * secret (docs/spaces.md "Secrets"): the key would go to the model and stay
  * in the chat history. "Store as secret instead" keeps it in the keychain
- * and puts `$NAME` in its place; "Send anyway" sends it as typed.
+ * and puts `$NAME` in its place; "Send with the key redacted" lets Theodore
+ * do the same as the message goes. "Send raw" sends it as typed, only after
+ * a second confirmation, and only in a space on this computer.
  */
 import { useMemo, useState } from 'react';
 import { Button, Card, Input, TextField } from '@heroui/react';
@@ -22,7 +24,8 @@ export function SecretWarning({
   hits,
   canStore,
   onReplace,
-  onSendAnyway,
+  onSendRedacted,
+  onSendRaw,
 }: {
   project: string;
   space: string;
@@ -33,12 +36,17 @@ export function SecretWarning({
   hits: SecretHit[];
   canStore: boolean;
   onReplace: (text: string) => void;
-  onSendAnyway: () => void;
+  /** Send the message: Theodore takes the key out and puts `$NAME` in. */
+  onSendRedacted: () => void;
+  /** Send it as typed; `undefined` where that isn't possible (a space on
+   *  another computer always redacts). */
+  onSendRaw?: () => void;
 }) {
   const suggested = useMemo(() => uniqueNames(hits), [hits]);
   const [typed, setTyped] = useState<Record<number, string>>({});
   const [busy, setBusy] = useState(false);
   const [naming, setNaming] = useState(false);
+  const [confirmRaw, setConfirmRaw] = useState(false);
   const names = suggested.map((n, i) => typed[i] ?? n);
   const valid =
     names.every(validSecretName) && new Set(names).size === names.length;
@@ -49,8 +57,10 @@ export function SecretWarning({
       for (const [i, h] of hits.entries())
         await (remote
           ? api.putSpaceSecret(space, names[i]!, text.slice(h.start, h.end))
-          : api.setProjectSecret(
+          : api.setSecret(
+              'project',
               project,
+              null,
               names[i]!,
               text.slice(h.start, h.end),
             ));
@@ -72,9 +82,8 @@ export function SecretWarning({
       </span>
       <span className="text-xs text-muted">
         Sent as is, it goes to the model and stays in this chat’s history.
-        {canStore
-          ? ' Store it in your keychain instead and the message gets a $NAME the agent can use.'
-          : ''}
+        Theodore keeps it in your keychain instead and the message gets a $NAME
+        the agent can use.
       </span>
       {naming && canStore && (
         <div className="flex flex-col gap-1.5">
@@ -107,13 +116,49 @@ export function SecretWarning({
         )}
         <Button
           size="sm"
-          variant="tertiary"
-          className="secret-send-anyway"
-          onPress={onSendAnyway}
+          variant="secondary"
+          className="secret-send-redacted"
+          onPress={onSendRedacted}
         >
-          Send anyway
+          Send with the key redacted
         </Button>
+        {onSendRaw && !confirmRaw && (
+          <Button
+            size="sm"
+            variant="tertiary"
+            className="secret-send-raw"
+            onPress={() => setConfirmRaw(true)}
+          >
+            Send raw
+          </Button>
+        )}
       </div>
+      {onSendRaw && confirmRaw && (
+        <div className="secret-raw-confirm flex flex-col gap-1.5">
+          <span className="text-xs text-danger">
+            Send the key as typed? The model gets it and it stays in this chat’s
+            history. Revoke it afterwards.
+          </span>
+          <div className="flex gap-1.5">
+            <Button
+              size="sm"
+              variant="danger-soft"
+              className="secret-send-raw-confirm-button"
+              onPress={onSendRaw}
+            >
+              Yes, send raw
+            </Button>
+            <Button
+              size="sm"
+              variant="tertiary"
+              className="secret-send-raw-cancel"
+              onPress={() => setConfirmRaw(false)}
+            >
+              Cancel
+            </Button>
+          </div>
+        </div>
+      )}
     </Card>
   );
 }

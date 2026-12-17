@@ -14,15 +14,28 @@ pub trait Secrets: Send + Sync {
     fn delete(&self, key: &str) -> Result<(), SecretsError>;
 }
 
-// ── Project secrets (docs/spaces.md "Secrets") ────────────────────────────
+// ── Secrets (docs/spaces.md "Secrets") ─────────────────────────────────────
 //
-// The values an agent asked for (`secret_request`) or you stored in project
-// settings. They live in the same keychain item as the rest, under one key
-// per value plus an index of the names (so Settings can list names without
-// reading a value):
+// The values an agent asked for (`secret_request`), a pasted key Theodore
+// took out of a message, or you stored in settings. They live in the same
+// keychain item as the rest, under one key per value plus an index of the
+// names (so Settings can list names without reading a value). Each belongs
+// to an *owner*: a project's id, a space (`~space:<id>`) or everyone
+// ([`GLOBAL_OWNER`]):
 //
-//   `space.secret:<project>:<NAME>`  the value
-//   `space.secrets:<project>`        JSON array of the names
+//   `space.secret:<owner>:<NAME>`  the value
+//   `space.secrets:<owner>`        JSON array of the names
+//
+// A project's id is the owner as it always was, so what an earlier version
+// stored is still found.
+
+/// The owner of the secrets every space gets, whatever its project.
+pub const GLOBAL_OWNER: &str = "~global";
+
+/// The owner of one space's secrets.
+pub fn space_owner(space: &str) -> String {
+    format!("~space:{space}")
+}
 
 /// The longest value taken: far past any API key or PEM key.
 pub const MAX_SECRET_LEN: usize = 16 * 1024;
@@ -53,17 +66,18 @@ pub fn invalid_secret_name(name: &str) -> Option<String> {
     None
 }
 
-/// The keychain key of one project secret's value.
-pub fn project_secret_key(project: &str, name: &str) -> String {
-    format!("space.secret:{project}:{name}")
+/// The keychain key of one secret's value.
+pub fn project_secret_key(owner: &str, name: &str) -> String {
+    format!("space.secret:{owner}:{name}")
 }
 
-/// The keychain key of a project's list of secret names.
-pub fn project_secrets_index_key(project: &str) -> String {
-    format!("space.secrets:{project}")
+/// The keychain key of an owner's list of secret names.
+pub fn project_secrets_index_key(owner: &str) -> String {
+    format!("space.secrets:{owner}")
 }
 
-/// A project's secrets in a [`Secrets`] vault.
+/// One owner's secrets (a project's, a space's or the global ones: the
+/// `project` arguments below are that owner) in a [`Secrets`] vault.
 pub struct ProjectSecrets<'a>(pub &'a dyn Secrets);
 
 impl ProjectSecrets<'_> {
@@ -185,5 +199,29 @@ mod tests {
         s.delete("github:a/b", "TOKEN_B").unwrap();
         assert!(s.names("github:a/b").unwrap().is_empty());
         assert_eq!(s.names("github:c/d").unwrap(), ["OTHER"]);
+    }
+
+    #[test]
+    fn space_and_global_owners_never_meet_a_projects() {
+        let mem = Mem::default();
+        let s = ProjectSecrets(&mem);
+        s.set("github:a/b", "KEY_A", "project-value").unwrap();
+        s.set(GLOBAL_OWNER, "KEY_A", "global-value").unwrap();
+        s.set(&space_owner("sp1"), "KEY_A", "space-value").unwrap();
+        assert_eq!(
+            s.get("github:a/b", "KEY_A").unwrap().as_deref(),
+            Some("project-value")
+        );
+        assert_eq!(
+            s.get(GLOBAL_OWNER, "KEY_A").unwrap().as_deref(),
+            Some("global-value")
+        );
+        assert_eq!(
+            s.get(&space_owner("sp1"), "KEY_A").unwrap().as_deref(),
+            Some("space-value")
+        );
+        assert_eq!(s.names(&space_owner("sp2")).unwrap(), Vec::<String>::new());
+        s.delete(GLOBAL_OWNER, "KEY_A").unwrap();
+        assert_eq!(s.names("github:a/b").unwrap(), ["KEY_A"]);
     }
 }

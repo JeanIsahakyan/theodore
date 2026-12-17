@@ -450,7 +450,12 @@ async fn a_put_secret_lands_in_the_projects_keychain_and_only_for_this_device() 
         Some(VALUE)
     );
     assert_eq!(
-        core.list_project_secrets(&project.id).await.unwrap(),
+        core.list_secrets(&project.id, None)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|e| e.name)
+            .collect::<Vec<_>>(),
         ["GITHUB_TOKEN"]
     );
     assert!(
@@ -459,5 +464,44 @@ async fn a_put_secret_lands_in_the_projects_keychain_and_only_for_this_device() 
             .contains(VALUE)
     );
     assert!(!whole_store(&f).contains(VALUE));
+    core.space_stop(&local).await.unwrap();
+}
+
+/// A phone's message with a key in it: the host stores the key as a project
+/// secret and the row, the queue and the model hear `$NAME` only.
+#[tokio::test]
+async fn a_key_in_a_message_from_another_device_is_redacted_by_the_host() {
+    let f = fixtures();
+    let (core, _recv, project, origin) = target(&f).await;
+    f.agents.hang_next_run();
+    run(&f, &origin, start_op(&project.id, SPACE)).await;
+    let local = local_of(&f, SPACE);
+    wait_until("running", || space(&f, &local).run.is_some()).await;
+    let key = "ghp_QwErTyUiOpAsDfGhJkLzXcVbNm0123456789";
+    let sent = run(
+        &f,
+        &origin,
+        RemoteOp::Send {
+            client_id: Some("phone-1".into()),
+            space: SPACE.into(),
+            text: format!("use {key} for it"),
+            mode: None,
+            agent: None,
+            model: None,
+            effort: None,
+            attachments: vec![],
+        },
+    )
+    .await;
+    assert!(matches!(sent, ReplyOutcome::Ok { .. }), "{sent:?}");
+    assert!(!whole_store(&f).contains(key), "the key reached the store");
+    assert!(whole_store(&f).contains("use $GITHUB_TOKEN for it"));
+    assert_eq!(
+        f.secrets
+            .get(&project_secret_key(&project.id, "GITHUB_TOKEN"))
+            .unwrap()
+            .as_deref(),
+        Some(key)
+    );
     core.space_stop(&local).await.unwrap();
 }

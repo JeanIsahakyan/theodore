@@ -326,8 +326,13 @@ export const Island = observer(function Island() {
     : items;
   const sum = summary(entries);
   const onlyUpdate = !!update && items.length === 0;
+  // One notice: the pill is the whole story, no card repeating it.
+  const single = items.length === 1 && !update ? items[0]! : null;
   const open =
-    !onlyUpdate && entries.length > 0 && (pinned || pointer.hover || focused);
+    !onlyUpdate &&
+    !single &&
+    entries.length > 0 &&
+    (pinned || pointer.hover || focused);
 
   // Under the pointer or open: nothing leaves meanwhile.
   useEffect(() => {
@@ -368,7 +373,6 @@ export const Island = observer(function Island() {
     const el = document.activeElement;
     if (el instanceof HTMLElement && root.current?.contains(el)) el.blur();
   };
-  const single = items.length === 1 && !update ? items[0]! : null;
 
   return (
     <div
@@ -408,10 +412,15 @@ export const Island = observer(function Island() {
               <button
                 type="button"
                 className="island-summary"
-                aria-expanded={open}
-                aria-controls={listId}
-                aria-haspopup="dialog"
-                onClick={() => setPinned((p) => !p)}
+                aria-expanded={single ? undefined : open}
+                aria-controls={single ? undefined : listId}
+                aria-haspopup={single ? undefined : 'dialog'}
+                title={single?.detail}
+                onClick={() =>
+                  single
+                    ? single.space && island.open(single.id)
+                    : setPinned((p) => !p)
+                }
               >
                 <KindIcon
                   kind={sum.kind}
@@ -425,7 +434,7 @@ export const Island = observer(function Island() {
                 >
                   {sum.text}
                 </span>
-                {!single?.action && (
+                {!single && (
                   <ChevronDown className="island-chevron size-3.5 shrink-0 text-muted" />
                 )}
               </button>
@@ -438,11 +447,21 @@ export const Island = observer(function Island() {
                   {single.action.label}
                 </Btn>
               )}
+              {single && (
+                <button
+                  type="button"
+                  className="island-dismiss"
+                  aria-label={`Dismiss: ${single.title}`}
+                  onClick={() => island.dismiss(single.id)}
+                >
+                  <Xmark className="size-3" />
+                </button>
+              )}
             </div>
           )
         )}
       </div>
-      {!onlyUpdate && (
+      {!onlyUpdate && !single && (
         // Floats above the pill, over the page: nothing moves when it opens.
         <div
           className="island-pop"

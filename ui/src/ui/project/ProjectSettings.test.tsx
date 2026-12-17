@@ -178,45 +178,74 @@ describe('project settings route', () => {
     ).toEqual({ project: WEB.id });
   });
 
-  it('Secrets lists names only; Replace and Delete act on one', async () => {
-    let names = ['A_KEY', 'B_KEY'];
-    transport.onCall('list_project_secrets', () => names);
-    transport.onCall('delete_project_secret', (a) => {
-      names = names.filter((n) => n !== (a as { name: string }).name);
+  it('Secrets lists the three scopes by name; Replace and Delete act on one', async () => {
+    type E = { name: string; scope: string };
+    let list: E[] = [
+      { name: 'A_KEY', scope: 'project' },
+      { name: 'G_KEY', scope: 'global' },
+    ];
+    transport.onCall('list_secrets', (a) => {
+      const { space } = a as { space: string | null };
+      return space === 'sp1'
+        ? [...list, { name: 'S_KEY', scope: 'space' }]
+        : list;
+    });
+    transport.onCall('delete_secret', (a) => {
+      const { name, scope } = a as { name: string; scope: string };
+      list = list.filter((e) => !(e.name === name && e.scope === scope));
       return null;
     });
-    transport.onCall('set_project_secret', () => null);
+    transport.onCall('set_secret', () => null);
+    store.sync.pool.put('space', 'sp1', {
+      id: 'sp1',
+      project: WEB.id,
+      name: 'fix-login',
+      goal: 'fix the login',
+      status: 'idle',
+      branch: 'theo/sp1',
+    });
     open(WEB.id, 'secrets');
     await render();
     expect(
-      transport.calls.find((c) => c.cmd === 'list_project_secrets')?.args,
-    ).toEqual({ project: WEB.id });
+      transport.calls.find(
+        (c) =>
+          c.cmd === 'list_secrets' && !(c.args as { space: unknown }).space,
+      )?.args,
+    ).toEqual({ project: WEB.id, space: null });
     const rows = () => [...m!.host.querySelectorAll('.secret-row')];
-    expect(
-      rows().map((r) => r.querySelector('.secret-name')?.textContent),
-    ).toEqual(['A_KEY', 'B_KEY']);
-    // No value anywhere on the page.
+    const named = () =>
+      rows().map(
+        (r) =>
+          `${r.getAttribute('data-scope')}:${r.querySelector('.secret-name')?.textContent}`,
+      );
+    expect(named()).toEqual(['space:S_KEY', 'project:A_KEY', 'global:G_KEY']);
+    // The space's row says which space; no value anywhere on the page.
+    expect(rows()[0]!.querySelector('.secret-where')?.textContent).toContain(
+      'fix',
+    );
     expect(m!.host.querySelectorAll('input')).toHaveLength(0);
 
-    await click(rows()[0]!.querySelector('.secret-replace'));
+    await click(rows()[1]!.querySelector('.secret-replace'));
     await settle();
     const field = m!.host.querySelector<HTMLInputElement>('.secret-value')!;
     expect(field.type).toBe('password');
     await typeInto(field, 'new-value-1');
     await click(m!.host.querySelector('.secret-save'));
     await settle();
-    expect(
-      transport.calls.find((c) => c.cmd === 'set_project_secret')?.args,
-    ).toEqual({ project: WEB.id, name: 'A_KEY', value: 'new-value-1' });
+    expect(transport.calls.find((c) => c.cmd === 'set_secret')?.args).toEqual({
+      scope: 'project',
+      project: WEB.id,
+      space: null,
+      name: 'A_KEY',
+      value: 'new-value-1',
+    });
 
-    await click(rows()[0]!.querySelector('.secret-delete'));
+    await click(rows()[2]!.querySelector('.secret-delete'));
     await settle();
     expect(
-      transport.calls.find((c) => c.cmd === 'delete_project_secret')?.args,
-    ).toEqual({ project: WEB.id, name: 'A_KEY' });
-    expect(
-      rows().map((r) => r.querySelector('.secret-name')?.textContent),
-    ).toEqual(['B_KEY']);
+      transport.calls.find((c) => c.cmd === 'delete_secret')?.args,
+    ).toEqual({ scope: 'global', project: WEB.id, space: null, name: 'G_KEY' });
+    expect(named()).toEqual(['space:S_KEY', 'project:A_KEY']);
   });
 
   it('keeps one project settings tab, moved to the project you open', () => {

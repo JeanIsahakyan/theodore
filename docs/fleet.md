@@ -1506,6 +1506,7 @@ composer "Store as secret instead" (no card waiting):
 | `RemoteOp::AnswerSecret {space, ask_id, save, sealed}` | on an `rs_` space like `answer`; protocol 16; refused `fleet.invalid` from an `mcp` device, when `sealed` is malformed or doesn't open on this device, `fleet.unknown_space` when the card no longer waits |
 | `RemoteOp::PutSecret {space, name, sealed}` | protocol 16; counts as Edit (`max_mode`); `name` as `secret_request` takes it; sealed with ask id `put:NAME` |
 | `SealedSecret {eph_pk, nonce, ciphertext}` | base64: 32, 24 and ≤ 16 KiB + 2 + 256 + 16 bytes |
+| `Send` with a key in `text` | any device's message: the host stores each key-like string as a project secret and saves/sends `$NAME` (docs/spaces.md "Sent keys"); the sender's bubble is replaced by the host's row (`client_id`); there is no raw send over the fleet |
 | Cloud | reads the shape only (`save`, field sizes) and routes like an answer; the host's ok dismisses the ask elsewhere; no key opens it |
 
 ### Crypto (`theodore-secret-v1`)

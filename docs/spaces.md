@@ -1234,6 +1234,10 @@ agent ─▶ secret_request{name, reason} ─▶ Space::question.secret ─▶ m
 
 env: every command of the space and every agent turn from the next one
      ─▶ $NAME=value          (space_command_env; setup/run/check/terminal too)
+
+a key typed or pasted into a message ─▶ stored, `$NAME` in its place, before
+     the history or the model see it ("Sent keys")
+a stored value in what comes out ─▶ ••••$NAME                 ("Masking")
 ```
 
 - `secret_request {name, reason}` (on `space-tools`, every mode `ask_user` is
@@ -1247,27 +1251,104 @@ env: every command of the space and every agent turn from the next one
   "already stored" without asking.
 - The value is held in one place each: the keychain (the same single item as
   every other Theodore secret, plan §9, one JSON key per value plus an index
-  of names) or the once map in memory. It is never in the DB, the chat, the
+  of names, per owner) or the once map in memory. It is never in the DB, the chat, the
   tool call, a log, a report, or the fleet. The tool call's input holds the
   name and reason only.
 - How it reaches the agent: as an environment variable, set when a process
   starts. Commands Theodore runs (`run_check`, `start_app`, setup/run/check,
   terminals) see it at once; the agent's own shell sees it from its next turn
   (a running process's environment can't change). The tool result says so.
+- **Scopes.** A secret belongs to one **space**, to a **project** or to
+  **everyone** (global). A space's environment gets all three; for a name in
+  more than one, the closest wins:
+
+  ```text
+  space  >  project  >  global          (then "Use once", for this space)
+  ```
+
+  Keychain keys are `space.secret:<owner>:<NAME>` with the owner the project's
+  id (what 0.1.53 stored, so nothing moves), `~space:<space id>` or `~global`.
+  The card's **Save to project** and the keys Theodore takes out of messages
+  are project secrets; Settings adds the other two.
 - Masking: every value is registered with the redactor
-  (`telemetry::redact::register_secret`) when stored or put in an
+  (`telemetry::redact::register_named_secret`) when stored or put in an
   environment. Logs, telemetry, reports, the command logs the agent reads
   (`read_logs`) and stored tool output mask it, whatever its shape; known token
-  shapes are masked everywhere already (docs/telemetry.md "Redaction").
-- Project settings → **Secrets**: the names (never values), Replace, Delete,
-  Add. Deleting stops the next processes getting it; one already running keeps
-  its copy.
+  shapes are masked everywhere already (docs/telemetry.md "Redaction"). What a
+  person or the agent reads gets the name instead (below).
+- Project settings → **Secrets**: the names (never values) of all three scopes
+  that reach the project — its spaces' own, the project's, the global ones —
+  with Replace, Delete and Add (a scope picker, then name and value). Deleting
+  stops the next processes getting it; one already running keeps its copy.
+- **stdin.** A tool that reads its key from stdin gets it by piping the
+  variable: `printf %s "$NAME" | tool login --with-token`. `printf` is a shell
+  builtin, so the value is in no argument list (`ps`) and no file, and it is
+  masked in the output like any other. There is no `secret_stdin` helper: the
+  one line needs no new surface, and `stored as $NAME` tells the agent so. Never
+  `echo`/`curl -H "… $NAME"` into a file the agent then commits.
 - **Pasted keys.** A message whose text looks like a secret (known prefixes
   `sk-`, `ghp_`/`gho_`/`github_pat_`, `xox…-`, `AKIA`, `AIza`, JWTs, private
   keys, or a long random-looking token) is held in the composer with a
   warning: **Store as secret instead** saves each one in the project's store
-  and puts `$NAME` in its place; **Send anyway** sends it as typed. Only a
-  hint: it errs towards silence on identifiers, paths and hashes.
+  and puts `$NAME` in its place; **Send with the key redacted** sends the
+  message and Theodore does the same as it arrives (below); **Send raw** sends
+  it as typed, only after a second confirmation, once, and only in a space on
+  this computer. Only a hint: it errs towards silence on identifiers, paths
+  and hashes.
+
+### Sent keys (redaction)
+
+A key that is sent anyway is never saved as typed. Every way a message reaches
+a space goes through one step first:
+
+```text
+composer ─┐
+phone ────┤  space_send / space_send_now / fleet send / sub-space send /
+queued ───┤  the goal of a new space
+          ▼
+   redact_sent_keys ──▶ each key-like string ─▶ project secret (keychain)
+          │                       "use ghp_… for it" ─▶ "use $GITHUB_TOKEN for it"
+          ▼
+   message row, queue, the turn's prompt          (the key is in none of them)
+```
+
+- The detector is the composer's (`space_redact::find_secrets`, a port of
+  `ui/src/ui/secrets.ts`): the known shapes plus long random-looking tokens.
+- Names: the shape's (`GITHUB_TOKEN`, `ANTHROPIC_API_KEY`, `API_KEY`, `SECRET`…),
+  then `_2`, `_3` when that name already holds another value; the same value
+  again reuses its name. A value over 16 KB is refused, not stored.
+- It happens in the host's core, so a phone or another desktop gets it for
+  free: their copy of the message is replaced by the host's row (`client_id`).
+  The desktop's own bubble already shows the `$NAME` version while it waits.
+- **Send raw** is `space_send_raw`: this exact text, once, in a space on this
+  computer. A space on another computer always redacts (no raw over the fleet).
+- The chat shows `$NAME` of a secret (and `••••$NAME`) as a chip.
+
+### Masking
+
+A stored value that comes out — a command printed it, a tool result holds it,
+the agent quoted it — is replaced by `••••$NAME` before it goes anywhere:
+
+```text
+agent events ─▶ mask_event ─▶ tool payloads (what the row opens to)
+                           ├─▶ the live view and the turn's steps
+                           └─▶ the reply ─▶ store ─▶ UI, fleet mirrors, reports
+command logs  ─▶ push_log ──▶ the log tail, `read_logs`
+file preview  ─▶ mask_text ─▶ the file shown in the UI (text and diff lines)
+report_context / report prefill ─▶ the issue body (never a value)
+```
+
+- Exact match on the values registered with the redactor, whatever their
+  shape; the name is the one the value was stored under. Values shorter than 6
+  characters are not registered (they'd mask ordinary words).
+- Limits: a value the agent re-encodes (base64, reversed, split across two
+  streamed pieces) is not recognised until the finished block arrives; the
+  space's live diff view is not masked (a value written into a tracked file
+  shows there, and in git).
+- `report_problem` and "Report this" never include a value: the prompt, the
+  reply, the tool lines, the error and the agent's prefill are masked, then
+  the issue body goes through the telemetry redactor as before.
+
 - **Fleet and mobile.** Another device can enter it too (docs/fleet.md
   "Secrets"). A `secret_request` of a space hosted here reaches other devices
   as one question with no options and the text `NAME: reason` (no value
@@ -1280,8 +1361,8 @@ env: every command of the space and every agent turn from the next one
   The value is never kept on the sending device: no store, draft, log or
   report holds it, and the field is cleared after sending. A plain
   `answer_space_question` or `Answer` of a secret card is still refused.
-- Not done: a per-space or global scope (project only), masking in the
-  agent's own context if it prints a value itself, `stdin` delivery.
+- Not done: masking in the model's own context (what it already said or was
+  told by a tool before the value was stored), and the live diff view.
 
 ### One session per space
 
@@ -2696,7 +2777,8 @@ downloaded to this Mac yet".
 | `answer_space_question` | your answers to a waiting `ask_user`; refused when they don't fit its options, and for a `secret_request` |
 | `answer_space_secret` | the value for a waiting `secret_request`: `save` (project keychain) or once (memory); the value is in no error or log. On a space hosted by another computer it is sealed for that computer and sent (`answer_secret`) |
 | `put_space_secret` | the composer's "Store as secret instead": into the project's keychain here, or sealed for the computer the space runs on (`put_secret`) |
-| `list_project_secrets`, `set_project_secret`, `delete_project_secret` | Project settings → Secrets: names only; add or replace a value; delete |
+| `list_secrets`, `set_secret`, `delete_secret` | Project settings → Secrets: names and scopes (space, project, global) only; add or replace a value; delete |
+| `space_send_raw` | "Send raw" after the second confirmation: this text as typed, once, in a space on this computer |
 | `ship_space` | `open_pr` · `open_draft_pr` · `push` (host project) or `merge_locally` · `keep_branch` (local folder), with an optional title (§6) |
 | `space_setup_assist` | "Set up with agent": no `spaces:` commands at all — a turn asking the agent to look at the repo and write them (`docs/config.md` §2, §8) |
 | `space_fix_setup` | "Fix with agent": setup failed — a turn with the command, its exit status and the log tail, asking the agent to fix the cause |

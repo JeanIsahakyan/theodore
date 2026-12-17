@@ -485,7 +485,9 @@ impl Core {
     pub(crate) fn push_log(&self, space: &str, kind: SpaceCommandKind, line: String, stderr: bool) {
         // A command may print what it was given: stored secrets are masked
         // before the line is kept, shown, or read by the agent.
-        let line = theodore_telemetry::redact::scrub_secrets(&line);
+        let line = theodore_telemetry::redact::scrub_secrets(
+            &crate::usecases::secret_mask::mask_text(&line),
+        );
         let entry = SpaceLogLine {
             kind,
             line,

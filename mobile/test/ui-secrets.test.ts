@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
   entropy,
+  isSecretRef,
   findSecrets,
   looksRandom,
+  noteSecretNames,
+  splitSecretRefs,
   uniqueNames,
   validSecretName,
   withReferences,
@@ -80,5 +83,37 @@ describe('references', () => {
     expect(validSecretName('stripe')).toBe(false);
     expect(validSecretName('1A')).toBe(false);
     expect(validSecretName('')).toBe(false);
+  });
+});
+
+describe('secret references', () => {
+  it('turns $NAME of a credential and the mask of a value into chips', () => {
+    expect(
+      splitSecretRefs('use $GITHUB_TOKEN and ••••$STRIPE_KEY now'),
+    ).toEqual([
+      { text: 'use ' },
+      { text: '$GITHUB_TOKEN', name: 'GITHUB_TOKEN', masked: false },
+      { text: ' and ' },
+      { text: '••••$STRIPE_KEY', name: 'STRIPE_KEY', masked: true },
+      { text: ' now' },
+    ]);
+  });
+
+  it('leaves ordinary shell variables alone, until they are known secrets', () => {
+    expect(splitSecretRefs('cd $HOME && echo $PATH')).toEqual([
+      { text: 'cd $HOME && echo $PATH' },
+    ]);
+    expect(isSecretRef('DEPLOY_CREDS')).toBe(false);
+    noteSecretNames(['DEPLOY_CREDS']);
+    expect(isSecretRef('DEPLOY_CREDS')).toBe(true);
+    expect(splitSecretRefs('$DEPLOY_CREDS')[0]).toMatchObject({
+      name: 'DEPLOY_CREDS',
+    });
+  });
+
+  it('keeps a numbered name whole and plain text as one piece', () => {
+    expect(splitSecretRefs('$API_KEY_2')[0]!.name).toBe('API_KEY_2');
+    expect(splitSecretRefs('no refs')).toEqual([{ text: 'no refs' }]);
+    expect(splitSecretRefs('')).toEqual([{ text: '' }]);
   });
 });

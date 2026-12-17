@@ -339,24 +339,50 @@ describe('the island', () => {
     expect(region()?.hasAttribute('data-open')).toBe(false);
   });
 
-  it('a single item shows its whole text in the card', async () => {
+  it('a single notice has no card; × on the pill dismisses it', async () => {
     setUpdate(store, false);
     await mountIsland();
-    const detail = 'Should the changelog live under /docs or under /blog?';
+    vi.useFakeTimers();
     await act(async () => {
-      store.notify({
-        kind: 'question',
-        space: 'c',
-        title: 'Docs site needs an answer',
-        detail,
-      });
+      store.notify({ kind: 'done', space: 'a', title: 'A · replied' });
     });
-    expect(pill()?.textContent).not.toContain(detail);
-    await click(pill());
-    const card = m!.host.querySelector('.island-pop')!;
-    expect(card.getAttribute('aria-hidden')).toBe('false');
-    expect(card.textContent).toContain('Docs site needs an answer');
-    expect(card.textContent).toContain(detail);
+    expect(m!.host.querySelector('.island-pop')).toBeNull();
+    await act(async () => {
+      region()!.dispatchEvent(
+        new MouseEvent('mouseover', {
+          bubbles: true,
+          relatedTarget: document.body,
+        }),
+      );
+      vi.advanceTimersByTime(HOVER_OPEN_MS);
+    });
+    expect(region()?.hasAttribute('data-open')).toBe(false);
+    expect(m!.host.querySelector('.island-pop')).toBeNull();
+    await click(
+      m!.host.querySelector('.island-pill [aria-label="Dismiss: A · replied"]'),
+    );
+    expect(store.island.items).toHaveLength(0);
+  });
+
+  it('two notices still open the card on hover', async () => {
+    setUpdate(store, false);
+    await mountIsland();
+    vi.useFakeTimers();
+    await act(async () => {
+      store.notify({ kind: 'done', space: 'a', title: 'A · replied' });
+      store.notify({ kind: 'done', space: 'b', title: 'B · replied' });
+    });
+    await act(async () => {
+      region()!.dispatchEvent(
+        new MouseEvent('mouseover', {
+          bubbles: true,
+          relatedTarget: document.body,
+        }),
+      );
+      vi.advanceTimersByTime(HOVER_OPEN_MS);
+    });
+    expect(region()?.hasAttribute('data-open')).toBe(true);
+    expect(m!.host.querySelector('.island-pop')).not.toBeNull();
   });
 });
 

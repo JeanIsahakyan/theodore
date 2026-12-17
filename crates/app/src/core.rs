@@ -166,6 +166,9 @@ pub(crate) struct Inner {
     /// (`usecases::space_questions`).
     pub questions:
         std::sync::Mutex<HashMap<String, crate::usecases::space_questions::PendingQuestion>>,
+    /// The desktop's "Send raw" in flight: `(space, text)` that skip the
+    /// key redaction once (`usecases::space_redact`).
+    pub raw_sends: std::sync::Mutex<std::collections::HashSet<(String, String)>>,
     /// Secrets given as "Use once", by space then variable name: in memory
     /// only, gone when Theodore quits (`usecases::space_secrets`).
     pub once_secrets: std::sync::Mutex<HashMap<String, std::collections::BTreeMap<String, String>>>,
@@ -256,6 +259,7 @@ impl Core {
             space_tasks: Default::default(),
             space_link_base: std::sync::Mutex::new(None),
             questions: std::sync::Mutex::new(HashMap::new()),
+            raw_sends: std::sync::Mutex::new(std::collections::HashSet::new()),
             once_secrets: std::sync::Mutex::new(HashMap::new()),
             reports: std::sync::Mutex::new(None),
             report_drafts: Default::default(),

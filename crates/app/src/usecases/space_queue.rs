@@ -489,6 +489,8 @@ impl Core {
         if let Some(r) = self.space_remote_of(&req.space).await {
             return self.remote_space_send(&r, req).await;
         }
+        let mut req = req;
+        req.text = self.redact_sent_keys(&req.space, req.text).await?;
         let queue = self.space_queue_lock(&req.space).await;
         let space = self.space_row(&req.space).await?;
         let text = req.text.trim().to_string();
