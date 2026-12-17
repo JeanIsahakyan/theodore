@@ -10,6 +10,7 @@ import {
 } from 'react';
 import type { GrammarState, HighlighterCore, ThemedToken } from 'shiki/core';
 import { findColors, type ColorHit } from './colors';
+import { splitSecretRefs } from './ui/secrets';
 
 export type Lang =
   | 'ts'
@@ -718,9 +719,34 @@ export function rich(text: string): ReactNode[] {
           {p}
         </span>
       ) : (
-        p
+        withSecretChips(p, i)
       ),
     );
+}
+
+/** `$NAME` of a stored secret, and the mask `••••$NAME` of its value, as a
+ *  chip (docs/spaces.md "Secrets"); a plain `$HOME` stays text. */
+function withSecretChips(text: string, at: number): ReactNode {
+  if (!text.includes('$')) return text;
+  const parts = splitSecretRefs(text);
+  if (parts.length === 1 && !parts[0]!.name) return text;
+  return parts.map((part, j) =>
+    part.name ? (
+      <span
+        key={`${at}-${j}`}
+        className="secret-chip rounded-md bg-default px-1 font-mono text-[0.9em] text-accent"
+        title={
+          part.masked
+            ? `The value of ${part.name}, hidden`
+            : `Stored secret ${part.name}`
+        }
+      >
+        {part.text}
+      </span>
+    ) : (
+      part.text
+    ),
+  );
 }
 
 /** GitHub-flavoured markdown (headings, lists, tables, task lists, code,

@@ -499,6 +499,27 @@ pub struct SecretAsk {
     pub reason: String,
 }
 
+/// Whose a stored secret is (docs/spaces.md "Secrets"). A space's wins over
+/// its project's, which wins over a global one of the same name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum SecretScope {
+    /// One space only.
+    Space,
+    /// Every space of the project.
+    Project,
+    /// Every space of every project.
+    Global,
+}
+
+/// One stored secret as Settings lists it: its name and scope, never its
+/// value.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct SecretEntry {
+    pub name: String,
+    pub scope: SecretScope,
+}
+
 /// Your value for a [`SecretAsk`]. Deliberately no `Debug`: it must not
 /// end up in a log by accident.
 #[derive(Clone, Serialize, Deserialize, Type)]

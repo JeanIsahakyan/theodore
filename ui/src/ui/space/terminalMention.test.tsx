@@ -80,7 +80,10 @@ describe('attachTerminalMention', () => {
     const files = fakeAttachments();
     const toasts: string[] = [];
     await attachTerminalMention('s1', files, (t) => toasts.push(t));
-    expect(savedReq).toMatchObject({ name: 'Terminal 1.log', mime: 'text/plain' });
+    expect(savedReq).toMatchObject({
+      name: 'Terminal 1.log',
+      mime: 'text/plain',
+    });
     expect(decodeBase64(savedReq!.data as string)).toBe('$ npm test\nok');
     expect(files.added).toEqual([
       {

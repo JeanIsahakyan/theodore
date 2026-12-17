@@ -151,21 +151,56 @@ fn max_len_for(name: &str) -> usize {
 /// Values Theodore holds as secrets (docs/spaces.md "Secrets"): masked
 /// wherever they show up, whatever their format. Process-wide, in memory
 /// only; a value is registered when it's stored or put in an environment.
-static KNOWN_SECRETS: std::sync::RwLock<Vec<String>> = std::sync::RwLock::new(Vec::new());
+/// Each carries the name it is stored under, when known, so the mask can say
+/// which secret it hid (`••••$NAME`).
+static KNOWN_SECRETS: std::sync::RwLock<Vec<KnownSecret>> = std::sync::RwLock::new(Vec::new());
+
+struct KnownSecret {
+    value: String,
+    name: Option<String>,
+}
 
 /// Shorter values are not registered: they'd mask ordinary words.
 const MIN_KNOWN_SECRET: usize = 6;
 
+/// What a stored secret's value is replaced with in what the agent, the UI
+/// and the transcript show: `••••$NAME`.
+pub fn secret_mask(name: &str) -> String {
+    format!("••••${name}")
+}
+
 /// Masks `value` from now on in every record, log line and report.
 pub fn register_secret(value: &str) {
+    register(value, None);
+}
+
+/// [`register_secret`] for a value stored as `$name`: where output is
+/// masked for people (`mask_named`), it reads `••••$name`.
+pub fn register_named_secret(name: &str, value: &str) {
+    register(value, Some(name));
+}
+
+fn register(value: &str, name: Option<&str>) {
     if value.len() < MIN_KNOWN_SECRET {
         return;
     }
     let mut known = KNOWN_SECRETS.write().unwrap_or_else(|p| p.into_inner());
-    if !known.iter().any(|k| k == value) {
-        known.push(value.to_string());
-        // Longest first: a value that contains another is masked whole.
-        known.sort_by_key(|k| std::cmp::Reverse(k.len()));
+    match known.iter_mut().find(|k| k.value == value) {
+        // The first name a value was stored under stays; a name is only
+        // learned for a value registered without one.
+        Some(k) => {
+            if k.name.is_none() {
+                k.name = name.map(str::to_string);
+            }
+        }
+        None => {
+            known.push(KnownSecret {
+                value: value.to_string(),
+                name: name.map(str::to_string),
+            });
+            // Longest first: a value that contains another is masked whole.
+            known.sort_by_key(|k| std::cmp::Reverse(k.value.len()));
+        }
     }
 }
 
@@ -174,18 +209,33 @@ pub fn forget_secret(value: &str) {
     KNOWN_SECRETS
         .write()
         .unwrap_or_else(|p| p.into_inner())
-        .retain(|k| k != value);
+        .retain(|k| k.value != value);
 }
 
-fn mask_known(s: &str) -> Cow<'_, str> {
+fn mask_with(s: &str, named: bool) -> Cow<'_, str> {
     let known = KNOWN_SECRETS.read().unwrap_or_else(|p| p.into_inner());
     let mut out = Cow::Borrowed(s);
     for k in known.iter() {
-        if out.contains(k.as_str()) {
-            out = Cow::Owned(out.replace(k.as_str(), "[redacted:secret]"));
+        if out.contains(k.value.as_str()) {
+            let with = match (&k.name, named) {
+                (Some(name), true) => secret_mask(name),
+                _ => "[redacted:secret]".to_string(),
+            };
+            out = Cow::Owned(out.replace(k.value.as_str(), &with));
         }
     }
     out
+}
+
+fn mask_known(s: &str) -> Cow<'_, str> {
+    mask_with(s, false)
+}
+
+/// `s` with the stored secrets' values replaced by `••••$NAME` (a value
+/// registered without a name by `[redacted:secret]`): for what a person or
+/// the agent reads — the transcript, a tool's output, the UI.
+pub fn mask_named(s: &str) -> String {
+    mask_with(s, true).into_owned()
 }
 
 /// `s` with the registered secret values masked; nothing else changes.
@@ -539,6 +589,24 @@ mod tests {
         ] {
             assert_eq!(r.text(input), want, "{input}");
         }
+    }
+
+    #[test]
+    fn a_named_secret_reads_as_its_name_for_people_and_redacted_in_logs() {
+        register_named_secret("NAMED_MASK_KEY", "named-mask-value-91827");
+        assert_eq!(
+            mask_named("x named-mask-value-91827 y"),
+            "x ••••$NAMED_MASK_KEY y"
+        );
+        assert_eq!(
+            mask_registered("x named-mask-value-91827 y"),
+            "x [redacted:secret] y"
+        );
+        forget_secret("named-mask-value-91827");
+        assert_eq!(
+            mask_named("named-mask-value-91827"),
+            "named-mask-value-91827"
+        );
     }
 
     #[test]

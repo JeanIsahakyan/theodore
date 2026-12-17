@@ -14,6 +14,7 @@
 //!       └─ otherwise ─────────────────────────▶ its first lines at `to`
 //! ```
 
+use crate::usecases::secret_mask::mask_text;
 use std::path::{Path, PathBuf};
 
 use base64::Engine;
@@ -157,6 +158,11 @@ impl Core {
             }
             if !file.hunks.is_empty() {
                 let more_lines = cap_diff(&mut file);
+                for hunk in &mut file.hunks {
+                    for line in &mut hunk.lines {
+                        line.text = mask_text(&line.text);
+                    }
+                }
                 return Ok(FilePreview::Diff { file, more_lines });
             }
         }
@@ -167,7 +173,25 @@ impl Core {
         if head.iter().take(SNIFF_BYTES).any(|b| *b == 0) {
             return Ok(unavailable(PreviewGap::Binary, Some(size)));
         }
-        Ok(text_preview(&head, size))
+        Ok(mask_preview(text_preview(&head, size)))
+    }
+}
+
+/// A stored secret's value in a file shows as `••••$NAME`.
+fn mask_preview(p: FilePreview) -> FilePreview {
+    match p {
+        FilePreview::Text {
+            text,
+            bytes,
+            more_lines,
+            cut,
+        } => FilePreview::Text {
+            text: mask_text(&text),
+            bytes,
+            more_lines,
+            cut,
+        },
+        other => other,
     }
 }
 
@@ -240,6 +264,16 @@ fn text_preview(head: &[u8], size: u64) -> FilePreview {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_stored_value_in_a_file_shows_as_its_name() {
+        theodore_telemetry::redact::register_named_secret("FILE_KEY", "file-secret-value-7788");
+        let p = mask_preview(text_preview(b"API=file-secret-value-7788\nok\n", 30));
+        let FilePreview::Text { text, .. } = p else {
+            panic!("text")
+        };
+        assert_eq!(text, "API=••••$FILE_KEY\nok");
+    }
+
     use super::*;
 
     #[test]

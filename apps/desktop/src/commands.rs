@@ -776,6 +776,18 @@ pub async fn space_send(
     op.run(async move { core.space_send(req).await }).await
 }
 
+/// "Send raw": a message holding a key, as typed, once — the composer asks
+/// twice first. Never logged: `op.run` logs the command, not its input.
+#[tauri::command]
+#[specta::specta]
+pub async fn space_send_raw(
+    op: crate::op::Op,
+    req: theodore_contract::SpaceSendRequest,
+    core: State<'_, Arc<dyn CoreApi>>,
+) -> Result<String, CommandError> {
+    op.run(async move { core.space_send_raw(req).await }).await
+}
+
 /// "Send now": into the running turn when it takes messages, else queued.
 #[tauri::command]
 #[specta::specta]
@@ -1159,40 +1171,46 @@ pub async fn put_space_secret(
         .await
 }
 
-/// Settings: the names of a project's saved secrets (never a value).
+/// Settings: the secrets that apply to a project (and a space) — global,
+/// project and space ones: names and scopes, never a value.
 #[tauri::command]
 #[specta::specta]
-pub async fn list_project_secrets(
+pub async fn list_secrets(
     project: String,
+    space: Option<String>,
     core: State<'_, Arc<dyn CoreApi>>,
-) -> Result<Vec<String>, CommandError> {
-    core.list_project_secrets(project).await
+) -> Result<Vec<theodore_contract::SecretEntry>, CommandError> {
+    core.list_secrets(project, space).await
 }
 
-/// Settings: adds or replaces a project secret.
+/// Settings: adds or replaces a secret of a scope.
 #[tauri::command]
 #[specta::specta]
-pub async fn set_project_secret(
+pub async fn set_secret(
     op: crate::op::Op,
+    scope: theodore_contract::SecretScope,
     project: String,
+    space: Option<String>,
     name: String,
     value: String,
     core: State<'_, Arc<dyn CoreApi>>,
 ) -> Result<(), CommandError> {
-    op.run(async move { core.set_project_secret(project, name, value).await })
+    op.run(async move { core.set_secret(scope, project, space, name, value).await })
         .await
 }
 
-/// Settings: deletes a project secret.
+/// Settings: deletes a secret of a scope.
 #[tauri::command]
 #[specta::specta]
-pub async fn delete_project_secret(
+pub async fn delete_secret(
     op: crate::op::Op,
+    scope: theodore_contract::SecretScope,
     project: String,
+    space: Option<String>,
     name: String,
     core: State<'_, Arc<dyn CoreApi>>,
 ) -> Result<(), CommandError> {
-    op.run(async move { core.delete_project_secret(project, name).await })
+    op.run(async move { core.delete_secret(scope, project, space, name).await })
         .await
 }
 

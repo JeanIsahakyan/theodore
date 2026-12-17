@@ -20,6 +20,7 @@
 import { memo, useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { LongPressMenu, Message, SentFiles, Shimmer } from '../components/chat';
+import { userText } from './SecretText';
 import { AttachmentChips } from '../components/chat/file-link';
 import { ChatMarkdown } from '../components/markdown';
 import type { ChatMessage, SpaceProgress } from '../fleet/contract';
@@ -95,7 +96,7 @@ function UserBubble({
           extras={extras}
           onExtra={onExtra}
         >
-          <Message from="user">{m.text}</Message>
+          <Message from="user">{userText(m.text)}</Message>
         </LongPressMenu>
       ) : null}
     </View>

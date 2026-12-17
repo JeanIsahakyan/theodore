@@ -2874,6 +2874,27 @@ export type SecretAsk = {
 };
 
 /**
+ *  One stored secret as Settings lists it: its name and scope, never its
+ *  value.
+ */
+export type SecretEntry = {
+	name: string,
+	scope: SecretScope,
+};
+
+/**
+ *  Whose a stored secret is (docs/spaces.md "Secrets"). A space's wins over
+ *  its project's, which wins over a global one of the same name.
+ */
+export type SecretScope =
+/**  One space only. */
+"space" |
+/**  Every space of the project. */
+"project" |
+/**  Every space of every project. */
+"global";
+
+/**
  *  One item a "Send to agent" sent, and the turn it went as — `Space::turns`
  *  once that turn finishes (`space_send_feedback`, docs/spaces.md §3).
  */

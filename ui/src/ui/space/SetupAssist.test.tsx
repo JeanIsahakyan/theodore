@@ -93,9 +93,7 @@ async function render(s: Space, config: SpaceConfigView | null) {
 describe('Set up with agent', () => {
   it('shows above the composer once the chat has turns', async () => {
     await render(space(), NO_COMMANDS);
-    const btn = m!.host.querySelector<HTMLButtonElement>(
-      '.space-setup-assist',
-    );
+    const btn = m!.host.querySelector<HTMLButtonElement>('.space-setup-assist');
     expect(btn).not.toBeNull();
     await click(btn);
     await settle();

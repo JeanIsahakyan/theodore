@@ -476,7 +476,8 @@ function LiveSpaceScreen({ id }: { id: string }) {
   const text = draft.text;
   const setText = draft.setText;
   // A pasted key-like string (docs/spaces.md "Secrets"): warned before it
-  // goes to the model; "Send anyway" lets this very text through.
+  // goes to the model; "Send with the key redacted" lets this very text through
+  // (the computer takes the key out first).
   const secretHits = useMemo(() => findSecrets(text), [text]);
   const [secretOk, setSecretOk] = useState<string | null>(null);
   const holdSecret = secretHits.length > 0 && secretOk !== text;
@@ -855,7 +856,7 @@ function LiveSpaceScreen({ id }: { id: string }) {
         key="secret-warning"
         hits={secretHits}
         onStore={storeSecret}
-        onSendAnyway={() => setSecretOk(text)}
+        onSendRedacted={() => setSecretOk(text)}
       />
     ) : null,
     activity.shown ? (
