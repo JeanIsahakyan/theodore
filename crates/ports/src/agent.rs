@@ -327,6 +327,25 @@ pub enum AgentEvent {
     Usage {
         usage: Usage,
     },
+    /// How full the agent's context window is (docs/spaces.md "Context
+    /// window"): `used` tokens the last request carried, `window` the
+    /// model's size. Either may be missing; the last one of each counts.
+    /// Never from a subagent.
+    Context {
+        used: Option<u64>,
+        window: Option<u64>,
+    },
+    /// The CLI shrank its context (Claude Code's `compact_boundary`):
+    /// `trigger` is `auto` or `manual`, `pre_tokens` what it held before.
+    Compacted {
+        trigger: Option<String>,
+        pre_tokens: Option<u64>,
+    },
+    /// The summary the CLI kept in place of the older messages; follows the
+    /// `Compacted` it belongs to.
+    CompactSummary {
+        text: String,
+    },
     Stalled,
     /// The plan a plan-mode run handed in (Claude Code's `ExitPlanMode`
     /// input, or the plan file it wrote), next to the run's own events.

@@ -1461,6 +1461,47 @@ turn on Claude · personal ─▶ Limit{limited, resets 18:00} + Error
 - While the switch or pause is decided, queued messages stay queued; they
   go after the continued turn.
 
+### Context window
+
+The agent's context is not the chat: the chat keeps every message, the agent
+sees what fits its model's window and the CLI summarizes the rest
+("compacts") on its own when it nears the limit.
+
+```
+Claude Code stream-json                         core                          UI / phone
+assistant.message.usage ──▶ Context{used}  ──┐
+result.modelUsage.*.contextWindow ─▶ Context{window} ─┼▶ space.context ──▶ meter (ring)
+system compact_boundary ──▶ Compacted{trigger,pre_tokens} ─┼▶ row "Context compacted…" (divider)
+user isCompactSummary   ──▶ CompactSummary{text} ──┴▶ same row gets the summary; meter ≈ summary
+```
+
+- `used` is the last main-thread assistant message's input (fresh, cache
+  creation, cache read) plus output tokens, i.e. what the next request carries; a
+  subagent's lines (`parent_tool_use_id`) never count. `window` comes from the
+  `result`'s `modelUsage` (the largest `contextWindow` listed), so a space's
+  first turn shows tokens without a percentage until it ends.
+- `space.context {used, window, at}` is a synced field of the space; it is
+  absent until the agent reports usage. Codex and Gemini report none, so
+  their spaces show no meter and never get a compaction row (nothing is
+  guessed). A compaction sets `used` to 0 until the summary (≈ chars / 4
+  tokens) or the next message says more.
+- The meter sits by the composer (desktop and phone): ok under 70 %, warn
+  from 70 %, danger from 90 % (tooltip: "tokens used / window", and "The agent
+  will compact soon" from warn). Sending a long message (≈ chars / 4 tokens)
+  that would pass 90 % warns above the composer; it never blocks.
+- The divider is a chat notice row (`ChatNotice::Compacted {trigger,
+  pre_tokens, summary}`, never in a prompt): "Context compacted — earlier
+  messages summarized for the agent". The summary expands when the CLI wrote
+  one. `trigger` is `auto` or `manual` (the CLI), `fresh` (Start fresh) or
+  `handoff` ("New agent session — seeded with a summary of the earlier
+  messages"; another agent took the space over and replays the transcript,
+  §5 "One session per space"). The chat above a divider stays visible.
+
+| Action | Where | Does |
+| --- | --- | --- |
+| Compact now | space menu (desktop, phone), Claude only | sends `/compact` as a normal message; the CLI compacts and the divider appears |
+| Start fresh with summary | space menu (desktop) | `fresh_space_session`: clears the agent session and the cached handoff summary, posts the `fresh` divider; the next turn starts a new session from the transcript, summarized as in §5 once the space has outgrown the replay window. Refused while a turn runs, on an archived or remote space |
+
 ### Background tasks
 
 Claude Code runs commands (and subagents) in the background, and the turn goes
@@ -2695,6 +2736,7 @@ downloaded to this Mac yet".
 | `answer_space_secret` | the value for a waiting `secret_request`: `save` (project keychain) or once (memory); the value is in no error or log. On a space hosted by another computer it is sealed for that computer and sent (`answer_secret`) |
 | `put_space_secret` | the composer's "Store as secret instead": into the project's keychain here, or sealed for the computer the space runs on (`put_secret`) |
 | `list_secrets`, `set_secret`, `delete_secret` | Project settings → Secrets: names and scopes (space, project, global) only; add or replace a value; delete |
+| `fresh_space_session` | "Start fresh with summary" (§5 "Context window"): the next turn starts a new agent session; a divider row says so |
 | `space_send_raw` | "Send raw" after the second confirmation: this text as typed, once, in a space on this computer |
 | `ship_space` | `open_pr` · `open_draft_pr` · `push` (host project) or `merge_locally` · `keep_branch` (local folder), with an optional title (§6) |
 | `space_setup_assist` | "Set up with agent": no `spaces:` commands at all — a turn asking the agent to look at the repo and write them (`docs/config.md` §2, §8) |

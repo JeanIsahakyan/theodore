@@ -117,6 +117,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::continue_space,
             commands::refresh_space_pr,
             commands::undo_space_turn,
+            commands::fresh_space_session,
             commands::rewind_space,
             commands::revert_space_file,
             commands::unarchive_space,

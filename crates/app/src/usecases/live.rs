@@ -115,6 +115,9 @@ impl LiveRun {
             ],
             AgentEvent::Thinking { .. }
             | AgentEvent::Usage { .. }
+            | AgentEvent::Context { .. }
+            | AgentEvent::Compacted { .. }
+            | AgentEvent::CompactSummary { .. }
             | AgentEvent::Session { .. }
             | AgentEvent::Plan { .. }
             | AgentEvent::BackgroundTasks { .. }

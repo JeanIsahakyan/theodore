@@ -15,6 +15,7 @@
  *                                        ─▶ subSpaces[id] (null: gone), latest wins
  * ```
  */
+import { cleanContext, cleanNotice } from '../ui/contextMeter';
 import type {
   Attachment,
   Author,
@@ -161,6 +162,16 @@ function cleanAttachments(v: unknown): Attachment[] {
     }));
 }
 
+/** Only when present, so rows without them stay as they were. */
+const noticeOf = (v: unknown) => {
+  const notice = cleanNotice(v, (t) => truncate(t, TEXT_MAX));
+  return notice ? { notice } : {};
+};
+const contextOf = (v: unknown) => {
+  const context = cleanContext(v);
+  return context ? { context } : {};
+};
+
 export function cleanMessage(v: unknown, space: string): ChatMessage | null {
   if (!isObj(v) || typeof v.id !== 'string') return null;
   if (v.pr !== chatKey(space)) return null;
@@ -191,6 +202,7 @@ export function cleanMessage(v: unknown, space: string): ChatMessage | null {
     text_in_steps: v.text_in_steps === true,
     run: optStr(v.run, NAME_MAX),
     mode: mode(v.mode),
+    ...noticeOf(v.notice),
   };
 }
 
@@ -282,6 +294,7 @@ export function cleanSpace(v: unknown, space: string): Space | null {
     build_mode: mode(v.build_mode),
     question: cleanQuestion(v.question),
     blank: v.blank === true,
+    ...contextOf(v.context),
     created_at: num(v.created_at),
     updated_at: num(v.updated_at),
   };

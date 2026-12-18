@@ -50,6 +50,22 @@ export interface Attachment {
   size: number;
 }
 
+/** A system row's marker (`ChatMessage::notice`): a compaction divider. */
+export type ChatNotice = {
+  kind: 'compacted';
+  /** `auto` | `manual` (the CLI), `fresh`, `handoff`. */
+  trigger: string | null;
+  pre_tokens: number | null;
+  summary: string | null;
+};
+
+/** What the agent's context holds (`Space::context`); none for Codex / Gemini. */
+export interface SpaceContext {
+  used: number;
+  window: number | null;
+  at: number;
+}
+
 export interface ChatMessage {
   id: string;
   /** `space:rs_…` on a mirrored row. */
@@ -74,6 +90,7 @@ export interface ChatMessage {
   /** The run that wrote this reply (`space:rs_…:<message>`). */
   run?: string | null;
   mode?: SpaceMode | null;
+  notice?: ChatNotice | null;
 }
 
 export interface SpaceQuestionItem {
@@ -155,6 +172,7 @@ export interface Space {
   build_mode?: SpaceMode | null;
   question?: SpaceQuestion | null;
   blank?: boolean;
+  context?: SpaceContext | null;
   created_at: number;
   updated_at: number;
 }

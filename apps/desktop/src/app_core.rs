@@ -1208,6 +1208,12 @@ impl CoreApi for AppCore {
     ) -> Result<theodore_contract::Space, CommandError> {
         self.core.undo_space_turn(&space).await.map_err(err)
     }
+    async fn fresh_space_session(
+        &self,
+        space: String,
+    ) -> Result<theodore_contract::Space, CommandError> {
+        self.core.fresh_space_session(&space).await.map_err(err)
+    }
     async fn rewind_space(
         &self,
         req: theodore_contract::RewindSpaceRequest,

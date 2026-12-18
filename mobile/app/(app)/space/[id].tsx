@@ -160,6 +160,8 @@ import {
   refusalCode,
   spaceTitle,
 } from '../../../src/ui/logic';
+import { contextMeter, longMessageWarning } from '../../../src/ui/contextMeter';
+import { ContextMeterChip } from '../../../src/ui/ContextMeterChip';
 import {
   approving,
   isPendingId,
@@ -850,7 +852,22 @@ function LiveSpaceScreen({ id }: { id: string }) {
       </Text>
     );
 
+  const meter = contextMeter(mirror?.space?.context);
+  const longWarning = longMessageWarning(text, meter);
   const notes = [
+    meter ? <ContextMeterChip key="context" meter={meter} /> : null,
+    longWarning && meter ? (
+      <Text
+        key="long-message"
+        accessibilityLiveRegion="polite"
+        style={[
+          styles.small,
+          { color: meter.level === 'danger' ? p.danger : p.warning },
+        ]}
+      >
+        {longWarning}
+      </Text>
+    ) : null,
     holdSecret ? (
       <SecretWarning
         key="secret-warning"
