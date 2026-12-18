@@ -18,6 +18,12 @@ import { validSecretName, type SecretHit } from './secrets';
 export const SAVE_TO_PROJECT = 'Save to project';
 export const USE_ONCE = 'Use once';
 
+/** The warning's way on: the message is sent and the computer takes the key
+ *  out (it stores it, `$NAME` goes in its place) before the history or the
+ *  model sees it. A phone has no "send raw": that is the desktop's, behind a
+ *  second confirmation. */
+export const SEND_REDACTED = 'Send with the key redacted';
+
 export interface SecretAsk {
   name: string;
   reason: string;

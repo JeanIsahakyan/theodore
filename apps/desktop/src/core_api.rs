@@ -297,6 +297,14 @@ pub trait CoreApi: Send + Sync {
     ) -> Result<String, CommandError> {
         Err(not_ready())
     }
+    /// "Send raw": a message with a key in it, as typed, once (after a
+    /// second confirmation); a space on another computer always redacts.
+    async fn space_send_raw(
+        &self,
+        _req: theodore_contract::SpaceSendRequest,
+    ) -> Result<String, CommandError> {
+        Err(not_ready())
+    }
     /// "Send now": into the running turn, or queued like `space_send`.
     async fn space_send_now(
         &self,
@@ -511,23 +519,32 @@ pub trait CoreApi: Send + Sync {
     ) -> Result<(), CommandError> {
         Err(not_ready())
     }
-    /// The names of a project's saved secrets.
-    async fn list_project_secrets(&self, _project: String) -> Result<Vec<String>, CommandError> {
-        Err(not_ready())
-    }
-    /// Adds or replaces a project secret.
-    async fn set_project_secret(
+    /// The secrets that apply to a project (and a space): names and
+    /// scopes, never a value.
+    async fn list_secrets(
         &self,
         _project: String,
+        _space: Option<String>,
+    ) -> Result<Vec<theodore_contract::SecretEntry>, CommandError> {
+        Err(not_ready())
+    }
+    /// Adds or replaces a secret of a scope.
+    async fn set_secret(
+        &self,
+        _scope: theodore_contract::SecretScope,
+        _project: String,
+        _space: Option<String>,
         _name: String,
         _value: String,
     ) -> Result<(), CommandError> {
         Err(not_ready())
     }
-    /// Deletes a project secret.
-    async fn delete_project_secret(
+    /// Deletes a secret of a scope.
+    async fn delete_secret(
         &self,
+        _scope: theodore_contract::SecretScope,
         _project: String,
+        _space: Option<String>,
         _name: String,
     ) -> Result<(), CommandError> {
         Err(not_ready())

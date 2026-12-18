@@ -13,6 +13,14 @@
 //!      ─▶ $NAME = value      (space_command_env)
 //! ```
 //!
+//! Scopes: a secret belongs to one space, to a project or to everyone
+//! (global). A space's environment gets all three, a closer one replacing a
+//! farther one of the same name: space > project > global (`space_secret_env`).
+//!
+//! Delivery: an environment variable. A tool that reads its key from stdin
+//! gets it with `printf %s "$NAME" | tool` (a shell builtin: the value is in
+//! no argument list a `ps` could show).
+//!
 //! The value is never in a type that is stored, logged or sent to the model:
 //! it goes from [`SpaceSecretAnswer`] to the keychain (or the once map) and
 //! to the process environment, and is registered with the redactor so a log
@@ -21,10 +29,12 @@
 use std::time::Duration;
 
 use theodore_contract::{
-    SecretAsk, SpaceAnswerItem, SpaceQuestionItem, SpaceRemote, SpaceSecretAnswer,
+    SecretAsk, SecretEntry, SecretScope, SpaceAnswerItem, SpaceQuestionItem, SpaceRemote,
+    SpaceSecretAnswer,
 };
 use theodore_ports::{
-    ASK_USER_TIMEOUT_MS, MAX_SECRET_LEN, ProjectSecrets, SpaceToolError, invalid_secret_name,
+    ASK_USER_TIMEOUT_MS, GLOBAL_OWNER, MAX_SECRET_LEN, ProjectSecrets, SpaceToolError,
+    invalid_secret_name, space_owner,
 };
 
 use crate::core::Core;
@@ -82,7 +92,7 @@ impl Core {
         // Already there: nothing to ask.
         if self.once_secret(space, name).is_some()
             || self
-                .project_secret_value(&row.project, name)
+                .secret_value(&row.project, space, name)
                 .is_some_and(|v| !v.is_empty())
         {
             return Ok(stored_as(name, "already stored"));
@@ -157,9 +167,9 @@ impl Core {
             .ok_or_else(|| AppError::NotFound("this request is no longer waiting".into()))?;
         let row = self.space_row(space).await?;
         if save {
-            self.store_project_secret(&row.project, &name, &value)?;
+            self.store_secret(&row.project, &name, &value)?;
         } else {
-            theodore_telemetry::redact::register_secret(&value);
+            theodore_telemetry::redact::register_named_secret(&name, &value);
             self.0
                 .once_secrets
                 .lock()
@@ -188,7 +198,8 @@ impl Core {
         value: &str,
     ) -> AppResult<()> {
         let row = self.space_row(space).await?;
-        self.set_project_secret(&row.project, name, value).await
+        self.set_secret(SecretScope::Project, &row.project, Some(space), name, value)
+            .await
     }
 
     /// The composer's "Store as secret instead" in a space on another
@@ -220,17 +231,45 @@ impl Core {
             .await
     }
 
-    /// The names of a project's saved secrets. Never a value.
-    pub async fn list_project_secrets(&self, project: &str) -> AppResult<Vec<String>> {
-        ProjectSecrets(self.0.deps.secrets.as_ref())
-            .names(project)
-            .map_err(secrets_err)
+    /// The owner a scope's secrets are kept under in the vault.
+    fn secret_owner(scope: SecretScope, project: &str, space: Option<&str>) -> AppResult<String> {
+        Ok(match scope {
+            SecretScope::Project => project.to_string(),
+            SecretScope::Global => GLOBAL_OWNER.to_string(),
+            SecretScope::Space => space_owner(
+                space.ok_or_else(|| AppError::Invalid("a space secret needs its space".into()))?,
+            ),
+        })
     }
 
-    /// Settings: adds or replaces a project secret.
-    pub async fn set_project_secret(
+    /// Settings: the names of the secrets that apply to `project` (and
+    /// `space`, when given) — global, project and space ones. Never a value.
+    pub async fn list_secrets(
         &self,
         project: &str,
+        space: Option<&str>,
+    ) -> AppResult<Vec<SecretEntry>> {
+        let vault = ProjectSecrets(self.0.deps.secrets.as_ref());
+        let mut out = Vec::new();
+        let mut scopes = vec![SecretScope::Global, SecretScope::Project];
+        if space.is_some() {
+            scopes.push(SecretScope::Space);
+        }
+        for scope in scopes {
+            let owner = Self::secret_owner(scope, project, space)?;
+            for name in vault.names(&owner).map_err(secrets_err)? {
+                out.push(SecretEntry { name, scope });
+            }
+        }
+        Ok(out)
+    }
+
+    /// Settings: adds or replaces a secret of `scope`.
+    pub async fn set_secret(
+        &self,
+        scope: SecretScope,
+        project: &str,
+        space: Option<&str>,
         name: &str,
         value: &str,
     ) -> AppResult<()> {
@@ -241,32 +280,55 @@ impl Core {
         if value.is_empty() || value.len() > MAX_SECRET_LEN {
             return Err(AppError::Invalid("the value is empty or too long".into()));
         }
-        self.store_project_secret(project, name, value)
+        let owner = Self::secret_owner(scope, project, space)?;
+        self.store_secret(&owner, name, value)
     }
 
-    /// Settings: deletes a project secret; the agent's next turns don't
+    /// Settings: deletes a secret of `scope`; the agent's next turns don't
     /// see it.
-    pub async fn delete_project_secret(&self, project: &str, name: &str) -> AppResult<()> {
+    pub async fn delete_secret(
+        &self,
+        scope: SecretScope,
+        project: &str,
+        space: Option<&str>,
+        name: &str,
+    ) -> AppResult<()> {
+        let owner = Self::secret_owner(scope, project, space)?;
         let vault = ProjectSecrets(self.0.deps.secrets.as_ref());
-        if let Ok(Some(old)) = vault.get(project, name) {
+        if let Ok(Some(old)) = vault.get(&owner, name) {
             theodore_telemetry::redact::forget_secret(&old);
         }
-        vault.delete(project, name).map_err(secrets_err)
+        vault.delete(&owner, name).map_err(secrets_err)
     }
 
-    fn store_project_secret(&self, project: &str, name: &str, value: &str) -> AppResult<()> {
+    /// Stores `value` under `owner` (a project's id, a space's or global):
+    /// the vault, the masks.
+    fn store_secret(&self, owner: &str, name: &str, value: &str) -> AppResult<()> {
         let vault = ProjectSecrets(self.0.deps.secrets.as_ref());
-        if let Ok(Some(old)) = vault.get(project, name)
+        if let Ok(Some(old)) = vault.get(owner, name)
             && old != value
         {
             theodore_telemetry::redact::forget_secret(&old);
         }
-        vault.set(project, name, value).map_err(secrets_err)?;
-        theodore_telemetry::redact::register_secret(value);
+        vault.set(owner, name, value).map_err(secrets_err)?;
+        theodore_telemetry::redact::register_named_secret(name, value);
         Ok(())
     }
 
-    fn project_secret_value(&self, project: &str, name: &str) -> Option<String> {
+    /// The value `name` has for a space: its own, else its project's, else
+    /// a global one.
+    fn secret_value(&self, project: &str, space: &str, name: &str) -> Option<String> {
+        let vault = ProjectSecrets(self.0.deps.secrets.as_ref());
+        [
+            space_owner(space),
+            project.to_string(),
+            GLOBAL_OWNER.to_string(),
+        ]
+        .iter()
+        .find_map(|owner| vault.get(owner, name).ok().flatten())
+    }
+
+    pub(crate) fn project_secret_value(&self, project: &str, name: &str) -> Option<String> {
         ProjectSecrets(self.0.deps.secrets.as_ref())
             .get(project, name)
             .ok()
@@ -283,16 +345,28 @@ impl Core {
     }
 
     /// What a space's commands and agent turns get as environment
-    /// variables: the project's saved secrets, then this space's "Use once"
-    /// ones. Each value is registered with the redactor on the way.
+    /// variables: the global secrets, then the project's, then the space's
+    /// own saved ones, then its "Use once" ones — each replacing an earlier
+    /// one of the same name (space > project > global). Each value is
+    /// registered with the redactor on the way.
     pub(crate) fn space_secret_env(&self, project: &str, space: &str) -> Vec<(String, String)> {
-        let mut env = match ProjectSecrets(self.0.deps.secrets.as_ref()).all(project) {
-            Ok(v) => v,
-            Err(e) => {
-                tracing::warn!(error = %e, "couldn't read the project's secrets");
-                Vec::new()
+        let vault = ProjectSecrets(self.0.deps.secrets.as_ref());
+        let mut env: Vec<(String, String)> = Vec::new();
+        for owner in [
+            GLOBAL_OWNER.to_string(),
+            project.to_string(),
+            space_owner(space),
+        ] {
+            match vault.all(&owner) {
+                Ok(v) => {
+                    for (k, val) in v {
+                        env.retain(|(n, _)| *n != k);
+                        env.push((k, val));
+                    }
+                }
+                Err(e) => tracing::warn!(error = %e, "couldn't read the secrets"),
             }
-        };
+        }
         if let Some(once) = self
             .0
             .once_secrets
@@ -305,8 +379,8 @@ impl Core {
                 env.push((k.clone(), v.clone()));
             }
         }
-        for (_, v) in &env {
-            theodore_telemetry::redact::register_secret(v);
+        for (k, v) in &env {
+            theodore_telemetry::redact::register_named_secret(k, v);
         }
         env
     }
@@ -316,7 +390,8 @@ fn stored_as(name: &str, how: &str) -> String {
     format!(
         "stored as ${name} ({how}). It is an environment variable of the commands Theodore runs \
          for this space (run_check, start_app) now, and of your own shell from your next turn; \
-         use it as ${name}, never ask for the value."
+         use it as ${name}, never ask for the value. A tool that reads its key from stdin: \
+         printf %s \"${name}\" | tool. Its value is masked as ••••${name} in what you read."
     )
 }
 

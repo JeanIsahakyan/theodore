@@ -1136,6 +1136,12 @@ impl CoreApi for AppCore {
     ) -> Result<String, CommandError> {
         self.core.space_send(req).await.map_err(err)
     }
+    async fn space_send_raw(
+        &self,
+        req: theodore_contract::SpaceSendRequest,
+    ) -> Result<String, CommandError> {
+        self.core.space_send_raw(req).await.map_err(err)
+    }
     async fn space_send_now(
         &self,
         req: theodore_contract::SpaceSendRequest,
@@ -1323,27 +1329,38 @@ impl CoreApi for AppCore {
             .await
             .map_err(err)
     }
-    async fn list_project_secrets(&self, project: String) -> Result<Vec<String>, CommandError> {
-        self.core.list_project_secrets(&project).await.map_err(err)
-    }
-    async fn set_project_secret(
+    async fn list_secrets(
         &self,
         project: String,
+        space: Option<String>,
+    ) -> Result<Vec<theodore_contract::SecretEntry>, CommandError> {
+        self.core
+            .list_secrets(&project, space.as_deref())
+            .await
+            .map_err(err)
+    }
+    async fn set_secret(
+        &self,
+        scope: theodore_contract::SecretScope,
+        project: String,
+        space: Option<String>,
         name: String,
         value: String,
     ) -> Result<(), CommandError> {
         self.core
-            .set_project_secret(&project, &name, &value)
+            .set_secret(scope, &project, space.as_deref(), &name, &value)
             .await
             .map_err(err)
     }
-    async fn delete_project_secret(
+    async fn delete_secret(
         &self,
+        scope: theodore_contract::SecretScope,
         project: String,
+        space: Option<String>,
         name: String,
     ) -> Result<(), CommandError> {
         self.core
-            .delete_project_secret(&project, &name)
+            .delete_secret(scope, &project, space.as_deref(), &name)
             .await
             .map_err(err)
     }

@@ -21,6 +21,7 @@ import type {
 } from '../../gen/contract';
 import type { RootStore } from '../../stores/RootStore';
 import type { SpaceSend } from '../../stores/EphemeralStore';
+import { redactPreview } from '../secrets';
 import { spaceChatKey } from './spaces';
 
 /** How long a send the core accepted may wait for its row. */
@@ -61,6 +62,8 @@ export function sendToSpace(
     agent: AgentId;
     attachments: Attachment[];
     mentions?: SpaceMention[];
+    /** Sent as typed, key and all (after the second confirmation). */
+    raw?: boolean;
   },
 ): Promise<void> {
   const { ephemeral } = store;
@@ -72,7 +75,8 @@ export function sendToSpace(
     // Unique across app runs too: it is the message's `client_id`, kept on
     // the host's row and echoed back.
     key: `sending-${runId}-${(sends += 1)}`,
-    text: req.text,
+    // The bubble shows what the core will store: a key is `$NAME` already.
+    text: show.raw ? req.text : redactPreview(req.text),
     attachments: show.attachments,
     mentions: show.mentions,
     agent: show.agent,
@@ -112,7 +116,12 @@ export function sendToSpace(
     clearTimeout(timeout);
     ephemeral.dropSpaceSend(space.id, send.key);
   };
-  return (show.now ? api.spaceSendNow : api.spaceSend)({
+  const call = show.raw
+    ? api.spaceSendRaw
+    : show.now
+      ? api.spaceSendNow
+      : api.spaceSend;
+  return call({
     ...req,
     client_id: send.key,
   }).then(

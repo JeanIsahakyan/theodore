@@ -85,6 +85,12 @@ pub struct SpaceStartParams {
     /// A short name; default one made from the goal.
     #[serde(default)]
     pub name: Option<String>,
+    /// Run it on another of the user's devices instead of this computer:
+    /// its id or the name trusted here, as `fleet_devices` lists them.
+    /// `project` then names one of that device's project ids; default this
+    /// space's own project there.
+    #[serde(default)]
+    pub device: Option<String>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -195,7 +201,7 @@ impl ReviewToolsServer {
     }
 
     #[tool(
-        description = "Start a sub-space on this computer: a new space with its own branch and worktree whose first message is `goal`; this space is its parent. Its mode is at most this turn's. Use it to split clearly independent work, then space_wait for it, space_read its result and integrate. It runs on your agent, model and effort unless you pass agent/model/effort; pick a cheaper model for search or mechanical work and a stronger one for hard work. Refused past the nesting depth or the number of live sub-spaces a space may have, or for a model the agent doesn't list (the error lists the valid ids)."
+        description = "Start a sub-space: a new space with its own branch and worktree whose first message is `goal`; this space is its parent. It starts from this space's current state (its HEAD and uncommitted edits), not from the base branch, and it does not see this conversation or your uncommitted work beyond that snapshot. With `device` it runs on another of the user's devices (a stronger workstation, say): the same tools steer it (space_wait, space_read, space_send, space_stop, space_archive) and space_merge brings its work back here. Its mode is at most this turn's. Use it to split clearly independent work, then space_wait for it, space_read its result and integrate. It runs on your agent, model and effort unless you pass agent/model/effort; pick a cheaper model for search or mechanical work and a stronger one for hard work. Refused past the nesting depth or the number of live sub-spaces a space may have, or for a model the agent doesn't list (the error lists the valid ids)."
     )]
     async fn space_start(
         &self,
@@ -212,6 +218,7 @@ impl ReviewToolsServer {
             model: p.model,
             effort: p.effort,
             name: p.name,
+            device: p.device,
         };
         space_result(self.spaces.local_start(&space, turn, req).await)
     }

@@ -13,7 +13,7 @@ use theodore_contract::{
     SetSpaceSettingsRequest, Space, SpaceMode, SpaceReviewRequest, SpaceSendRequest, SpaceStatus,
     SpaceTurn, ToastLevel, models,
 };
-use theodore_domain::{AgentId, Author, PrId, PrRef};
+use theodore_domain::{AgentId, Author, PrId, PrRef, Sha};
 use theodore_ports::{
     AgentAttachment, AgentEvent, AgentMode, AgentRequest, DEFAULT_ACCOUNT, NewAction,
     SPACE_REF_PREFIX, SyncActionCode, space_ref,
@@ -57,6 +57,11 @@ pub(crate) struct NewSpaceExtras {
     pub source: Option<theodore_contract::SpaceSource>,
     /// The host issue its PR closes, when nothing in `start_from` says.
     pub issue: Option<u64>,
+    /// The parent's state the worktree starts from instead of the base: a
+    /// snapshot commit (docs/spaces.md "Sub-spaces fork from the parent's
+    /// state"). It is also the space's `base_sha`, so its diff, and what a
+    /// merge brings back, are its own work only.
+    pub fork: Option<Sha>,
 }
 
 /// A sender's message id (`SpaceSendRequest::client_id`) as kept: at most
@@ -100,6 +105,7 @@ impl Core {
             parent,
             source,
             issue,
+            fork,
         } = extras;
         let project = self
             .project_row(&req.project)
@@ -110,6 +116,8 @@ impl Core {
         // common case, a fresh branch off the project's default.
         let from = crate::usecases::telemetry::start_label(req.start_from.as_ref());
         let start = self.resolve_space_start(&project, &mut req).await?;
+        // The goal is stored on the space and sent as its first message.
+        req.goal = self.redact_keys(&project.id, None, req.goal).await?;
         let base = req
             .base
             .clone()
@@ -163,10 +171,14 @@ impl Core {
         }
         let repo_path = self.ensure_project_cache(&project).await?;
         let base_sha = self.0.deps.git.resolve_ref(&repo_path, &base).await?;
+        // A sub-space starts on its parent's state: that commit is its
+        // diff base too (docs/spaces.md "Sub-spaces fork from the parent's
+        // state"); `base` stays the branch it ships against.
+        let diff_base = fork.clone().unwrap_or_else(|| base_sha.clone());
         // The worktree starts on the adopted branch's tip when there is
         // one; `base_sha` stays the diff base (docs/spaces.md §3 "the diff
         // is the whole branch vs its base").
-        let fork_sha = start.adopt.as_ref().map_or(&base_sha, |a| &a.fork_sha);
+        let fork_sha = start.adopt.as_ref().map_or(&diff_base, |a| &a.fork_sha);
         // The project's config (docs/config.md), as of the space's base.
         let layers = self.project_layers(&project, Some(&base_sha)).await;
         let cfg = self.config_with_trust(&layers, &project, false).await;
@@ -254,7 +266,7 @@ impl Core {
             goal: req.goal.trim().to_string(),
             branch,
             base,
-            base_sha,
+            base_sha: diff_base,
             head_sha: wt.head,
             worktree: wt.path.display().to_string(),
             status: SpaceStatus::Idle,
@@ -450,6 +462,10 @@ impl Core {
         from: Option<FromSpace>,
         hosted: Option<HostedTurn>,
     ) -> AppResult<String> {
+        // Before anything is stored, queued or sent to the model: a key in
+        // the text becomes `$NAME` (docs/spaces.md "Sent keys").
+        let mut req = req;
+        req.text = self.redact_sent_keys(&req.space, req.text).await?;
         let queue = self.space_queue_lock(&req.space).await;
         // Yours, so a blank space's first one: that's what starts it.
         let start = self.begin_blank(&req).await?;
@@ -1242,6 +1258,22 @@ impl Core {
     /// `archive_descendants` already walks (its own are done before it).
     async fn archive_space_with(&self, space: &str, cascade: bool) -> AppResult<()> {
         if let Some(r) = self.space_remote_of(space).await {
+            // A sub-space started from here on another device: its host
+            // archives it too (docs/spaces.md "Sub-spaces on other devices").
+            if self.remote_child(space).await.is_some() {
+                if let Ok(row) = self.space_row_any(space).await
+                    && (row.status == SpaceStatus::Running || row.run.is_some())
+                {
+                    self.fleet_load_followed().await;
+                    if let Err(e) = self.fleet_stop(&r.space).await {
+                        tracing::warn!(remote = %r.space, error.code = e.code(), error = %e, "couldn't stop a remote sub-space before archiving it");
+                    }
+                }
+                return self
+                    .remote_child_archive(space)
+                    .await
+                    .map_err(|e| AppError::Invalid(e.to_string()));
+            }
             return self.remote_space_archive(&r).await;
         }
         // Not while a turn hands over to the next queued message.
@@ -1954,6 +1986,9 @@ async fn stream_run(
                     continue;
                 }
                 let event = with_worktree_paths(event, &cwd);
+                // A stored secret's value reads `••••$NAME` from here on:
+                // the tool payloads, the live view, the steps, the reply.
+                let event = crate::usecases::secret_mask::mask_event(event);
                 if matches!(event, AgentEvent::BackgroundTasks { .. }
                     | AgentEvent::TaskStarted { .. }
                     | AgentEvent::TaskStatus { .. }
