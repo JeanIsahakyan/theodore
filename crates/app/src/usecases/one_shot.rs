@@ -47,6 +47,7 @@ pub(crate) async fn run(
         model,
         effort,
         stall_after_ms: core.stall_after_ms().await,
+        run_caps: Default::default(),
         env: Vec::new(),
         user_mcp: false,
         attachments: Vec::new(),

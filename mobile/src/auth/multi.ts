@@ -287,12 +287,12 @@ export class MultiAccountClient implements AuthClient, AccountsClient {
     return null;
   }
 
-  async accessToken(): Promise<string | null> {
+  async accessToken(opts?: { rejected?: string }): Promise<string | null> {
     await this.load();
     for (let i = 0; i < 4; i++) {
       const id = this.index.active;
       if (!id) return null;
-      const t = await this.ensure(id).accessToken();
+      const t = await this.ensure(id).accessToken(opts);
       if (this.index.active === id) return t;
     }
     return null;

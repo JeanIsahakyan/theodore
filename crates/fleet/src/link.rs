@@ -8,7 +8,7 @@ use theodore_fleet_protocol::{
     ClientMessage, DeviceInfo, DeviceKey, MAX_FRAME_BYTES, PROTOCOL_VERSION, ServerMessage,
     SpaceCursor, codes, sign_hello,
 };
-use theodore_ports::fleet::{FleetCommand, FleetConnect, FleetInbound};
+use theodore_ports::fleet::{FleetCommand, FleetConnect, FleetInbound, FleetTokens, TokenError};
 use tokio::net::TcpStream;
 use tokio::sync::mpsc;
 use tokio::time::{Instant, MissedTickBehavior, sleep_until, timeout};
@@ -53,6 +53,10 @@ enum End {
         message: String,
     },
     Lost(String),
+    /// The cloud refused the token (a 401 at the door, or "access token
+    /// expired" mid-session) for the first time since a welcome: dial again
+    /// at once with a refreshed one, no backoff, nothing reported.
+    Retry,
 }
 
 pub(crate) struct Link {
@@ -60,6 +64,12 @@ pub(crate) struct Link {
     url: Url,
     tls: Option<Arc<rustls::ClientConfig>>,
     token: String,
+    /// Asked for a valid token before every dial, and after a refusal.
+    tokens: Option<Arc<dyn FleetTokens>>,
+    /// The token the cloud refused since the last welcome: the next token
+    /// is asked for with it, so the source refreshes even a token that
+    /// looks valid. Set once per welcome: a second refusal is final.
+    refused: Option<String>,
     device_id: Option<String>,
     key: Arc<DeviceKey>,
     info: DeviceInfo,
@@ -99,6 +109,8 @@ impl Link {
             url,
             tls,
             token: cfg.access_token,
+            tokens: cfg.tokens,
+            refused: None,
             device_id: cfg.device_id,
             key: cfg.key,
             info: cfg.info,
@@ -121,6 +133,7 @@ impl Link {
         loop {
             match self.session().await {
                 End::Stop => return,
+                End::Retry => debug!("fleet: token refused, refreshing and redialing"),
                 End::Fatal { code, message } => {
                     debug!(%code, "fleet: refused for good");
                     let _ = self.events.send(FleetInbound::Fatal { code, message });
@@ -191,6 +204,9 @@ impl Link {
     }
 
     async fn session(&mut self) -> End {
+        if let Err(end) = self.fresh_token().await {
+            return end;
+        }
         // Before the dial: a reauth while it's under way changes self.token.
         let mut s = Session {
             welcomed: false,
@@ -199,15 +215,69 @@ impl Link {
         };
         let ws = match self.dial().await {
             Ok(ws) => ws,
-            Err(end) => return end,
+            Err(end) => return self.refusal(end),
         };
         let end = self.pump(ws, &mut s).await;
-        if let End::Lost(_) = end
-            && s.welcomed
-        {
-            self.attempt = 0;
+        if s.welcomed {
+            // The token worked: a later refusal is a new one.
+            self.refused = None;
+            if let End::Lost(_) = end {
+                self.attempt = 0;
+            }
         }
-        end
+        self.refusal(end)
+    }
+
+    /// The first refusal of the token (with a token source to ask again)
+    /// is expected: [`End::Retry`]. A refusal of the refreshed one is final.
+    fn refusal(&mut self, end: End) -> End {
+        match end {
+            End::Fatal { ref code, .. }
+                if code == codes::UNAUTHORIZED
+                    && self.tokens.is_some()
+                    && self.refused.is_none() =>
+            {
+                self.refused = Some(self.token.clone());
+                End::Retry
+            }
+            end => end,
+        }
+    }
+
+    /// Before every dial: a token that isn't about to expire (refreshed
+    /// first when it is), or the refusal that ends the link. Takes commands
+    /// meanwhile so Close stays prompt.
+    async fn fresh_token(&mut self) -> Result<(), End> {
+        let Some(tokens) = self.tokens.clone() else {
+            return Ok(());
+        };
+        let rejected = self.refused.clone();
+        let ask = tokens.token(rejected.as_deref());
+        tokio::pin!(ask);
+        let got = loop {
+            tokio::select! {
+                biased;
+                cmd = self.commands.recv() => {
+                    if self.offline(cmd).is_err() {
+                        return Err(End::Stop);
+                    }
+                }
+                r = &mut ask => break r,
+            }
+        };
+        match got {
+            Ok(token) => {
+                self.token = token;
+                Ok(())
+            }
+            Err(TokenError::Rejected(message)) => Err(End::Fatal {
+                code: codes::UNAUTHORIZED.into(),
+                message: format!("sign in again: {message}"),
+            }),
+            Err(TokenError::Unavailable(reason)) => {
+                Err(End::Lost(format!("no access token: {reason}")))
+            }
+        }
     }
 
     /// The upgrade, taking commands meanwhile so Close stays prompt.

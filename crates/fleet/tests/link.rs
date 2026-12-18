@@ -241,6 +241,7 @@ fn start(cloud: &Cloud, timing: FleetTiming) -> (FleetLink, Arc<DeviceKey>) {
             title: None,
             project: None,
         }],
+        tokens: None,
     });
     (link, key)
 }
@@ -906,7 +907,179 @@ async fn http_off_loopback_is_refused() {
         key,
         info: info("mac1"),
         spaces: vec![],
+        tokens: None,
     });
     assert_eq!(fatal(&mut link).await, theodore_fleet::BAD_URL);
     ended(&mut link).await;
+}
+
+// ── tokens: refreshed before a dial, once after a refusal ──────────────────
+
+/// Hands out `fresh-1`, `fresh-2`, … and records what it was asked with.
+struct FakeTokens {
+    asked: std::sync::Mutex<Vec<Option<String>>>,
+    answer: std::sync::Mutex<Option<theodore_ports::fleet::TokenError>>,
+}
+
+impl FakeTokens {
+    fn new() -> Arc<Self> {
+        Arc::new(FakeTokens {
+            asked: Default::default(),
+            answer: Default::default(),
+        })
+    }
+
+    fn fail_with(&self, e: theodore_ports::fleet::TokenError) {
+        *self.answer.lock().unwrap() = Some(e);
+    }
+
+    fn asked(&self) -> Vec<Option<String>> {
+        self.asked.lock().unwrap().clone()
+    }
+}
+
+#[async_trait::async_trait]
+impl theodore_ports::fleet::FleetTokens for FakeTokens {
+    async fn token(
+        &self,
+        rejected: Option<&str>,
+    ) -> Result<String, theodore_ports::fleet::TokenError> {
+        let mut asked = self.asked.lock().unwrap();
+        asked.push(rejected.map(str::to_string));
+        if let Some(e) = self.answer.lock().unwrap().take() {
+            return Err(e);
+        }
+        Ok(format!("fresh-{}", asked.len()))
+    }
+}
+
+/// Slow redials (a minute): a test that redials within [`WAIT`] did it
+/// without the backoff.
+fn slow_timing() -> FleetTiming {
+    FleetTiming {
+        backoff_min: Duration::from_secs(60),
+        backoff_max: Duration::from_secs(60),
+        ..timing()
+    }
+}
+
+fn start_with(cloud: &Cloud, timing: FleetTiming, tokens: &Arc<FakeTokens>) -> FleetLink {
+    WsFleet::with_timing(timing).start(FleetConnect {
+        cloud_url: cloud.url.clone(),
+        access_token: "stale".into(),
+        device_id: None,
+        key: Arc::new(DeviceKey::generate().unwrap()),
+        info: info("mac1"),
+        spaces: vec![],
+        tokens: Some(tokens.clone()),
+    })
+}
+
+#[tokio::test]
+async fn every_dial_starts_from_a_fresh_token() {
+    let cloud = Cloud::new().await;
+    let tokens = FakeTokens::new();
+    let mut link = start_with(&cloud, timing(), &tokens);
+    let mut conn = cloud.accept().await;
+    // Not the token the link was started with.
+    assert_eq!(conn.auth.as_deref(), Some("Bearer fresh-1"));
+    conn.handshake("dev_1", 1, BTreeMap::new()).await;
+    connected(&mut link).await;
+    conn.drop_socket().await;
+    assert!(matches!(
+        next(&mut link).await,
+        FleetInbound::Disconnected { .. }
+    ));
+    let conn = cloud.accept().await;
+    assert_eq!(conn.auth.as_deref(), Some("Bearer fresh-2"));
+    // Ordinary redials never claim a refusal.
+    assert_eq!(tokens.asked(), vec![None, None]);
+}
+
+#[tokio::test]
+async fn a_401_refreshes_once_and_redials_at_once() {
+    let cloud = Cloud::new().await;
+    let tokens = FakeTokens::new();
+    let mut link = start_with(&cloud, slow_timing(), &tokens);
+    cloud.refuse(StatusCode::UNAUTHORIZED).await;
+    // No backoff (it is a minute): the second dial comes right away.
+    let mut conn = cloud.accept().await;
+    assert_eq!(conn.auth.as_deref(), Some("Bearer fresh-2"));
+    conn.handshake("dev_1", 1, BTreeMap::new()).await;
+    // The first thing the core hears is the welcome: no Fatal, no
+    // Disconnected for the expected refusal.
+    connected(&mut link).await;
+    assert_eq!(tokens.asked(), vec![None, Some("fresh-1".to_string())]);
+}
+
+#[tokio::test]
+async fn a_second_401_is_final() {
+    let cloud = Cloud::new().await;
+    let tokens = FakeTokens::new();
+    let mut link = start_with(&cloud, slow_timing(), &tokens);
+    cloud.refuse(StatusCode::UNAUTHORIZED).await;
+    cloud.refuse(StatusCode::UNAUTHORIZED).await;
+    assert_eq!(fatal(&mut link).await, codes::UNAUTHORIZED);
+    ended(&mut link).await;
+    assert_eq!(tokens.asked().len(), 2);
+    assert!(!cloud.redials(Duration::from_millis(300)).await);
+}
+
+#[tokio::test]
+async fn an_expired_token_mid_session_refreshes_once_and_redials() {
+    let cloud = Cloud::new().await;
+    let tokens = FakeTokens::new();
+    let mut link = start_with(&cloud, slow_timing(), &tokens);
+    let mut conn = cloud.accept().await;
+    conn.handshake("dev_1", 1, BTreeMap::new()).await;
+    connected(&mut link).await;
+    conn.send(&ServerMessage::Error {
+        code: codes::UNAUTHORIZED.into(),
+        message: "access token expired".into(),
+        space: None,
+    })
+    .await;
+    let mut conn = cloud.accept().await;
+    assert_eq!(conn.auth.as_deref(), Some("Bearer fresh-2"));
+    conn.handshake("dev_1", 2, BTreeMap::new()).await;
+    connected(&mut link).await;
+    assert_eq!(tokens.asked(), vec![None, Some("fresh-1".to_string())]);
+}
+
+#[tokio::test]
+async fn a_rejected_refresh_says_sign_in_again_and_never_dials() {
+    let cloud = Cloud::new().await;
+    let tokens = FakeTokens::new();
+    tokens.fail_with(theodore_ports::fleet::TokenError::Rejected(
+        "revoked".into(),
+    ));
+    let mut link = start_with(&cloud, timing(), &tokens);
+    match next(&mut link).await {
+        FleetInbound::Fatal { code, message } => {
+            assert_eq!(code, codes::UNAUTHORIZED);
+            assert!(message.contains("sign in again"), "{message}");
+        }
+        other => panic!("expected Fatal, got {other:?}"),
+    }
+    ended(&mut link).await;
+    assert!(!cloud.redials(Duration::from_millis(300)).await);
+}
+
+#[tokio::test]
+async fn an_unavailable_refresh_backs_off_and_tries_again() {
+    let cloud = Cloud::new().await;
+    let tokens = FakeTokens::new();
+    tokens.fail_with(theodore_ports::fleet::TokenError::Unavailable(
+        "offline".into(),
+    ));
+    let mut link = start_with(&cloud, timing(), &tokens);
+    match next(&mut link).await {
+        FleetInbound::Disconnected { reason, .. } => {
+            assert!(reason.contains("offline"), "{reason}")
+        }
+        other => panic!("expected Disconnected, got {other:?}"),
+    }
+    let mut conn = cloud.accept().await;
+    conn.handshake("dev_1", 1, BTreeMap::new()).await;
+    connected(&mut link).await;
 }

@@ -31,6 +31,30 @@ pub struct FleetConnect {
     pub info: DeviceInfo,
     /// Spaces this device hosts, with their last journaled seq.
     pub spaces: Vec<SpaceCursor>,
+    /// Where the adapter gets a valid token before every (re)dial and after
+    /// a 401. `None`: it only has `access_token` and `Reauth` pushes (a
+    /// shard's fixed token, tests).
+    pub tokens: Option<Arc<dyn FleetTokens>>,
+}
+
+/// Why [`FleetTokens::token`] has no token.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TokenError {
+    /// The refresh itself was rejected: the account needs a sign-in again.
+    /// The link ends for good.
+    Rejected(String),
+    /// Offline, a 5xx, no session right now: the link redials with backoff.
+    Unavailable(String),
+}
+
+/// The account's access token, as the link asks for it.
+#[async_trait::async_trait]
+pub trait FleetTokens: Send + Sync {
+    /// A token valid for a while (refreshed first when about to expire).
+    /// `rejected`: the token the cloud just refused: when it is still the
+    /// session's current one it is refreshed even if it looks valid; when
+    /// another caller already rotated it, the current one is returned.
+    async fn token(&self, rejected: Option<&str>) -> Result<String, TokenError>;
 }
 
 pub enum FleetCommand {

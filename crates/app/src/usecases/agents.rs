@@ -488,6 +488,7 @@ async fn drive_skill_run(
             model: None,
             effort: None,
             stall_after_ms,
+            run_caps: Default::default(),
             env: Vec::new(),
             user_mcp,
             attachments: vec![],
@@ -898,6 +899,7 @@ async fn drive_ask(
         model: model.clone(),
         effort: effort.clone(),
         stall_after_ms: core.stall_after_ms().await,
+        run_caps: Default::default(),
         env: Vec::new(),
         // Spaces only (issue #16): a chat answer stays on Theodore's tools.
         user_mcp: false,

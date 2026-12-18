@@ -2001,14 +2001,26 @@ impl Core {
 
     /// `account_access_token` for one account.
     async fn account_access_token_for(&self, user_id: &str) -> AppResult<Option<String>> {
+        self.account_access_token_refused(user_id, None).await
+    }
+
+    /// `account_access_token_for`, where the cloud just refused `rejected`
+    /// (a 401): that token is rotated even if it looks valid, unless
+    /// another caller already did.
+    pub(crate) async fn account_access_token_refused(
+        &self,
+        user_id: &str,
+        rejected: Option<&str>,
+    ) -> AppResult<Option<String>> {
         let Some(view) = self.slot_view(user_id) else {
             return Ok(None);
         };
-        if view.session.expires_at - REFRESH_SKEW_MS > self.0.deps.clock.now() {
+        let refused = rejected == Some(view.session.access_token.as_str());
+        if !refused && view.session.expires_at - REFRESH_SKEW_MS > self.0.deps.clock.now() {
             return Ok(Some(view.session.access_token));
         }
         Ok(self
-            .account_refresh_slot(user_id)
+            .account_refresh_slot(user_id, rejected)
             .await?
             .map(|s| s.access_token))
     }
@@ -2019,7 +2031,11 @@ impl Core {
     /// Any other failure (offline, a 5xx) keeps the session: the app stays
     /// usable and the refresher retries. `Ok(None)` when there's no
     /// session (anymore).
-    async fn account_refresh_slot(&self, user_id: &str) -> AppResult<Option<AccountSession>> {
+    async fn account_refresh_slot(
+        &self,
+        user_id: &str,
+        rejected: Option<&str>,
+    ) -> AppResult<Option<AccountSession>> {
         let Some(view) = self.slot_view(user_id) else {
             return Ok(None);
         };
@@ -2029,7 +2045,8 @@ impl Core {
             return Ok(None);
         };
         let current = view.session;
-        if current.expires_at - REFRESH_SKEW_MS > self.0.deps.clock.now() {
+        let refused = rejected == Some(current.access_token.as_str());
+        if !refused && current.expires_at - REFRESH_SKEW_MS > self.0.deps.clock.now() {
             return Ok(Some(current));
         }
         let cfg = self.account_config().await.ok_or_else(not_configured)?;
@@ -2121,7 +2138,7 @@ impl Core {
                     _ = core.0.shutdown.cancelled() => return,
                     _ = tokio::time::sleep(Duration::from_millis(wait as u64)) => {}
                 }
-                match core.account_refresh_slot(&user_id).await {
+                match core.account_refresh_slot(&user_id, None).await {
                     Ok(Some(_)) => {}
                     Ok(None) => return,
                     Err(AppError::Account(AccountError::Rejected(_)))

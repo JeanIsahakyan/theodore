@@ -1421,6 +1421,34 @@ history > 12 messages, can't resume
 
 A short space (≤ 12 messages total) never asks for one.
 
+### Turn time limits
+
+A turn used to be killed 60 minutes after it started, however busy it was:
+a CI wait or a long test run died mid-way. Now two limits, both counted for
+the open turn only (a process kept for tasks has `LINGER_MAX_MS`):
+
+```
+turn start ──┬─ output ─ output ─ tool ─ output ───── silent ──▶ 60 min: stopped (inactivity)
+             └──────────────────────────────────────────────────▶ 8 h:    stopped (absolute)
+```
+
+| Setting (user scope, `ms`, `0` = off) | Default | Counts |
+| --- | --- | --- |
+| `agents.inactivity_cap_ms` | 3 600 000 (60 min) | no output (text, a tool call or its result) from the agent; a connection-retry notice doesn't count |
+| `agents.max_runtime_ms` | 28 800 000 (8 h) | since the turn started, whatever it prints |
+
+A space turn waiting on `ask_user` gets the question's own timeout added to
+both. Any other agent run (grouping, one-shot, a PR run) keeps its 30-minute
+wall-clock cap. When one fires, the run is terminated and the chat shows
+which: "The agent produced no output for 1 h, so Theodore stopped it. Send a
+message to continue; the limit is the setting agents.inactivity_cap_ms." or
+"The agent ran for 8 h, the longest a single turn may take, …
+agents.max_runtime_ms." The log record is `agent.timed_out` with `cap`
+`inactivity` or `absolute`. One tool call that stays silent for the whole
+inactivity cap (a 70-minute `sleep`) still ends as inactivity: raise it if
+that is what you run. Tests move time with tokio's paused clock and
+`crates/agents/src/caps.rs` takes the instants as arguments: nothing waits.
+
 ### Usage limits
 
 A turn runs on one of its agent's accounts (docs/plan.md §8.6): the
@@ -1505,7 +1533,7 @@ streaming it, or a parked watcher (`space_tasks.rs`) reading it between turns.
 
 | State | Means | Space | Clock |
 | --- | --- | --- | --- |
-| Turn | a turn is open: answering, stalls and the runtime cap count | running | 30 min per turn |
+| Turn | a turn is open: answering, stalls and the two time limits count | running | 60 min without output, 8 h in all ("Turn time limits") |
 | Tasks | turn over, tasks running: the process stays, silent is normal | idle | `LINGER_MAX_MS` (2 h) since the last turn |
 | Settling | no tasks left, a task just ended on its own: the CLI's reply may still start | idle | 5 s, then Drained |
 | Drained | nothing left | — | stdin closes, the CLI exits |

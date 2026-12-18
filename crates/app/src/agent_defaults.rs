@@ -337,6 +337,7 @@ mod tests {
             model: model.map(str::to_string),
             effort: None,
             stall_after_ms: 1000,
+            run_caps: Default::default(),
             env: Vec::new(),
             user_mcp: false,
             attachments: vec![],

@@ -890,6 +890,7 @@ impl Core {
             model: None,
             effort: None,
             stall_after_ms: self.stall_after_ms().await,
+            run_caps: Default::default(),
             env: self.space_agent_env(row).await,
             user_mcp: false,
             attachments: Vec::new(),

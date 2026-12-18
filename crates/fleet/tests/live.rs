@@ -48,6 +48,7 @@ fn connect(cloud: &str, token: &str, key: Arc<DeviceKey>, name: &str) -> FleetLi
         key,
         info: info(name),
         spaces: vec![],
+        tokens: None,
     })
 }
 

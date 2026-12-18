@@ -208,12 +208,12 @@ export class AuthKitClient implements AuthClient {
     }
   }
 
-  async accessToken(): Promise<string | null> {
+  async accessToken(opts?: { rejected?: string }): Promise<string | null> {
     await this.load();
     const s = this.session;
     if (!s || this.disposed) return null;
-    if (this.fresh(s)) return s.accessToken;
-    const next = await this.refreshNow();
+    if (this.fresh(s) && s.accessToken !== opts?.rejected) return s.accessToken;
+    const next = await this.refreshNow(opts?.rejected);
     return next?.accessToken ?? null;
   }
 
@@ -292,14 +292,18 @@ export class AuthKitClient implements AuthClient {
    * or invalid: signed out. Anything else: the session is kept, the error
    * thrown. Null when there's no session (anymore).
    */
-  refreshNow(): Promise<Session | null> {
+  refreshNow(rejected?: string): Promise<Session | null> {
     return this.withRotation(async () => {
       const since = this.generation;
       if (!this.session) return null;
       if (this.deps.store.subscribe) await this.adoptStored();
       const current = this.session;
       if (!current || this.generation !== since) return this.session;
-      if (this.fresh(current)) return current;
+      // `rejected`: the cloud refused this very token, so it isn't fresh,
+      // whatever its `exp` says; a token another caller already rotated is.
+      if (this.fresh(current) && current.accessToken !== rejected) {
+        return current;
+      }
       let result: Authenticated;
       try {
         // No organization: the provider keeps the session's. Asking for

@@ -6,6 +6,7 @@
 import { domainMessage, type Domain } from '../src/fleet/crypto';
 import type { FleetPlatform, FleetSocket } from '../src/fleet/platform-types';
 import type { AuthClient, Session } from '../src/auth/types';
+import { AuthError } from '../src/auth/errors';
 import type {
   ClientMessage,
   DeviceSummary,
@@ -146,10 +147,30 @@ export function session(token = 'tok-1', org: string | null = ORG): Session {
 
 export function fakeAuth(initial: Session | null = session()) {
   let current = initial;
+  /** What `accessToken` was asked with, in order. */
+  const asked: (string | undefined)[] = [];
+  /** `rotate`: a refused token is replaced by a new one, as a refresh does. */
+  const opts = { rotate: false, offline: false, rejectRefresh: false };
+  let rotations = 0;
   const listeners = new Set<(s: Session | null) => void>();
   const auth: AuthClient = {
     current: async () => current,
-    accessToken: async () => current?.accessToken ?? null,
+    accessToken: async (o) => {
+      asked.push(o?.rejected);
+      if (current && o?.rejected === current.accessToken) {
+        if (opts.offline) throw new AuthError('network', 'offline');
+        if (opts.rejectRefresh) {
+          current = null;
+          listeners.forEach((l) => l(null));
+          throw new AuthError('rejected', 'invalid_grant');
+        }
+        if (opts.rotate) {
+          current = { ...current, accessToken: `tok-rotated-${++rotations}` };
+          listeners.forEach((l) => l(current));
+        }
+      }
+      return current?.accessToken ?? null;
+    },
     signIn: async () => ({ kind: 'cancelled' }),
     chooseOrganization: async () => ({ kind: 'cancelled' }),
     switchOrganization: async () => {
@@ -171,6 +192,8 @@ export function fakeAuth(initial: Session | null = session()) {
   };
   return {
     auth,
+    asked,
+    opts,
     emit(s: Session | null) {
       current = s;
       listeners.forEach((l) => l(s));
