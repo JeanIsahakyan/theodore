@@ -100,7 +100,11 @@ fn done(text: &str) -> Vec<AgentEvent> {
     }]
 }
 
+/// Returns once the turn's trailing git observation is over, not merely
+/// once the space is idle: it runs after the status flips, and would race
+/// a test's own look at the worktree.
 pub(crate) async fn one_turn(f: &Fixtures, core: &Core, project: &Project, goal: &str) -> Space {
+    let before = *core.0.turn_observed.borrow();
     f.agents.push_script(done("done"));
     f.git.push_checkpoint(Sha::new("turn111"));
     let s = core
@@ -118,6 +122,7 @@ pub(crate) async fn one_turn(f: &Fixtures, core: &Core, project: &Project, goal:
         })
         .await
         .unwrap();
+    wait_until(|| *core.0.turn_observed.borrow() > before).await;
     idle(f, &s.id).await
 }
 

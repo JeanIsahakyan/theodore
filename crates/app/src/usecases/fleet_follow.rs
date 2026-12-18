@@ -633,7 +633,10 @@ impl Core {
             return Err(Dropped::Invalid("a run of another space"));
         }
         let pinned = existing.is_some_and(|e| e.pinned);
-        let row = as_mirror(row, remote, pinned);
+        let mut row = as_mirror(row, remote, pinned);
+        // Listed under the space that started it here, merged state kept
+        // (docs/spaces.md "Sub-spaces on other devices").
+        self.remote_child_overlay(&mut row).await;
         let value = serde_json::to_value(&row).map_err(|_| Dropped::Invalid("not a space row"))?;
         self.apply(vec![NewAction {
             model: models::SPACE.into(),

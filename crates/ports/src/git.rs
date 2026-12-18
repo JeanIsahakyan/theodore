@@ -628,6 +628,33 @@ pub trait GitPort: Send + Sync {
         let _ = worktree;
         Err(GitError::Unsupported("space_snapshot"))
     }
+    /// A git bundle (bytes) holding `tip`, without what `exclude` already
+    /// has: the commits between them and nothing the other side owns
+    /// (docs/spaces.md "Sub-spaces on other devices"). `name` is the ref
+    /// the bundle carries, made to point at `tip` in `repo` first
+    /// (`refs/theodore/fork/<id>`). `Refused` when a bundle can't be made
+    /// (a commit of `exclude` missing here).
+    async fn bundle_create(
+        &self,
+        repo: &Path,
+        name: &str,
+        tip: &Sha,
+        exclude: &[Sha],
+    ) -> GitResult<Vec<u8>> {
+        let _ = (repo, name, tip, exclude);
+        Err(GitError::Unsupported("bundle_create"))
+    }
+
+    /// Imports a bundle (`bundle_create`'s bytes) into `repo`: its objects
+    /// are fetched and its one ref is written as `into`
+    /// (`refs/theodore/fork/<id>`, `refs/theodore/fleet/<id>`). Returns the
+    /// tip. `Refused` when the bundle isn't one ref, or needs commits
+    /// `repo` doesn't have (the message says so).
+    async fn bundle_import(&self, repo: &Path, bytes: &[u8], into: &str) -> GitResult<Sha> {
+        let _ = (repo, bytes, into);
+        Err(GitError::Unsupported("bundle_import"))
+    }
+
     /// Update from base (docs/spaces.md §6): merges `tip` into a space's
     /// worktree (never a rebase, so pushed history stays). Clean: Theodore
     /// commits it as a checkpoint (`message`) and `Merged` is the new

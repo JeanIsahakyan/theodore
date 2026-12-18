@@ -142,15 +142,3 @@ export function sendToSpace(
     },
   );
 }
-
-/** Stops the running turn; the row says so before the turn has ended. */
-export function stopSpace(
-  store: RootStore,
-  space: Pick<Space, 'id' | 'run'>,
-): void {
-  const { run } = space;
-  if (run) store.ephemeral.markStopping(run, true);
-  void api.spaceStop(space.id).catch(() => {
-    if (run) store.ephemeral.markStopping(run, false);
-  });
-}

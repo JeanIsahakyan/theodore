@@ -409,7 +409,8 @@ export const api = {
   spaceQueued: (req: SpaceQueuedRequest) => call<null>('space_queued', { req }),
   spaceStopTask: (space: string, task: string) =>
     call<null>('space_stop_task', { space, task }),
-  spaceStop: (space: string) => call<null>('space_stop', { space }),
+  spaceStop: (space: string, quiet = false) =>
+    call<null>('space_stop', { space }, quiet),
   /** A space paused on usage limits: continue it now. */
   spacePauseContinue: (req: SpacePauseRequest) =>
     call<null>('space_pause_continue', { req }),
@@ -423,7 +424,8 @@ export const api = {
     call<Space>('set_space_settings', { req }),
   spaceReview: (req: SpaceReviewRequest) =>
     call<OpenPrResponse>('space_review', { req }),
-  archiveSpace: (space: string) => call<null>('archive_space', { space }),
+  archiveSpace: (space: string, quiet = false) =>
+    call<null>('archive_space', { space }, quiet),
   shipSpace: (req: ShipSpaceRequest) => call<Space>('ship_space', { req }),
   undoSpaceTurn: (space: string) => call<Space>('undo_space_turn', { space }),
   /** Merge the space's PR: the host's default method, auto-merge when it
@@ -441,10 +443,11 @@ export const api = {
   /** Revert a file of the space's diff, as an undoable entry. */
   revertSpaceFile: (req: RevertSpaceFileRequest) =>
     call<Space>('revert_space_file', { req }),
-  unarchiveSpace: (space: string) => call<Space>('unarchive_space', { space }),
+  unarchiveSpace: (space: string, quiet = false) =>
+    call<Space>('unarchive_space', { space }, quiet),
   /** Pin/unpin a space: pinned ones sort first (docs/spaces.md §3). */
-  setSpacePinned: (req: SetSpacePinnedRequest) =>
-    call<Space>('set_space_pinned', { req }),
+  setSpacePinned: (req: SetSpacePinnedRequest, quiet = false) =>
+    call<Space>('set_space_pinned', { req }, quiet),
   spaceSendFeedback: (req: SpaceFeedbackRequest) =>
     call<string>('space_send_feedback', { req }),
   /** "Base moved: N commits behind", from the copy on this Mac. A passive

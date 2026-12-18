@@ -20,7 +20,7 @@ import { subSpaceRows } from './subSpaceTree';
 
 export type { ArchiveSurface } from './archiveFlow';
 
-/** Confirms, stops when needed and archives `space`; `true` once archived. */
+/** Confirms, then archives `space` at once (the host follows); `true` once started. */
 export function useArchive(
   surface: ArchiveSurface,
 ): (space: SpaceView) => Promise<boolean> {
@@ -39,14 +39,13 @@ export function useArchive(
           confirm,
           showToast,
           track,
+          // Archived from here: its draft goes, here and on your other
+          // devices (once the host took it, not before).
+          onArchived: (id) => clearDraft(spaceDraftKey(id)),
         },
         surface,
         space,
-      ).then((ok) => {
-        // Archived from here: its draft goes, here and on your other devices.
-        if (ok) clearDraft(spaceDraftKey(space.space));
-        return ok;
-      }),
+      ),
     [fleet, surface],
   );
 }

@@ -668,3 +668,77 @@ async fn space_reset_moves_the_worktree_and_ref_back_a_turn() {
         "M a.txt\n?? .gitignore"
     );
 }
+
+/// The branch being shipped is checked out in a worktree of the cache (the
+/// space's own, or one an agent switched to): fetching its tip must not
+/// write `refs/heads/*`, which git refuses for a checked-out branch.
+#[tokio::test]
+async fn remote_branch_works_while_the_branch_is_checked_out() {
+    let h = host().await;
+    let branch = "ada/checked-out";
+    let wt = h._tmp.path().join("agent-wt");
+    git(
+        &h.cache,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            branch,
+            wt.to_str().unwrap(),
+            h.base.as_str(),
+        ],
+    );
+    let other = h._tmp.path().join("pusher");
+    git(
+        h._tmp.path(),
+        &["clone", "-q", h.bare.to_str().unwrap(), "pusher"],
+    );
+    git(&other, &["config", "user.email", "r@b.com"]);
+    git(&other, &["config", "user.name", "reviewer"]);
+
+    // Absent on the host: nothing to fetch.
+    assert_eq!(
+        h.git
+            .remote_branch(&h.cache, &repo(), branch)
+            .await
+            .unwrap(),
+        None
+    );
+
+    // The agent already pushed it, then the remote moved ahead.
+    git(&other, &["switch", "-q", "-c", branch]);
+    std::fs::write(other.join("p.txt"), "one\n").unwrap();
+    commit_all(&other, "pushed");
+    git(&other, &["push", "-q", "origin", branch]);
+    std::fs::write(other.join("p.txt"), "two\n").unwrap();
+    commit_all(&other, "ahead");
+    git(&other, &["push", "-q", "origin", branch]);
+    let ahead = git(&other, &["rev-parse", "HEAD"]);
+
+    let tip = h
+        .git
+        .remote_branch(&h.cache, &repo(), branch)
+        .await
+        .expect("no refusal for a checked-out branch")
+        .expect("tip");
+    assert_eq!(tip.as_str(), ahead);
+    // The checked-out branch is untouched; the tip is kept on Theodore's ref.
+    assert_eq!(
+        git(&h.cache, &["rev-parse", &format!("refs/heads/{branch}")]),
+        h.base.as_str()
+    );
+    assert_eq!(
+        git(
+            &h.cache,
+            &["rev-parse", &format!("refs/theodore/remote/{branch}")]
+        ),
+        ahead
+    );
+    // A full refresh also leaves it alone.
+    h.git.ensure_repo(&repo()).await.unwrap();
+    assert_eq!(
+        git(&h.cache, &["rev-parse", &format!("refs/heads/{branch}")]),
+        h.base.as_str()
+    );
+}

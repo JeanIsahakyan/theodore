@@ -16,7 +16,7 @@
  */
 import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { useFleetState } from '../state/fleet';
+import { useVisibleConfirms } from '../state/optimistic';
 import { ConfirmCard } from './ConfirmCard';
 import { Notice } from './kit';
 import { errorText } from './logic';
@@ -33,7 +33,7 @@ export function ConfirmsBanner({
   glass?: boolean;
 }) {
   const p = usePalette();
-  const confirms = useFleetState((s) => s.confirms);
+  const confirms = useVisibleConfirms();
   const [confirmError, setConfirmError] = useState<string | null>(null);
   if (confirms.length === 0 && !confirmError) return null;
   const count = confirms.length;

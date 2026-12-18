@@ -51,6 +51,18 @@ pub(crate) struct RemotePick {
     /// The container size, for a start on the cloud device
     /// (docs/cloud-spaces.md "Machines and plans"); dropped for a computer.
     pub machine: Option<MachineSize>,
+    /// Files for the new space's start, encrypted for the target: a
+    /// forked start's bundle of the parent's state
+    /// (`theodore_fleet_protocol::FORK_BUNDLE_NAME`).
+    pub files: Vec<theodore_fleet_protocol::BlobRef>,
+    /// The fleet id (`rs_…`) to use, made by the caller because the files
+    /// name it (a forked start's bundle ref); `None`: a new one.
+    pub id: Option<String>,
+}
+
+/// A fleet id for a space started from here.
+pub(crate) fn new_remote_space_id() -> String {
+    format!("rs_{}", uuid::Uuid::new_v4().simple())
 }
 
 /// The wire size of the UI's pick.
@@ -401,6 +413,7 @@ impl Core {
                     model: req.model,
                     effort: req.effort,
                     machine: machine.map(machine_size),
+                    ..Default::default()
                 },
                 None,
                 0,
@@ -464,7 +477,7 @@ impl Core {
             .iter()
             .find(|p| p.id == project_id)
             .map_or_else(|| project_id.to_string(), |p| p.name.clone());
-        let space = format!("rs_{}", uuid::Uuid::new_v4().simple());
+        let space = pick.id.clone().unwrap_or_else(new_remote_space_id);
         let view = FleetRemoteSpace {
             space: space.clone(),
             host_device: target.device_id.clone(),
@@ -516,7 +529,7 @@ impl Core {
                     effort: pick.effort,
                     parent,
                     depth,
-                    attachments: vec![],
+                    attachments: pick.files,
                     machine: None,
                     source: Default::default(),
                 },
@@ -540,7 +553,7 @@ impl Core {
     }
 
     /// The device hosting `space` (started from here, or asking here).
-    fn fleet_host_of(&self, space: &str) -> AppResult<String> {
+    pub(crate) fn fleet_host_of(&self, space: &str) -> AppResult<String> {
         let mem = self.fleet();
         if let Some(o) = mem.outbound.get(space) {
             return Ok(o.view.host_device.clone());

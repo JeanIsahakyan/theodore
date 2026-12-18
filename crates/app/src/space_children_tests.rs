@@ -1409,6 +1409,63 @@ async fn the_agent_tool_archives_the_targets_subtree_too() {
     assert_eq!(e.space(&g.space).status, SpaceStatus::Archived);
 }
 
+#[tokio::test]
+async fn a_child_forks_from_the_parents_state_not_from_the_base() {
+    let e = start_env(true).await;
+    let p = parent(&e).await;
+    // The parent's worktree now: HEAD plus uncommitted edits, as one commit.
+    e.f.git.ship.lock().unwrap().snapshot = Some(Sha::new("5a9d0011"));
+    // The fork isn't in the base's history: a turn doesn't "merge the base in".
+    e.f.git
+        .set_merge_base("5a9d0011", "base000", Sha::new("base000"));
+    let started = e
+        .core
+        .sub_space_start(&p.id, SpaceMode::Edit, goal("Build on my work"))
+        .await
+        .unwrap();
+    let c = e.space(&started.space);
+    assert_eq!(
+        c.base_sha,
+        Sha::new("5a9d0011"),
+        "its diff base is the fork point"
+    );
+    assert_ne!(c.base_sha, p.base_sha);
+    assert_eq!(c.base, p.base, "it still ships against the base branch");
+    // Its worktree began on the parent's state: its checkpoint ref is it.
+    assert_eq!(
+        e.f.git.resolve_ref_of(&theodore_ports::space_ref(&c.id)),
+        Some(Sha::new("5a9d0011"))
+    );
+    // A merge brings back only what the child did since that point.
+    settle(&e, &c.id).await;
+    e.f.git.push_checkpoint(Sha::new("child1"));
+    e.core
+        .space_send(theodore_contract::SpaceSendRequest {
+            space: c.id.clone(),
+            text: "More".into(),
+            agent: None,
+            model: None,
+            mode: None,
+            attachments: None,
+            effort: None,
+            mentions: None,
+            client_id: None,
+        })
+        .await
+        .unwrap();
+    e.until(&c.id, |s| s.turns >= 2 && s.run.is_none()).await;
+    e.core
+        .sub_space_merge(&p.id, SpaceMode::Edit, &c.id)
+        .await
+        .unwrap();
+    let apply = e.f.git.apply_calls.lock().unwrap().last().cloned().unwrap();
+    assert_eq!(
+        apply.from,
+        Sha::new("5a9d0011"),
+        "from the fork, not the base"
+    );
+}
+
 // ── a parent's message to its running child (docs/spaces.md) ───────────────
 
 /// Running and steerable: the parent's message joins the turn at once,

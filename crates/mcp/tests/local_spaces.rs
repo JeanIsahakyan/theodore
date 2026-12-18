@@ -73,6 +73,7 @@ fn item(id: &str, status: &str) -> LocalSpaceItem {
         parent: None,
         relation: Some("child".into()),
         remote: false,
+        device: None,
         done: false,
         updated_at: 0,
         fleet_space: None,
@@ -175,8 +176,8 @@ impl SpaceToolsBackend for FakeLocal {
         req: LocalSpaceStart,
     ) -> Result<LocalSpaceItem, SpaceToolError> {
         self.log(format!(
-            "start {space} {turn:?} {} {:?} {:?}",
-            req.goal, req.mode, req.project
+            "start {space} {turn:?} {} {:?} {:?} {:?}",
+            req.goal, req.mode, req.project, req.device
         ));
         Ok(item("s3", "running"))
     }
@@ -379,6 +380,13 @@ async fn local_space_tools_follow_the_turn_the_setting_and_the_host() {
     )
     .await;
     assert_eq!(started["space"], json!("s3"));
+    // On another device: the name is passed through, the fork is the core's.
+    call(
+        &client,
+        "space_start",
+        json!({"goal": "Check types", "device": "mac2", "project": "local:app"}),
+    )
+    .await;
     call(
         &client,
         "space_send",
@@ -437,7 +445,8 @@ async fn local_space_tools_follow_the_turn_the_setting_and_the_host() {
             "list s1 None true",
             "read s1 s2 50",
             "read s1 s2 10",
-            "start s1 Edit Port it Some(\"plan\") None",
+            "start s1 Edit Port it Some(\"plan\") None None",
+            "start s1 Edit Check types None Some(\"local:app\") Some(\"mac2\")",
             "send s1 Edit s3 more None false",
             "wait s1 s3 600000",
             "answer s1 Edit s3 q1 [\"SQLite\"]",

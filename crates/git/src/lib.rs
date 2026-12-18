@@ -12,6 +12,7 @@
 
 mod auth;
 mod branches;
+mod bundle;
 mod checkpoints;
 mod config_file;
 mod conflicts;
@@ -242,7 +243,7 @@ impl GitCli {
 
     /// `^refs/heads/<b>` for every branch some worktree of the cache `dir`
     /// has checked out (negative refspecs). Best effort: none on failure.
-    async fn checked_out_branches(&self, dir: &Path, askpass: &Path) -> Vec<String> {
+    pub(crate) async fn checked_out_branches(&self, dir: &Path, askpass: &Path) -> Vec<String> {
         let listed = GitProc {
             cwd: dir,
             askpass,
@@ -596,6 +597,20 @@ impl GitPort for GitCli {
 
     async fn space_snapshot(&self, worktree: &Path) -> GitResult<Sha> {
         self.space_snapshot_op(worktree).await
+    }
+
+    async fn bundle_create(
+        &self,
+        repo: &Path,
+        name: &str,
+        tip: &Sha,
+        exclude: &[Sha],
+    ) -> GitResult<Vec<u8>> {
+        self.bundle_create_op(repo, name, tip, exclude).await
+    }
+
+    async fn bundle_import(&self, repo: &Path, bytes: &[u8], into: &str) -> GitResult<Sha> {
+        self.bundle_import_op(repo, bytes, into).await
     }
 
     async fn space_apply(
