@@ -37,6 +37,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
+use crate::caps::{CapHit, Caps};
 use theodore_domain::{AgentId, AgentLimit, LimitStatus};
 use theodore_ports::agent::{
     AGENT_OFFLINE_CODE, AGENT_SIGNED_OUT_CODE, AgentError, AgentEvent, AgentRun, ControlRequest,
@@ -59,11 +60,11 @@ const STDERR_DRAIN_TIMEOUT: Duration = Duration::from_secs(2);
 /// rather than buffered in full — a misbehaving or malicious agent CLI must
 /// not be able to grow this process's memory without bound just by never
 /// emitting a newline.
-pub const MAX_STDOUT_LINE_BYTES: usize = 1024 * 1024;
-/// Hard ceiling on one run's wall-clock time, independent of the stall
-/// detector (which only catches *silence*, not a run that keeps talking
-/// forever). `0` disables it. `AgentCli` sets this to `DEFAULT_MAX_RUNTIME_MS`
-/// unless a future config wires up something else.
+pub const MAX_STDOUT_LINE_BYTES: usize = 32 * 1024 * 1024;
+/// Hard ceiling on a run's wall-clock time that isn't a space turn (a
+/// grouping, a one-shot, a PR run), independent of the stall detector (which
+/// only notices silence). `0` disables it. A space turn has the two limits of
+/// [`crate::caps`] instead (`agents.inactivity_cap_ms`, `agents.max_runtime_ms`).
 pub const DEFAULT_MAX_RUNTIME_MS: u64 = 30 * 60 * 1000;
 /// How long a CLI process may stay alive for its background tasks, counted
 /// from when the last turn on it ended: a forgotten `sleep 99999` doesn't
@@ -170,9 +171,11 @@ pub struct SpawnSpec {
     pub cwd: PathBuf,
     pub env: Vec<(String, String)>,
     pub stall_after_ms: u64,
-    /// Hard cap on each turn's run time; `0` disables it. See
-    /// `DEFAULT_MAX_RUNTIME_MS`.
+    /// Hard cap on each turn's run time, from its start; `0` disables it.
     pub max_runtime_ms: u64,
+    /// Cap on each turn's silence: no output for this long ends it; `0`
+    /// disables it (docs/spaces.md "Turn time limits").
+    pub max_idle_ms: u64,
     /// How long the process may linger for background tasks; `0`: no cap.
     /// See `LINGER_MAX_MS`.
     pub max_linger_ms: u64,
@@ -347,8 +350,11 @@ fn spawn(
     let cancel = CancellationToken::new();
     let pgid = child.id();
 
-    let run_deadline = (spec.max_runtime_ms > 0)
-        .then(|| tokio::time::Instant::now() + Duration::from_millis(spec.max_runtime_ms));
+    let caps = Caps::new(
+        spec.max_idle_ms,
+        spec.max_runtime_ms,
+        tokio::time::Instant::now(),
+    );
 
     // In the caller's span: the run's records keep the command's `op_id`.
     let span = tracing::info_span!("agent_run", agent = %log.agent, agent_version = %log.version);
@@ -361,9 +367,10 @@ fn spawn(
             tx,
             cancel.clone(),
             stall_after,
-            spec.max_runtime_ms,
             spec.max_linger_ms,
-            run_deadline,
+            spec.max_idle_ms,
+            spec.max_runtime_ms,
+            caps,
             parser,
             guards,
             log,
@@ -379,26 +386,52 @@ fn spawn(
 /// runtime cap, a linger its own.
 struct SessionTimers {
     session: Session,
-    max_runtime_ms: u64,
     max_linger_ms: u64,
     linger_deadline: Option<tokio::time::Instant>,
     settle_deadline: Option<tokio::time::Instant>,
 }
 
 impl SessionTimers {
-    fn update(&mut self, session: Session, run_deadline: &mut Option<tokio::time::Instant>) {
+    fn update(&mut self, session: Session, caps: &mut Caps) {
         if session == self.session {
             return;
         }
         self.session = session;
         let now = tokio::time::Instant::now();
-        *run_deadline = (session == Session::Turn && self.max_runtime_ms > 0)
-            .then(|| now + Duration::from_millis(self.max_runtime_ms));
+        // A turn opening starts both of its clocks over.
+        caps.set_turn(session == Session::Turn, now);
         self.linger_deadline = (session == Session::Tasks && self.max_linger_ms > 0)
             .then(|| now + Duration::from_millis(self.max_linger_ms));
         // Drained waits only for an unanswered control request, and not forever.
         self.settle_deadline =
             matches!(session, Session::Settling | Session::Drained).then(|| now + FOLLOW_UP_GRACE);
+    }
+}
+
+/// What the chat shows when a turn hits a limit (docs/spaces.md "Turn time
+/// limits"): which one, how long it is, and where it is set.
+pub fn timed_out_message(hit: CapHit, max_idle_ms: u64, max_runtime_ms: u64) -> String {
+    match hit {
+        CapHit::Inactivity => format!(
+            "The agent produced no output for {}, so Theodore stopped it. Send a message to \
+             continue; the limit is the setting agents.inactivity_cap_ms.",
+            human_duration(max_idle_ms)
+        ),
+        CapHit::Absolute => format!(
+            "The agent ran for {}, the longest a single turn may take, so Theodore stopped it. \
+             Send a message to continue; the limit is the setting agents.max_runtime_ms.",
+            human_duration(max_runtime_ms)
+        ),
+    }
+}
+
+fn human_duration(ms: u64) -> String {
+    let minutes = ms / 60_000;
+    match (minutes / 60, minutes % 60) {
+        (0, m) if m > 0 => format!("{m} min"),
+        (h, 0) if h > 0 => format!("{h} h"),
+        (h, m) if h > 0 => format!("{h} h {m} min"),
+        _ => format!("{} s", ms / 1000),
     }
 }
 
@@ -421,9 +454,10 @@ async fn run_loop(
     tx: mpsc::Sender<AgentEvent>,
     cancel: CancellationToken,
     stall_after: Duration,
-    max_runtime_ms: u64,
     max_linger_ms: u64,
-    mut run_deadline: Option<tokio::time::Instant>,
+    max_idle_ms: u64,
+    max_runtime_ms: u64,
+    mut caps: Caps,
     mut parser: Box<dyn LineParser>,
     _guards: Vec<Box<dyn std::any::Any + Send>>,
     log: RunLog,
@@ -456,7 +490,6 @@ async fn run_loop(
     let fed = input.is_some();
     let mut timers = SessionTimers {
         session: Session::Turn,
-        max_runtime_ms,
         max_linger_ms,
         linger_deadline: None,
         settle_deadline: None,
@@ -550,21 +583,22 @@ async fn run_loop(
                 // No reply came for the task that ended: the CLI is done.
                 drained = true;
             }
-            _ = sleep_until_or_pending(run_deadline) => {
+            _ = sleep_until_or_pending(caps.next().map(|(at, _)| at)) => {
+                let hit = caps.next().map_or(CapHit::Absolute, |(_, hit)| hit);
                 let _ = terminate(&mut child).await;
                 tracing::warn!(
                     error.code = "agent.timed_out",
                     agent = %log.agent,
                     agent_version = %log.version,
                     duration_ms = log.ms(),
+                    cap = hit.as_str(),
+                    max_idle_ms,
                     max_runtime_ms,
-                    "agent run hit its runtime cap and was stopped"
+                    "agent run hit a time limit and was stopped"
                 );
                 terminal_sent = true;
                 let ev = AgentEvent::Error {
-                    message: format!(
-                        "agent run exceeded its {max_runtime_ms}ms runtime cap and was terminated"
-                    ),
+                    message: timed_out_message(hit, max_idle_ms, max_runtime_ms),
                     stderr_tail: String::new(),
                 };
                 let _ = emit(&tx, ev, &cancel).await;
@@ -598,13 +632,16 @@ async fn run_loop(
             line = lines.recv() => {
                 match line.transpose() {
                     Ok(Some((l, truncated))) => {
-                        if truncated {
+                        let l = if truncated {
                             tracing::warn!(
                                 len = l.len(),
                                 "agent stdout line exceeded the {}-byte cap; truncated",
                                 MAX_STDOUT_LINE_BYTES
                             );
-                        }
+                            truncated_event(&l)
+                        } else {
+                            l
+                        };
                         stalled_notified = false;
                         if parser.is_transport_notice(&l) {
                             if is_connection_failure(&l) {
@@ -612,10 +649,12 @@ async fn run_loop(
                             }
                         } else if !l.trim().is_empty() {
                             output_at = log.ms().max(1);
+                            // Output and tool activity keep the turn alive.
+                            caps.activity(tokio::time::Instant::now());
                         }
                         let events = parser.on_line(&l);
                         if fed {
-                            timers.update(parser.session(), &mut run_deadline);
+                            timers.update(parser.session(), &mut caps);
                         }
                         // The turn ended and the process stays: not the run's end.
                         let keep = matches!(timers.session, Session::Tasks | Session::Settling);
@@ -672,7 +711,7 @@ async fn run_loop(
                         match until_cancel(&cancel, feed.write(&line)).await {
                             Some(true) => {
                                 parser.on_input();
-                                timers.update(parser.session(), &mut run_deadline);
+                                timers.update(parser.session(), &mut caps);
                                 let _ = delivered.send(());
                             }
                             Some(false) => {}
@@ -1146,6 +1185,56 @@ fn push_capped_tail(tail: &mut Vec<u8>, chunk: &[u8], max: usize) {
     }
 }
 
+/// Replaces the cut-off prefix of an over-long stream-json line with a valid
+/// event: the `type`, `subtype`, `id`, `uuid` and `session_id` strings found
+/// in the prefix are kept and the content is marked `truncated`. A half
+/// JSON line would corrupt the parse; this one never does.
+fn truncated_event(prefix: &str) -> String {
+    let mut obj = serde_json::Map::new();
+    for key in ["type", "subtype", "id", "uuid", "session_id"] {
+        if let Some(v) = first_string_field(prefix, key) {
+            obj.insert(key.to_string(), serde_json::Value::String(v));
+        }
+    }
+    obj.entry("type")
+        .or_insert_with(|| serde_json::Value::String("truncated".into()));
+    obj.insert("truncated".into(), serde_json::Value::Bool(true));
+    obj.insert(
+        "content".into(),
+        serde_json::Value::String("[truncated: the line exceeded the size cap]".into()),
+    );
+    serde_json::Value::Object(obj).to_string()
+}
+
+/// The first `"key":"value"` string pair in `text`, value unescaped; `None`
+/// when absent or itself cut off.
+fn first_string_field(text: &str, key: &str) -> Option<String> {
+    let needle = format!("\"{key}\"");
+    let mut from = 0;
+    while let Some(i) = text[from..].find(&needle) {
+        let rest = text[from + i + needle.len()..].trim_start();
+        if let Some(rest) = rest.strip_prefix(':') {
+            let rest = rest.trim_start();
+            if rest.starts_with('"') {
+                let mut end = 1;
+                let b = rest.as_bytes();
+                while end < b.len() {
+                    match b[end] {
+                        b'\\' => end += 2,
+                        b'"' => {
+                            return serde_json::from_str::<String>(&rest[..=end]).ok();
+                        }
+                        _ => end += 1,
+                    }
+                }
+                return None;
+            }
+        }
+        from += i + needle.len();
+    }
+    None
+}
+
 /// Reads one `\n`-delimited line, capped at `max` bytes. Operates directly
 /// on `reader`'s own buffer (`fill_buf`/`consume`) so a line with no
 /// newline in sight is never copied into an ever-growing `Vec` the way
@@ -1216,6 +1305,32 @@ mod bounded_io_tests {
         assert_eq!(line, "world");
         assert!(!truncated);
         assert!(read_line_capped(&mut reader, 1024).await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn a_five_megabyte_json_line_is_read_whole() {
+        let big = format!(
+            "{{\"type\":\"user\",\"c\":\"{}\"}}\n",
+            "x".repeat(5 * 1024 * 1024)
+        );
+        let mut reader = BufReader::new(big.as_bytes());
+        let (line, truncated) = read_line_capped(&mut reader, MAX_STDOUT_LINE_BYTES)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(!truncated);
+        assert!(serde_json::from_str::<serde_json::Value>(&line).is_ok());
+    }
+
+    #[test]
+    fn truncated_line_becomes_a_valid_marked_event() {
+        let prefix = r#"{"type":"user","session_id":"s\"1","message":{"content":[{"tool_use_id":"t","content":"aaaa"#;
+        let ev: serde_json::Value = serde_json::from_str(&truncated_event(prefix)).unwrap();
+        assert_eq!(ev["type"], "user");
+        assert_eq!(ev["session_id"], "s\"1");
+        assert_eq!(ev["truncated"], true);
+        let ev: serde_json::Value = serde_json::from_str(&truncated_event("garbage")).unwrap();
+        assert_eq!(ev["type"], "truncated");
     }
 
     #[tokio::test]

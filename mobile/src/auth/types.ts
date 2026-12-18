@@ -45,8 +45,12 @@ export interface AuthClient {
   chooseOrganization(organizationId: string): Promise<SignInResult>;
   switchOrganization(organizationId: string): Promise<Session>;
   organizations(): Promise<Organization[]>;
-  /** A valid access token, refreshing first if needed; null when signed out. */
-  accessToken(): Promise<string | null>;
+  /**
+   * A valid access token, refreshing first if needed; null when signed out.
+   * `rejected`: the token the cloud just refused: when it is still the
+   * session's, it is rotated even if it looks valid.
+   */
+  accessToken(opts?: { rejected?: string }): Promise<string | null>;
   signOut(): Promise<void>;
   /**
    * Deletes the account and the cloud's data for it (App Store 5.1.1(v)),

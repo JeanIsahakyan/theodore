@@ -15,6 +15,7 @@
 //! the bridge becomes necessary and is a separate slice.
 
 pub mod accounts;
+pub mod caps;
 pub mod claude;
 pub mod codex;
 pub mod config;
@@ -48,6 +49,30 @@ pub(crate) fn waits_on_user(req: &AgentRequest) -> bool {
     req.mcp
         .as_ref()
         .is_some_and(|m| m.name == theodore_ports::SPACE_TOOLS)
+}
+
+/// A run's limits (docs/spaces.md "Turn time limits"). A space turn has the
+/// request's two (inactivity, absolute), each made longer by the time it may
+/// wait on your answer; any other run keeps the old 30-minute wall-clock cap.
+pub(crate) fn run_caps_of(req: &AgentRequest) -> RunCapsMs {
+    if waits_on_user(req) {
+        let wait = theodore_ports::ASK_USER_TIMEOUT_MS;
+        let plus = |ms: u64| if ms == 0 { 0 } else { ms.saturating_add(wait) };
+        RunCapsMs {
+            max_runtime_ms: plus(req.run_caps.max_runtime_ms),
+            max_idle_ms: plus(req.run_caps.inactivity_ms),
+        }
+    } else {
+        RunCapsMs {
+            max_runtime_ms: process::DEFAULT_MAX_RUNTIME_MS,
+            max_idle_ms: 0,
+        }
+    }
+}
+
+pub(crate) struct RunCapsMs {
+    pub max_runtime_ms: u64,
+    pub max_idle_ms: u64,
 }
 
 /// The MCP tool-call timeout of a run that may wait on you: the question's
@@ -395,6 +420,7 @@ impl AgentCli {
             AgentId::Gemini => Box::new(gemini::GeminiParser::new(req.stream_text)),
         };
 
+        let run_caps = run_caps_of(&req);
         let spec = process::SpawnSpec {
             program,
             args,
@@ -402,11 +428,8 @@ impl AgentCli {
             env: child_env,
             stall_after_ms: req.stall_after_ms,
             // Time spent waiting on your answer doesn't count as a hang.
-            max_runtime_ms: if waits_on_user(&req) {
-                process::DEFAULT_MAX_RUNTIME_MS + theodore_ports::ASK_USER_TIMEOUT_MS
-            } else {
-                process::DEFAULT_MAX_RUNTIME_MS
-            },
+            max_runtime_ms: run_caps.max_runtime_ms,
+            max_idle_ms: run_caps.max_idle_ms,
             max_linger_ms: if steerable { process::LINGER_MAX_MS } else { 0 },
             guards,
             pid_dir: self.pid_dir.clone(),
@@ -743,6 +766,7 @@ mod tests {
                     model: None,
                     effort: None,
                     stall_after_ms: 30_000,
+                    run_caps: Default::default(),
                     env: vec![("ANTHROPIC_API_KEY".into(), "space-key".into())],
                     user_mcp: false,
                     attachments: vec![],

@@ -1120,6 +1120,11 @@ turn start ──┴─▶ agent · model · mode · effort ─▶ check
   is reaped at once, even while something it started still holds its stdout
   (that gets 2 s, then is killed, `agent.stdout_held`); the turn ends as
   failed, never stays running on a zombie.
+- **A very long stream-json line** (a big tool result, file read or image)
+  is read whole up to 32 MB. Beyond that it is replaced by a valid event
+  that keeps `type`, `subtype`, `id`, `uuid` and `session_id` and says
+  `truncated: true`, so the parse never sees half a JSON line (logged as
+  `agent stdout line exceeded the 33554432-byte cap; truncated`).
 - **Resume** = send another message. The space keeps one agent session and
   each turn continues it (below), so the agent still has the files it read,
   the commands it ran and its todo list; a different agent picks up from the
@@ -1416,6 +1421,34 @@ history > 12 messages, can't resume
 
 A short space (≤ 12 messages total) never asks for one.
 
+### Turn time limits
+
+A turn used to be killed 60 minutes after it started, however busy it was:
+a CI wait or a long test run died mid-way. Now two limits, both counted for
+the open turn only (a process kept for tasks has `LINGER_MAX_MS`):
+
+```
+turn start ──┬─ output ─ output ─ tool ─ output ───── silent ──▶ 60 min: stopped (inactivity)
+             └──────────────────────────────────────────────────▶ 8 h:    stopped (absolute)
+```
+
+| Setting (user scope, `ms`, `0` = off) | Default | Counts |
+| --- | --- | --- |
+| `agents.inactivity_cap_ms` | 3 600 000 (60 min) | no output (text, a tool call or its result) from the agent; a connection-retry notice doesn't count |
+| `agents.max_runtime_ms` | 28 800 000 (8 h) | since the turn started, whatever it prints |
+
+A space turn waiting on `ask_user` gets the question's own timeout added to
+both. Any other agent run (grouping, one-shot, a PR run) keeps its 30-minute
+wall-clock cap. When one fires, the run is terminated and the chat shows
+which: "The agent produced no output for 1 h, so Theodore stopped it. Send a
+message to continue; the limit is the setting agents.inactivity_cap_ms." or
+"The agent ran for 8 h, the longest a single turn may take, …
+agents.max_runtime_ms." The log record is `agent.timed_out` with `cap`
+`inactivity` or `absolute`. One tool call that stays silent for the whole
+inactivity cap (a 70-minute `sleep`) still ends as inactivity: raise it if
+that is what you run. Tests move time with tokio's paused clock and
+`crates/agents/src/caps.rs` takes the instants as arguments: nothing waits.
+
 ### Usage limits
 
 A turn runs on one of its agent's accounts (docs/plan.md §8.6): the
@@ -1461,6 +1494,47 @@ turn on Claude · personal ─▶ Limit{limited, resets 18:00} + Error
 - While the switch or pause is decided, queued messages stay queued; they
   go after the continued turn.
 
+### Context window
+
+The agent's context is not the chat: the chat keeps every message, the agent
+sees what fits its model's window and the CLI summarizes the rest
+("compacts") on its own when it nears the limit.
+
+```
+Claude Code stream-json                         core                          UI / phone
+assistant.message.usage ──▶ Context{used}  ──┐
+result.modelUsage.*.contextWindow ─▶ Context{window} ─┼▶ space.context ──▶ meter (ring)
+system compact_boundary ──▶ Compacted{trigger,pre_tokens} ─┼▶ row "Context compacted…" (divider)
+user isCompactSummary   ──▶ CompactSummary{text} ──┴▶ same row gets the summary; meter ≈ summary
+```
+
+- `used` is the last main-thread assistant message's input (fresh, cache
+  creation, cache read) plus output tokens, i.e. what the next request carries; a
+  subagent's lines (`parent_tool_use_id`) never count. `window` comes from the
+  `result`'s `modelUsage` (the largest `contextWindow` listed), so a space's
+  first turn shows tokens without a percentage until it ends.
+- `space.context {used, window, at}` is a synced field of the space; it is
+  absent until the agent reports usage. Codex and Gemini report none, so
+  their spaces show no meter and never get a compaction row (nothing is
+  guessed). A compaction sets `used` to 0 until the summary (≈ chars / 4
+  tokens) or the next message says more.
+- The meter sits by the composer (desktop and phone): ok under 70 %, warn
+  from 70 %, danger from 90 % (tooltip: "tokens used / window", and "The agent
+  will compact soon" from warn). Sending a long message (≈ chars / 4 tokens)
+  that would pass 90 % warns above the composer; it never blocks.
+- The divider is a chat notice row (`ChatNotice::Compacted {trigger,
+  pre_tokens, summary}`, never in a prompt): "Context compacted — earlier
+  messages summarized for the agent". The summary expands when the CLI wrote
+  one. `trigger` is `auto` or `manual` (the CLI), `fresh` (Start fresh) or
+  `handoff` ("New agent session — seeded with a summary of the earlier
+  messages"; another agent took the space over and replays the transcript,
+  §5 "One session per space"). The chat above a divider stays visible.
+
+| Action | Where | Does |
+| --- | --- | --- |
+| Compact now | space menu (desktop, phone), Claude only | sends `/compact` as a normal message; the CLI compacts and the divider appears |
+| Start fresh with summary | space menu (desktop) | `fresh_space_session`: clears the agent session and the cached handoff summary, posts the `fresh` divider; the next turn starts a new session from the transcript, summarized as in §5 once the space has outgrown the replay window. Refused while a turn runs, on an archived or remote space |
+
 ### Background tasks
 
 Claude Code runs commands (and subagents) in the background, and the turn goes
@@ -1500,7 +1574,7 @@ streaming it, or a parked watcher (`space_tasks.rs`) reading it between turns.
 
 | State | Means | Space | Clock |
 | --- | --- | --- | --- |
-| Turn | a turn is open: answering, stalls and the runtime cap count | running | 30 min per turn |
+| Turn | a turn is open: answering, stalls and the two time limits count | running | 60 min without output, 8 h in all ("Turn time limits") |
 | Tasks | turn over, tasks running: the process stays, silent is normal | idle | `LINGER_MAX_MS` (2 h) since the last turn |
 | Settling | no tasks left, a task just ended on its own: the CLI's reply may still start | idle | 5 s, then Drained |
 | Drained | nothing left | — | stdin closes, the CLI exits |
@@ -1685,7 +1759,8 @@ A's turn (Edit/Run) ─▶ space_send {B, message}  ─▶ B's chat: "From <A>" 
 ```
 
 - B mid-turn is fine: the fork starts from B's last saved session; a
-  message waits in B's queue as yours would, and keeps its sender.
+  message waits in B's queue as yours would, and keeps its sender (a
+  parent's own message to its child: "A parent's message" below).
 - The fork is a copy under a new id that isn't saved; B's next turn
   resumes B's own session. Codex can't fork: it is never resumed for an
   ask.
@@ -1814,7 +1889,7 @@ parent's earlier work too, identical on both sides, so it merges clean.
 | `space_read {space, messages?}` | any space here: goal, status, mode, progress steps, last messages (10, ≤ 50, each ≤ 4000 characters; `from` is `user`, the agent, or `space:<id>` for another space's message), the running turn's text so far, a waiting question (`ask` id), diff stat | same |
 | `space_ask {space, question}` | another space's answer, from its own agent's context (above): `answer`, `agent`, `model`, `how` (`fork` / `fresh`), `note`. ≤ 2 at once per asking space; gives up after `spaces.ask_timeout_secs` (default 180) | same, any mode, whatever `spaces.sub_spaces` says |
 | `space_start {goal, project?, mode?, agent?, model?, effort?, name?, device?}` | a child, forked from this space's state (above): project default the caller's, mode default Edit, agent / model / effort default the caller's (above). With `device`, on another of the user's devices ("Sub-spaces on other devices") | an Edit or Run turn, `spaces.sub_spaces` on |
-| `space_send {space, message, mode?}` | a message to any other space here (a child or not), queued like yours while it runs, shown and told as from this space | same |
+| `space_send {space, message, mode?, urgent?}` | a message to any other space here (a child or not), shown and told as from this space. To its own running child it steers the turn at once; otherwise queued like yours while the space runs (`urgent`: first in line) — "A parent's message" | same |
 | `space_wait {spaces, timeout_ms?}` | until one of the children settles, ≤ 10 min | every turn, `spaces.sub_spaces` on |
 | `space_stop {space}` | stop the turn of a sub-space under this one (a child, or a child's child) | an Edit or Run turn, `spaces.sub_spaces` on |
 | `space_answer {space, ask, answer}` | answer the question waiting in any other space here; its agent reads `answered_by` | same |
@@ -2401,6 +2476,11 @@ adds:
   checked out. Branches and tags the agent made and never pushed are local to
   the cache: once `HEAD` leaves them, the next refresh may prune them (their
   commits stay reachable through the checkpoint refs). Push what must live.
+- Ship and Push read the remote branch's tip with a fetch into
+  `refs/theodore/remote/<b>`, never into `refs/heads/<b>`: the space's own
+  branch (or one the agent switched to) is checked out in a worktree, and git
+  refuses to fetch into a checked-out branch. The local mirror refresh skips
+  checked-out branches the same way.
 
 **`ship` stays, as the Ship button's own action.** The UI's Ship menu (Open PR,
 Push, Merge, Merge locally, Keep as branch) is a user action and is unchanged:
@@ -2679,8 +2759,8 @@ send ─▶ running? ── no ──▶ turn now
 | Theodore restarted | the running turn is failed on start (§7 Crash recovery); the messages behind it run then, in order. A turn paused for the restart instead: the queue waits, unheld, and runs after the resumed turn (§7 "Restart with turns running") |
 | cut off by a usage limit | waits for what "Usage limits" decides: a continue on another account (then the queue), a pause (then the queue, after the continue), or, with nothing to continue on and `auto_continue` off or Cancel pressed, **held** |
 
-- **Edit** changes a queued message's text, **Cancel** deletes it; both
-  only while it is queued.
+- **Edit** changes a queued message's text, **Cancel** deletes it, **Send
+  now** delivers it at once (below); all only while it is queued.
 - **Held** means waiting for your Send: a message a usage limit left to
   you (above), or, from another device, one that was held there. **Send**
   on a held message runs it now when the space is free; while a turn runs
@@ -2705,6 +2785,26 @@ send ─▶ running? ── no ──▶ turn now
   no longer allowed, it's dropped with a notice row (docs/fleet.md "Sends
   queue"). A mirrored space's queue is its host's: shown here, changed
   there; a phone changes it through `queued_message` (Send now / Remove).
+
+**Send now on a queued message** (`space_queued` `send_now`; a phone's
+`queued_message` `send` is the same). It interrupts nothing destructive:
+
+```
+space free ────────────────────────────▶ its turn starts (as Send)
+running, agent takes steering,
+  message needs nothing the run
+  can't change ────────────────────────▶ steered into the turn now, in place
+                                           (listed in `steered`, undone with it)
+running, otherwise ────────────────────▶ first in line, the turn stopped at its
+  (Codex, Gemini, another agent / mode,    checkpoint (as Stop, work kept);
+   attachments, mentions, a message        it runs next, the rest after it
+   sent for another device)                in their order
+```
+
+The button's tooltip says which of the two it will do (desktop; the phone
+says it in the bubble's hint). A held message is released by it. From a
+mirrored space on another desktop the click goes to the host as
+`queued_message` `send`, and the host decides the same way.
 
 **Send now (steer).** For a Claude Code turn the composer also offers
 *Send now* (⌘⏎; ⏎ still queues): the message goes into the running turn and
@@ -2733,6 +2833,33 @@ The runner exposes it as an optional capability (`AgentPort::run_steerable`
 returns a `Steer` handle or none). A message written but never taken within
 30 s of the run's last result closes stdin anyway, so a run never waits on
 input forever.
+
+**A parent's message to its running sub-space** (`space_send`, decided
+2026-12). The parent is coordinating the child; making it wait for the end
+of a long turn loses the time the split was meant to save, so:
+
+```
+parent ─ space_send ─▶ child
+  idle ───────────────────────────────▶ its turn starts (as any send)
+  running, takes steering ────────────▶ steered into the turn now, at once
+  running, can't (Codex, Gemini,
+    restart pending, mode change) ────▶ queued, last in line
+                                        └ urgent: first in line (never
+                                          stops the turn)
+```
+
+| Rule | Why |
+| --- | --- |
+| Steering joins the *running* turn; it never reorders the user's queue | the queue holds the user's later turns; the parent's note is part of the turn already under way |
+| A message that has to queue goes **last**, behind what the user queued | the user's own messages keep their order and are never jumped by an agent |
+| Only `urgent` jumps the queue, and only to first place; the running turn is never stopped for it | an agent can't stop another space's work; the turn's end is the soonest it can be sure of |
+| Only the parent's own child steers; a message to any other space, or from a turn acting for another device, queues | the parent owns the child's work; another space, or another device's limits, must pass the gate once more when its turn comes |
+| A parent that changes the child's mode is queued | steering can't change a running turn's mode |
+
+The child's chat shows it labeled **from parent space** (the sender's
+`FromSpace.parent`), both as a steered row and while it waits in the queue
+(where Send now and Cancel work on it like on yours); its prompt names the
+sender as an agent, not the user. Other spaces' messages read "From <title>".
 
 Spaces run in parallel, each in its own worktree. v2: `spaces.max_parallel`
 (default 3) queues the rest. Git writes into the shared bare cache (fetch,
@@ -2778,6 +2905,7 @@ downloaded to this Mac yet".
 | `answer_space_secret` | the value for a waiting `secret_request`: `save` (project keychain) or once (memory); the value is in no error or log. On a space hosted by another computer it is sealed for that computer and sent (`answer_secret`) |
 | `put_space_secret` | the composer's "Store as secret instead": into the project's keychain here, or sealed for the computer the space runs on (`put_secret`) |
 | `list_secrets`, `set_secret`, `delete_secret` | Project settings → Secrets: names and scopes (space, project, global) only; add or replace a value; delete |
+| `fresh_space_session` | "Start fresh with summary" (§5 "Context window"): the next turn starts a new agent session; a divider row says so |
 | `space_send_raw` | "Send raw" after the second confirmation: this text as typed, once, in a space on this computer |
 | `ship_space` | `open_pr` · `open_draft_pr` · `push` (host project) or `merge_locally` · `keep_branch` (local folder), with an optional title (§6) |
 | `space_setup_assist` | "Set up with agent": no `spaces:` commands at all — a turn asking the agent to look at the repo and write them (`docs/config.md` §2, §8) |

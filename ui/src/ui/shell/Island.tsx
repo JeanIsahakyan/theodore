@@ -1,5 +1,5 @@
 /**
- * The notification island: one pill in the bottom-right corner of the window for
+ * The notification island: one pill in the bottom-left corner of the window for
  * every in-app notice (`IslandStore`), the update included (downloading,
  * then "Restart to update").
  *
@@ -264,6 +264,7 @@ function useLift(
   deps: unknown[],
 ) {
   const [lift, setLift] = useState(0);
+  const [left, setLeft] = useState(16);
   useLayoutEffect(() => {
     const measure = () => {
       const el = root.current;
@@ -272,11 +273,15 @@ function useLift(
         ...document.querySelectorAll('[data-island-avoid], .hints'),
       ].filter((a) => !el.contains(a));
       const w = el.getBoundingClientRect().width || 320;
-      const right = window.innerWidth - 16;
+      // Just right of the sidebar when it is open (its footer stays clear),
+      // else 16 px from the window's edge.
+      const sb = document.querySelector('.sidebar')?.getBoundingClientRect();
+      const x = Math.max(16, sb && sb.width > 0 ? sb.right + 16 : 0);
+      setLeft(x);
       setLift(
         liftOver(
           avoid.map((a) => a.getBoundingClientRect()),
-          { left: right - w, right },
+          { left: x, right: x + w },
           window.innerHeight,
         ),
       );
@@ -288,6 +293,8 @@ function useLift(
         ? null
         : new ResizeObserver(measure);
     for (const a of avoid) ro?.observe(a);
+    const sidebar = document.querySelector('.sidebar');
+    if (sidebar) ro?.observe(sidebar);
     window.addEventListener('resize', measure);
     return () => {
       ro?.disconnect();
@@ -295,7 +302,7 @@ function useLift(
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, deps);
-  return lift;
+  return { lift, left };
 }
 
 export const Island = observer(function Island() {
@@ -357,8 +364,9 @@ export const Island = observer(function Island() {
   }, [pinned, pointer]);
   const rows = useLeaving(items);
   // Re-measured when the page under it changes: a route, the hints bar.
-  const lift = useLift(root, [
+  const { lift, left } = useLift(root, [
     store.ui.route,
+    store.ui.sidebar,
     hintsShown(store),
     sum?.text,
     rows.length,
@@ -379,7 +387,12 @@ export const Island = observer(function Island() {
       ref={root}
       className="island"
       data-open={open || undefined}
-      style={{ '--island-lift': `${lift}px` } as React.CSSProperties}
+      style={
+        {
+          '--island-lift': `${lift}px`,
+          '--island-left': `${left}px`,
+        } as React.CSSProperties
+      }
       role="region"
       aria-label="Notifications"
       onMouseEnter={pointer.enter}

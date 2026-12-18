@@ -381,10 +381,21 @@ async fn with_every_account_limited_it_falls_back_to_the_next_agent_in_order() {
     assert_eq!(cont.agent, AgentId::Codex, "gemini is signed out");
     assert_eq!(cont.resume, None);
     assert_eq!(s.agent, AgentId::Codex);
+    // The fallback agent starts from the transcript: a handoff divider
+    // follows the switch row.
+    let all = notices(&f, &s.id);
+    let switches: Vec<_> = all
+        .iter()
+        .filter(|n| matches!(n, ChatNotice::AccountSwitch { .. }))
+        .collect();
     assert!(matches!(
-        &notices(&f, &s.id)[..],
+        &switches[..],
         [ChatNotice::AccountSwitch { to, .. }] if to == "Codex · default"
     ));
+    assert!(all.iter().any(|n| matches!(
+        n,
+        ChatNotice::Compacted { trigger: Some(t), .. } if t == "handoff"
+    )));
 }
 
 #[tokio::test]

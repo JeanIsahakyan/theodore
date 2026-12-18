@@ -394,8 +394,9 @@ async fn queued_message_removes_or_sends_a_waiting_message_from_another_device()
     let gone = run(&f, &h.key, queued_op(&first, QueuedMessageAction::Cancel)).await;
     assert_eq!(err_code(gone), codes::UNKNOWN_SPACE);
 
-    // A held message (its start failed, say) is released by Send now:
-    // while the turn runs, back in line; it runs after the turn.
+    // A held message (its start failed, say) is taken out of the hold by
+    // Send now: this agent can't be steered, so the running turn stops at
+    // its checkpoint and the message runs next.
     h.core.hold_queue(&a.id, "test").await;
     assert!(
         h.core.queued_messages(&a.id).await.unwrap()[0]
@@ -404,17 +405,9 @@ async fn queued_message_removes_or_sends_a_waiting_message_from_another_device()
             .unwrap()
             .held
     );
+    f.agents.push_script(done("second done"));
     let ok = run(&f, &h.key, queued_op(&second, QueuedMessageAction::Send)).await;
     assert!(matches!(ok, ReplyOutcome::Ok { .. }), "{ok:?}");
-    assert!(
-        !h.core.queued_messages(&a.id).await.unwrap()[0]
-            .queued
-            .as_ref()
-            .unwrap()
-            .held
-    );
-    f.agents.push_script(done("second done"));
-    h.core.space_stop(&a.id).await.unwrap();
     // Not `settled` alone: between the stopped turn ending and the queued
     // one starting the space is briefly idle with one turn counted.
     wait_until("busy, then second", || {

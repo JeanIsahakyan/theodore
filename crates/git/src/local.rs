@@ -29,7 +29,11 @@ impl GitCli {
         let _repo = crate::locks::lock(&dir).await;
 
         if dir.join("HEAD").exists() {
-            let args = ["fetch", source_str, "+refs/heads/*:refs/heads/*"];
+            // Branches checked out in a space's worktree are theirs: git
+            // refuses to fetch into them.
+            let skip = self.checked_out_branches(&dir, &askpass).await;
+            let mut args = vec!["fetch", source_str, "+refs/heads/*:refs/heads/*"];
+            args.extend(skip.iter().map(String::as_str));
             GitProc {
                 cwd: &dir,
                 askpass: &askpass,

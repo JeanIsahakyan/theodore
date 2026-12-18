@@ -167,6 +167,7 @@ pub fn agent_request(
         model: args.model.clone(),
         effort: args.effort.clone(),
         stall_after_ms: task.timeout_s * 1000,
+        run_caps: Default::default(),
         env: {
             let mut env = env;
             if condition == Condition::On && args.eager_tools {

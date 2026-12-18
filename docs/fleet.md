@@ -74,12 +74,12 @@ and redial.
 
 | Refusal | Cloud sends | Device |
 | --- | --- | --- |
-| bad or expired token, no `org_id` | `error{fleet.unauthorized \| fleet.no_org}`, close 4001, reason = the code | stops; a new link after the next sign-in, or the next refreshed access token |
+| bad or expired token, no `org_id` | `error{fleet.unauthorized \| fleet.no_org}`, close 4001, reason = the code | `fleet.unauthorized`: the token is refreshed once and the link redials at once ("A refused token"); then stops. `fleet.no_org`: stops. A new link after the next sign-in, or the next refreshed access token |
 | the token couldn't be checked (JWKS unreachable): a `reauth`, then its deadline | `error{fleet.unavailable}`, close 1011 | redials with backoff (the upgrade answers 503 while the keys stay unreachable) |
 | key mismatch, protocol version, too many devices | `error{fleet.key_mismatch \| fleet.version \| fleet.too_many_devices}`, close 4003 | stops (a `fleet.removed` from an older cloud is still handled: the stored device id is dropped; turning the fleet off and on joins as a new device) |
 | over a plan limit at the door (the plan's devices, docs/plans.md) | `error{plan.limit_reached}` before the welcome, message `"<limit>: <text> <upgrade_url>"`, or close 4003 with reason `plan.limit_reached` | stops; Settings → Devices says "<text> — Upgrade". A `refused{plan.limit_reached}` of one request keeps the link: the UI shows the words with Upgrade, an agent only the code |
 | an event over the per-user byte budget | `error{fleet.busy}`, the event isn't stored | keeps its journal; the event goes out again from `welcome.resume` |
-| HTTP 401/403 on the upgrade | — | stops |
+| HTTP 401/403 on the upgrade | — | the token is refreshed once and the link redials at once ("A refused token"); a second refusal stops |
 | no hello in 10 s, a frame before hello, bad signature, too many connections or spaces | close 1008 `fleet.bad_message` / `fleet.bad_signature` / `fleet.too_many_connections` / `fleet.too_many_spaces` | redials |
 | a challenge that isn't 32 bytes, or a second one | — (the device drops the socket) | redials |
 | anything else (5xx, drop) | — | redials |
@@ -504,6 +504,35 @@ enabled + signed in + cloud URL + org_id ─▶ FleetPort::start ─▶ link
                                      a refreshed session's new access token
 ```
 
+### A refused token
+
+The token a link dials with is never the one it was started with. The
+core hands the adapter a token source (`FleetConnect.tokens`, the account's
+own refresh) and the adapter asks it before **every** dial, so a Mac that
+slept past the token's `exp` (the refresher didn't run) refreshes first
+instead of dialing with an expired one.
+
+```
+dial ─▶ token(None)  ─▶ fresh enough: as is │ about to expire: refreshed
+     ─▶ 401 / 403 on the upgrade, or "access token expired" (close 4001)
+          first since the last welcome:
+            token(Some(refused)) ─▶ rotated even if its exp looks valid
+                                    (or the current one, if another caller
+                                    rotated it already)
+            ─▶ dial again at once: no backoff, no event, no warning
+          the refreshed one refused too ─▶ Fatal fleet.unauthorized (warns)
+     ─▶ the refresh itself rejected (revoked, invalid_grant)
+          ─▶ Fatal "sign in again"; the account's session ends
+     ─▶ the refresh failed for any other reason (offline, a 5xx)
+          ─▶ Lost: redial with the usual backoff
+```
+
+A welcome resets the once. A cloud container's shard has a fixed token and
+no source: its refusal stays final. The phone does the same
+(`mobile/src/fleet/client.ts`: `accessToken({ rejected })`; a refresh that
+fails only because the phone is offline is retried with backoff, not
+abandoned).
+
 A refreshed access token lifts a fatal refusal too (belt and braces): a
 cloud that judged an outage of its own fatal gets one more try with the
 next token, and a token it refuses again just ends that link again.
@@ -583,7 +612,7 @@ queued_message {space, message, action: send | cancel}   (protocol 10)
 | `position` | its place in the whole queue, 1 = runs next |
 | Held | only a message whose own turn couldn't start, or one a usage limit left to a person (docs/spaces.md §8); it runs on Send — the host's own, or `queued_message send` from the phone. Stop, a failed turn or a restart don't hold the queue: the next message runs |
 | Memory | what a queued message came with (origin, pin, mode, the yes) lives in memory; after a restart those are gone, so a message queued from another device before the restart runs with the gate's checks as for this computer's own |
-| Origin | the queued `chat_message` row is mirrored like any, `held` included: a desktop follower shows it "queued on <host>" / "held on <host>", without Edit / Cancel / Send (the host's queue changes only there); a phone shows "Queued" or "Held", and a long press offers Send now and Remove (`queued_message`) |
+| Origin | the queued `chat_message` row is mirrored like any, `held` included: a desktop follower shows it "queued on <host>" / "held on <host>" with Send now and Cancel (sent to the host as `queued_message`, which decides: steer into the running turn, or stop it at a safe point and run this next; docs/spaces.md §8), without Edit (changed on the host); a phone shows "Queued" or "Held", and a long press offers Send now and Remove (`queued_message`) |
 | Older hosts | answer `fleet.busy` while the space runs, and that stays a valid answer; the reply shape is unchanged (`value` of an ok reply is free-form), so no protocol bump for queuing itself. `queued_message` is protocol 10: the cloud refuses it to an older host with `fleet.upgrade_required` |
 
 #### Requests from Claude via the cloud (`mcp`)
@@ -639,7 +668,7 @@ request ─▶ the gate above (pin, target_key, fresh, accept_remote, claim)
 | `read_space {space, messages?}` | Ask | goal, status, last messages (10, ≤ 50), running text, question, progress, diff stat, its live sub-spaces | `space_read`'s, plus `sub_spaces`: compact rows with their `parent`, parents first, ≤ 200 |
 | `ask_space {space, question}` | Ask | its agent answers from a read-only fork of its session (or a fresh read-only agent); the space is left as it was; ≤ 2 at once per asking device; `fleet.timeout` after `spaces.ask_timeout_secs` | `space_ask`'s: `{note, space, answer, agent, model, how}` |
 | `send_to {space, message}` | the space's own mode | its next turn, as from you; its mode never changes; queued while it runs ("Sends queue") | `{message}`, queued: `{message, queued: true, position}` |
-| `queued_message {space, message, action}` (protocol 10) | `send`: the message's mode (its pick, else the space's); `cancel`: Ask | Send now / Remove on a message waiting in the space's queue, as the host's own ("Sends queue") | `{}`; `fleet.unknown_space` once it isn't queued |
+| `queued_message {space, message, action}` (protocol 10) | `send`: the message's mode (its pick, else the space's); `cancel`: Ask | Send now / Remove on a message waiting in the space's queue, as the host's own ("Sends queue"); `send` is the host's Send now (steered, or the turn stops and it runs next; a free space runs it) | `{}`; `fleet.unknown_space` once it isn't queued |
 | `answer_space {space, ask, answers}` | — | as `answer`: the question set waits, the answers fit it | `{}` |
 | `merge_child {parent, child}` | Edit | `space_merge` of `child` (a child of `parent`) into `parent`'s worktree; `fleet.busy` while `parent` runs | `space_merge`'s |
 
@@ -1064,7 +1093,12 @@ pins down what this doc leaves open:
 
 ### A device id changes
 
-Protocol 11. The cloud matches a hello to a device by `(user, public key)`
+Protocol 11. The phone remembers the ids it adopted as `{to, ids}` (storage
+`theodore.fleet.former_ids.<org>`): ids already adopted into the id it is
+welcomed with again are settled, so a stable id logs no
+`fleet.device_id_changed` and sends no `adopt` at later welcomes (before,
+the list was never cleared and every welcome after one change warned and
+adopted again). The cloud matches a hello to a device by `(user, public key)`
 and issues a new `dev_<uuid>` when nothing matches: the device was removed
 from the fleet while it was away (`remove_device`, which another device
 may do to an offline one), or its key changed (a new install, a lost

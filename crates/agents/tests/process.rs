@@ -55,6 +55,7 @@ fn spec_with_runtime_cap(mode: &str, stall_after_ms: u64, max_runtime_ms: u64) -
         env: vec![],
         stall_after_ms,
         max_runtime_ms,
+        max_idle_ms: 0,
         max_linger_ms: 0,
         guards: vec![],
         agent: "fake".into(),
@@ -417,7 +418,7 @@ async fn stderr_tail_is_bounded_even_for_output_far_larger_than_the_cap() {
 }
 
 #[tokio::test]
-async fn oversized_stdout_line_is_truncated_not_unbounded() {
+async fn long_stdout_line_under_the_cap_arrives_whole() {
     let run = spawn_and_stream(spec("bigline", 5_000), Box::new(EchoParser)).unwrap();
     let events = collect(run.events).await;
     let text = events
@@ -429,8 +430,8 @@ async fn oversized_stdout_line_is_truncated_not_unbounded() {
         .expect("expected a Text event for the oversized line");
     assert_eq!(
         text.len(),
-        1024 * 1024,
-        "an oversized line must be capped at MAX_STDOUT_LINE_BYTES, not dropped or left unbounded"
+        3_000_000,
+        "a line under MAX_STDOUT_LINE_BYTES must arrive whole"
     );
     assert!(matches!(events.last(), Some(AgentEvent::Done { .. })));
 }
@@ -449,9 +450,44 @@ async fn runtime_cap_terminates_a_hanging_process_well_before_its_own_sleep() {
     match events.last() {
         Some(AgentEvent::Error { message, .. }) => {
             assert!(
-                message.contains("runtime cap"),
-                "expected a runtime-cap message, got {message:?}"
+                message.contains("agents.max_runtime_ms"),
+                "expected a maximum-run-time message, got {message:?}"
             );
+        }
+        other => panic!("expected a terminal Error, got {other:?}"),
+    }
+}
+
+/// Time is the runtime's, paused: the hour of silence passes at once (the
+/// runtime advances it when every task waits), so nothing really waits.
+#[tokio::test(start_paused = true)]
+async fn an_hour_without_output_ends_the_turn_as_inactivity() {
+    let mut spec = spec_with_runtime_cap("hang", 5_000, 8 * 60 * 60 * 1000);
+    spec.max_idle_ms = 60 * 60 * 1000;
+    let started = tokio::time::Instant::now();
+    let run = spawn_and_stream(spec, Box::new(EchoParser)).unwrap();
+    let events = collect(run.events).await;
+    match events.last() {
+        Some(AgentEvent::Error { message, .. }) => {
+            assert!(message.contains("no output for 1 h"), "{message}");
+            assert!(message.contains("agents.inactivity_cap_ms"), "{message}");
+        }
+        other => panic!("expected a terminal Error, got {other:?}"),
+    }
+    // Ended by the inactivity cap, not the 8 h one.
+    assert!(started.elapsed() < Duration::from_secs(2 * 60 * 60));
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_absolute_cap_ends_a_turn_even_when_the_idle_cap_is_off() {
+    let mut spec = spec_with_runtime_cap("hang", 5_000, 8 * 60 * 60 * 1000);
+    spec.max_idle_ms = 0;
+    let run = spawn_and_stream(spec, Box::new(EchoParser)).unwrap();
+    let events = collect(run.events).await;
+    match events.last() {
+        Some(AgentEvent::Error { message, .. }) => {
+            assert!(message.contains("8 h"), "{message}");
+            assert!(message.contains("agents.max_runtime_ms"), "{message}");
         }
         other => panic!("expected a terminal Error, got {other:?}"),
     }

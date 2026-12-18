@@ -372,6 +372,14 @@ pub trait CoreApi: Send + Sync {
     ) -> Result<theodore_contract::Space, CommandError> {
         Err(not_ready())
     }
+    /// "Start fresh with summary": the next turn starts a new agent session
+    /// seeded with a summary (docs/spaces.md "Context window").
+    async fn fresh_space_session(
+        &self,
+        _space: String,
+    ) -> Result<theodore_contract::Space, CommandError> {
+        Err(not_ready())
+    }
     /// "Back to here": the space back to right after a turn; later turns
     /// undone (docs/spaces.md §3).
     async fn rewind_space(

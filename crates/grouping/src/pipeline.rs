@@ -866,6 +866,7 @@ async fn call_agent_streaming(
         // 11 min at max (40+ turns, ~30 tool calls per chunk).
         effort: Some(GROUPING_EFFORT.to_string()),
         stall_after_ms: opts.stall_after_ms,
+        run_caps: Default::default(),
         env: Vec::new(),
         user_mcp: opts.user_mcp,
         attachments: vec![],

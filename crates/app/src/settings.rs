@@ -17,7 +17,9 @@
 
 use theodore_contract::{Setting, models};
 use theodore_domain::{AgentId, PrId, RepoRef};
-use theodore_ports::{NewAction, SyncActionCode};
+use theodore_ports::{
+    DEFAULT_INACTIVITY_CAP_MS, DEFAULT_MAX_RUNTIME_MS, NewAction, RunCaps, SyncActionCode,
+};
 
 use crate::config;
 
@@ -66,6 +68,16 @@ pub fn defaults() -> Vec<Setting> {
             key: "agents.stall_after_ms".into(),
             scope: SCOPE_USER.into(),
             value: serde_json::json!(DEFAULT_STALL_AFTER_MS),
+        },
+        Setting {
+            key: "agents.inactivity_cap_ms".into(),
+            scope: SCOPE_USER.into(),
+            value: serde_json::json!(DEFAULT_INACTIVITY_CAP_MS),
+        },
+        Setting {
+            key: "agents.max_runtime_ms".into(),
+            scope: SCOPE_USER.into(),
+            value: serde_json::json!(DEFAULT_MAX_RUNTIME_MS),
         },
     ]
 }
@@ -153,6 +165,27 @@ impl Core {
             .await
             .and_then(|v| v.as_u64())
             .unwrap_or(DEFAULT_STALL_AFTER_MS)
+    }
+
+    /// A space turn's time limits (docs/spaces.md "Turn time limits"):
+    /// `agents.inactivity_cap_ms` (no output for this long) and
+    /// `agents.max_runtime_ms` (this long in all); `0` turns one off.
+    pub async fn run_caps(&self) -> RunCaps {
+        let ms = |v: Option<serde_json::Value>, default: u64| {
+            v.and_then(|v| v.as_u64()).unwrap_or(default)
+        };
+        RunCaps {
+            inactivity_ms: ms(
+                self.setting_value_scoped("agents.inactivity_cap_ms", None)
+                    .await,
+                DEFAULT_INACTIVITY_CAP_MS,
+            ),
+            max_runtime_ms: ms(
+                self.setting_value_scoped("agents.max_runtime_ms", None)
+                    .await,
+                DEFAULT_MAX_RUNTIME_MS,
+            ),
+        }
     }
 
     /// `agents.<id>.enabled` (plan "enable/disable agents"), `user` scope

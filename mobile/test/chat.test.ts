@@ -17,7 +17,12 @@ import {
 import { mockMirrors } from '../src/dev/mock';
 import { foldLine, toolView, turnItems } from '../src/ui/turnRows';
 import { messageMenuItems } from '../src/ui/messageMenu';
-import { QUEUED_ACTIONS, queuedLabel } from '../src/ui/queued';
+import {
+  QUEUED_ACTIONS,
+  queuedLabel,
+  SEND_NOW_HINT,
+  senderLabel,
+} from '../src/ui/queued';
 import type { ChatMessage, TurnStep } from '../src/fleet/contract';
 
 const SP = 'rs_abc';
@@ -279,6 +284,21 @@ describe('a queued bubble', () => {
     expect(queuedLabel({ queued: { seq: 1, held: true } })).toBe(
       'Held · hold to send or remove',
     );
+  });
+
+  it('says whose message it is: a parent space’s, another space’s, or yours', () => {
+    expect(senderLabel({})).toBeNull();
+    expect(
+      senderLabel({ from_space: { space: 'p', title: 'Split', parent: true } }),
+    ).toBe('From parent space');
+    expect(senderLabel({ from_space: { space: 'o', title: 'Other' } })).toBe(
+      'From Other',
+    );
+  });
+
+  it('explains what Send now does, steer or stop-and-run-next', () => {
+    expect(SEND_NOW_HINT).toContain('running agent');
+    expect(SEND_NOW_HINT).toContain('stops the turn');
   });
 
   it('offers Send now and Remove on a long press, Remove destructive', () => {

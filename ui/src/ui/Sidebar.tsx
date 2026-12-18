@@ -29,7 +29,9 @@ import { useEffect, useState, type ReactNode } from 'react';
 import type { Space } from '../gen/contract';
 import { useRootStore, useUi } from '../stores/context';
 import { sameRoute, type Route, type UiStore } from '../stores/UiStore';
-import { api } from '../core/api';
+import type { RootStore } from '../stores/RootStore';
+import { useExiting } from './exiting';
+import { archiveSpaceNow, pinSpaceNow } from './space/optimisticActions';
 import { SpaceMark } from './AgentMark';
 import { K, Spinner } from './bits';
 import { contextMenuHandler, type ContextMenuItem } from './ContextMenu';
@@ -100,6 +102,8 @@ interface NavItem {
    *  space page. */
   onArchive?: () => void;
   archiveDisabled?: boolean;
+  /** Leaving the list: collapses and fades (`useExiting`). */
+  exiting?: boolean;
   /** A sub-space's row: how many steps in under the space that started it. */
   depth?: number;
   /** A sub-space shown on its own: "from <parent>". */
@@ -155,10 +159,13 @@ function remoteSubItem(
 /** Archive from the sidebar: the space page's own `archive`, which steps
  *  back off the page — but only when this is the space that is open. A
  *  refusal (a turn running) is toasted by api.ts. */
-function archiveFromSidebar(ui: UiStore, s: Space, subs = 0) {
-  if (subs > 0 || (ui.route.name === 'space' && ui.route.id === s.id))
-    archive(ui, s, subs);
-  else void api.archiveSpace(s.id).catch(() => {});
+function archiveFromSidebar(store: RootStore, s: Space, subs = 0) {
+  if (
+    subs > 0 ||
+    (store.ui.route.name === 'space' && store.ui.route.id === s.id)
+  )
+    archive(store, s, subs);
+  else void archiveSpaceNow(store, s);
 }
 
 /** Sub-spaces Archive takes along (none for a mirror: only its copy goes). */
@@ -169,7 +176,7 @@ const subsGoingAlong = (s: Space, all: readonly Space[]): number =>
  *  sidebar's right-click menu. */
 export function spaceContextMenu(
   s: Space,
-  ui: UiStore,
+  store: RootStore,
   subs = 0,
 ): ContextMenuItem[] {
   const pinned = s.pinned ?? false;
@@ -187,10 +194,7 @@ export function spaceContextMenu(
             ) : (
               <Pin className="size-4" />
             ),
-            onAction: () =>
-              void api
-                .setSpacePinned({ space: s.id, pinned: !pinned })
-                .catch(() => {}),
+            onAction: () => void pinSpaceNow(store, s),
           },
         ]),
     ...(canMarkUnread(s, spaceSeen.get(s.id))
@@ -209,7 +213,7 @@ export function spaceContextMenu(
       icon: <Archive className="size-4" />,
       isDisabled: s.status === 'running',
       disabledReason: 'Stop the agent before archiving',
-      onAction: () => archiveFromSidebar(ui, s, subs),
+      onAction: () => archiveFromSidebar(store, s, subs),
     },
   ];
 }
@@ -410,7 +414,7 @@ export const Sidebar = observer(function Sidebar() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [spacesQuery, visibleSpaces?.map((s) => s.id).join(',')]);
 
-  const groups: NavGroup[] = [
+  const rawGroups: NavGroup[] = [
     { id: 'main', items: sectionsOf(ws.kind).map((k) => all[k]) },
     ...(spaces && spacesQuery === null
       ? [
@@ -496,13 +500,13 @@ export const Sidebar = observer(function Sidebar() {
                           },
                         ]
                       : []),
-                    ...spaceContextMenu(s, ui, subsGoingAlong(s, allSpaces)),
+                    ...spaceContextMenu(s, store, subsGoingAlong(s, allSpaces)),
                   ],
                   pinned: s.pinned ?? false,
                   device: deviceBadge(s),
                   source: s.source,
                   onArchive: () =>
-                    archiveFromSidebar(ui, s, subsGoingAlong(s, allSpaces)),
+                    archiveFromSidebar(store, s, subsGoingAlong(s, allSpaces)),
                   archiveDisabled: s.status === 'running',
                   depth: row.depth,
                   from: row.from,
@@ -534,6 +538,24 @@ export const Sidebar = observer(function Sidebar() {
         ]
       : []),
   ];
+  // Archived rows slide out (height + fade) instead of vanishing.
+  const spacesItems = useExiting(
+    rawGroups.find((g) => g.id === 'spaces')?.items ?? [],
+    (key) => {
+      try {
+        const r = JSON.parse(key) as Route;
+        return (
+          r.name === 'space' &&
+          store.models.spaces.get(r.id)?.status === 'archived'
+        );
+      } catch {
+        return false;
+      }
+    },
+  );
+  const groups = rawGroups.map((g) =>
+    g.id === 'spaces' ? { ...g, items: spacesItems } : g,
+  );
   const items = groups.flatMap((g) => g.items);
   // ── /workspaces ─────────────────────────────────────────────────────────
   const current = items.find((i) => i.route && sameRoute(i.route, ui.route));
@@ -598,6 +620,8 @@ export const Sidebar = observer(function Sidebar() {
                 className={`nav group gap-3 px-3 text-sm ${current?.key === i.key ? 'bg-default font-medium' : ''}`}
                 data-depth={i.depth || undefined}
                 data-remote-sub={i.remoteSub || undefined}
+                data-exiting={i.exiting || undefined}
+                isDisabled={i.exiting || undefined}
                 style={
                   i.depth
                     ? { paddingInlineStart: `${12 + i.depth * 16}px` }
@@ -752,7 +776,7 @@ export const Sidebar = observer(function Sidebar() {
                   ui.closeListSearch();
                 }}
                 onContextMenu={contextMenuHandler(ui, () =>
-                  spaceContextMenu(s, ui, subsGoingAlong(s, allSpaces)),
+                  spaceContextMenu(s, store, subsGoingAlong(s, allSpaces)),
                 )}
               >
                 <span className="grid size-4 shrink-0 place-items-center text-muted [&>svg]:size-4">

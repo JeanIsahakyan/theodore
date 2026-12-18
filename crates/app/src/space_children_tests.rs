@@ -1465,3 +1465,106 @@ async fn a_child_forks_from_the_parents_state_not_from_the_base() {
         "from the fork, not the base"
     );
 }
+
+// ── a parent's message to its running child (docs/spaces.md) ───────────────
+
+/// Running and steerable: the parent's message joins the turn at once,
+/// labeled as from the parent, and the user's queue is untouched.
+#[tokio::test]
+async fn a_parent_message_steers_a_running_child_and_leaves_the_users_queue() {
+    let e = start_env(true).await;
+    let p = parent(&e).await;
+    e.f.agents.take_steering();
+    let go = e.f.agents.pause_next_run();
+    let c = e
+        .core
+        .sub_space_start(&p.id, SpaceMode::Edit, goal("Port it"))
+        .await
+        .unwrap();
+    let run = e.until(&c.space, |s| s.run.is_some()).await.run.unwrap();
+    wait_until(|| e.core.steer_of(&run).is_some()).await;
+    // The user's own message waits in the queue.
+    let mine = e
+        .core
+        .space_send(SpaceSendRequest {
+            client_id: None,
+            space: c.space.clone(),
+            text: "mine".into(),
+            agent: None,
+            model: None,
+            mode: None,
+            attachments: None,
+            effort: None,
+            mentions: None,
+        })
+        .await
+        .unwrap();
+
+    e.core
+        .sub_space_send(&p.id, SpaceMode::Edit, &c.space, "use the new API", None)
+        .await
+        .unwrap();
+    let steered = e.f.agents.steered();
+    assert_eq!(steered.len(), 1);
+    assert!(steered[0].contains("use the new API"));
+    assert!(steered[0].contains("from the agent of another space"));
+    let queue = e.core.queued_messages(&c.space).await.unwrap();
+    assert_eq!(queue.len(), 1, "only the user's message waits");
+    assert_eq!(queue[0].id, mine);
+    go.send(()).unwrap();
+    e.until(&c.space, |s| s.turns >= 1 && s.run.is_none()).await;
+}
+
+/// The child can't take steering: the parent's message queues behind the
+/// user's, last in line; `urgent` puts it first, never interrupting.
+#[tokio::test]
+async fn a_parent_message_queues_when_the_child_cant_steer_and_urgent_goes_first() {
+    let e = start_env(true).await;
+    let p = parent(&e).await;
+    e.f.agents.hang_next_run();
+    let c = e
+        .core
+        .sub_space_start(&p.id, SpaceMode::Edit, goal("Port it"))
+        .await
+        .unwrap();
+    e.until(&c.space, |s| s.run.is_some()).await;
+    let send_user = |text: &str| SpaceSendRequest {
+        client_id: None,
+        space: c.space.clone(),
+        text: text.into(),
+        agent: None,
+        model: None,
+        mode: None,
+        attachments: None,
+        effort: None,
+        mentions: None,
+    };
+    let u1 = e.core.space_send(send_user("user one")).await.unwrap();
+    e.core
+        .sub_space_send(&p.id, SpaceMode::Edit, &c.space, "parent note", None)
+        .await
+        .unwrap();
+    let u2 = e.core.space_send(send_user("user two")).await.unwrap();
+    e.core
+        .sub_space_send_urgent(
+            &p.id,
+            SpaceMode::Edit,
+            &c.space,
+            "parent urgent",
+            None,
+            true,
+        )
+        .await
+        .unwrap();
+
+    let queue = e.core.queued_messages(&c.space).await.unwrap();
+    let texts: Vec<&str> = queue.iter().map(|m| m.text.as_str()).collect();
+    assert_eq!(
+        texts,
+        ["parent urgent", "user one", "parent note", "user two"],
+        "user's order kept; only the urgent one jumps"
+    );
+    assert!(queue[0].from_space.is_some());
+    assert!(queue.iter().any(|m| m.id == u1) && queue.iter().any(|m| m.id == u2));
+    assert_eq!(e.f.agents.steered().len(), 0);
+}

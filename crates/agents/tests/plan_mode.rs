@@ -20,6 +20,7 @@ fn req(agent: AgentId, mode: AgentMode, mcp: Option<&str>) -> AgentRequest {
         model: None,
         effort: None,
         stall_after_ms: 1000,
+        run_caps: Default::default(),
         env: Vec::new(),
         user_mcp: false,
         attachments: vec![],

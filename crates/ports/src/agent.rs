@@ -41,6 +41,30 @@ pub enum AgentMode {
     Answer,
 }
 
+/// A turn is stopped after this long without output.
+pub const DEFAULT_INACTIVITY_CAP_MS: u64 = 60 * 60 * 1000;
+/// A turn is stopped after this long in all, however much it prints.
+pub const DEFAULT_MAX_RUNTIME_MS: u64 = 8 * 60 * 60 * 1000;
+
+/// A space turn's time limits, from the settings `agents.inactivity_cap_ms`
+/// and `agents.max_runtime_ms`; `0` turns a limit off.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunCaps {
+    /// No output (text, tool call or tool result) for this long ends the turn.
+    pub inactivity_ms: u64,
+    /// This long since the turn started ends it, output or not.
+    pub max_runtime_ms: u64,
+}
+
+impl Default for RunCaps {
+    fn default() -> Self {
+        RunCaps {
+            inactivity_ms: DEFAULT_INACTIVITY_CAP_MS,
+            max_runtime_ms: DEFAULT_MAX_RUNTIME_MS,
+        }
+    }
+}
+
 /// The MCP server name a PR run's tools go under (`mcp__review-tools__*`).
 pub const REVIEW_TOOLS: &str = "review-tools";
 /// The MCP server name a space turn's tools go under (`mcp__space-tools__*`).
@@ -84,6 +108,9 @@ pub struct AgentRequest {
     pub effort: Option<String>,
     /// No output for this long → `AgentEvent::Stalled`.
     pub stall_after_ms: u64,
+    /// A space turn's two time limits (docs/spaces.md "Turn time limits").
+    #[serde(default)]
+    pub run_caps: RunCaps,
     /// Added to the child's environment after Theodore's own `THEODORE_*`
     /// secrets are stripped from the inherited one: a space's `env` and
     /// variables (docs/config.md).
@@ -326,6 +353,25 @@ pub enum AgentEvent {
     },
     Usage {
         usage: Usage,
+    },
+    /// How full the agent's context window is (docs/spaces.md "Context
+    /// window"): `used` tokens the last request carried, `window` the
+    /// model's size. Either may be missing; the last one of each counts.
+    /// Never from a subagent.
+    Context {
+        used: Option<u64>,
+        window: Option<u64>,
+    },
+    /// The CLI shrank its context (Claude Code's `compact_boundary`):
+    /// `trigger` is `auto` or `manual`, `pre_tokens` what it held before.
+    Compacted {
+        trigger: Option<String>,
+        pre_tokens: Option<u64>,
+    },
+    /// The summary the CLI kept in place of the older messages; follows the
+    /// `Compacted` it belongs to.
+    CompactSummary {
+        text: String,
     },
     Stalled,
     /// The plan a plan-mode run handed in (Claude Code's `ExitPlanMode`

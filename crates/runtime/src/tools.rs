@@ -483,9 +483,10 @@ impl SpaceToolsBackend for CoreTools {
         target: &str,
         message: &str,
         mode: Option<&str>,
+        urgent: bool,
     ) -> Result<theodore_ports::LocalSpaceItem, SpaceToolError> {
         self.space_core()?
-            .sub_space_send(space, space_mode(turn), target, message, mode)
+            .sub_space_send_urgent(space, space_mode(turn), target, message, mode, urgent)
             .await
     }
 

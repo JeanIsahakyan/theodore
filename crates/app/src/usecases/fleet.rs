@@ -32,7 +32,9 @@ use theodore_fleet_protocol::{
     FleetMode, McpAuto, ProjectRef, REPLAY_MEMORY_MS, RemoteRequest, ServerMessage, SpaceCursor,
     codes, fingerprint,
 };
-use theodore_ports::{FleetCommand, FleetConnect, FleetHostedRow, FleetInbound};
+use theodore_ports::{
+    AccountError, FleetCommand, FleetConnect, FleetHostedRow, FleetInbound, FleetTokens, TokenError,
+};
 use tokio::sync::{mpsc, oneshot};
 
 use crate::core::Core;
@@ -498,6 +500,32 @@ pub struct FleetState {
 }
 
 /// Wanted link: everything a reconcile needs.
+/// The link's token source: the account's own refresh, so every redial
+/// starts from a token that isn't about to expire, and a 401 rotates it
+/// once.
+struct AccountTokens {
+    core: Core,
+    user: String,
+}
+
+#[async_trait::async_trait]
+impl FleetTokens for AccountTokens {
+    async fn token(&self, rejected: Option<&str>) -> Result<String, TokenError> {
+        match self
+            .core
+            .account_access_token_refused(&self.user, rejected)
+            .await
+        {
+            Ok(Some(token)) => Ok(token),
+            Ok(None) => Err(TokenError::Unavailable("no account session".into())),
+            Err(AppError::Account(AccountError::Rejected(m) | AccountError::InvalidToken(m))) => {
+                Err(TokenError::Rejected(m))
+            }
+            Err(e) => Err(TokenError::Unavailable(e.to_string())),
+        }
+    }
+}
+
 struct Wanted {
     user: String,
     org: String,
@@ -1421,6 +1449,15 @@ impl Core {
             key,
             info,
             spaces: self.fleet_cursors(),
+            // A cloud container's shard token never refreshes.
+            tokens: if self.fleet_shard().is_some() {
+                None
+            } else {
+                Some(Arc::new(AccountTokens {
+                    core: self.clone(),
+                    user: w.user.clone(),
+                }))
+            },
         };
         let link = self.0.deps.fleet.start(cfg);
         let id = self.0.fleet.next_link.fetch_add(1, Ordering::SeqCst) + 1;

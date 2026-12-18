@@ -98,11 +98,11 @@ describe('a remote space in the sidebar', () => {
 
   it("offers no Pin: the row is its host's", () => {
     const remote = store.models.spaces.get('rs_1')!;
-    const ids = spaceContextMenu(remote, store.ui).map((i) => i.id);
+    const ids = spaceContextMenu(remote, store).map((i) => i.id);
     expect(ids).not.toContain('pin');
     expect(ids).toContain('archive');
     const local = store.models.spaces.get('a')!;
-    expect(spaceContextMenu(local, store.ui).map((i) => i.id)).toContain('pin');
+    expect(spaceContextMenu(local, store).map((i) => i.id)).toContain('pin');
   });
 
   it('badges only a remote space', () => {

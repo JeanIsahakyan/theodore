@@ -55,6 +55,7 @@ import {
   snoozePrs,
 } from '../actions';
 import { api } from '../core/api';
+import { pinSpaceNow, unarchiveSpaceNow } from './space/optimisticActions';
 import { FEATURES } from '../features';
 import { useRootStore, useUi } from '../stores/context';
 import { toggleTheme } from '../stores/UiStore';
@@ -63,6 +64,8 @@ import { Avatar, K } from './bits';
 import { projectLabel } from './Projects';
 import { startableDevices } from './fleet/fleet';
 import { refreshProjectTracked } from './project/freshness';
+import { compactNowRule, freshSessionRule } from './space/contextMeter';
+import { sendToSpace } from './space/send';
 import { markSpaceUnseen, spaceSeen } from './space/seen';
 import { Sparkles } from '@gravity-ui/icons';
 
@@ -483,10 +486,7 @@ export const CommandMenu = observer(function CommandMenu() {
                     searchOnly: true,
                     label: `${sp.pinned ? 'Unpin' : 'Pin'} ${spaceTitle(sp)}`,
                     icon: sp.pinned ? <PinSlash /> : <Pin />,
-                    run: () =>
-                      void api
-                        .setSpacePinned({ space: sp.id, pinned: !sp.pinned })
-                        .catch(() => {}),
+                    run: () => void pinSpaceNow(store, sp),
                   },
                 ]),
             ...(canMarkUnread(sp, spaceSeen.get(sp.id))
@@ -534,14 +534,40 @@ export const CommandMenu = observer(function CommandMenu() {
               },
             ]
           : []),
+        ...(compactNowRule(openSpace).ok
+          ? [
+              {
+                group: 'This space',
+                label: 'Compact now',
+                icon: <ArrowUturnCcwLeft />,
+                run: () =>
+                  void sendToSpace(
+                    store,
+                    openSpace,
+                    { space: openSpace.id, text: '/compact' },
+                    { now: false, agent: openSpace.agent, attachments: [] },
+                  ).catch(() => {}),
+              },
+            ]
+          : []),
+        ...(freshSessionRule(openSpace).ok
+          ? [
+              {
+                group: 'This space',
+                label: 'Start fresh with summary',
+                icon: <ArrowUturnCcwLeft />,
+                run: () =>
+                  void api.freshSpaceSession(openSpace.id).catch(() => {}),
+              },
+            ]
+          : []),
         ...(openSpace.status === 'archived' && !openSpace.remote
           ? [
               {
                 group: 'This space',
                 label: 'Unarchive space',
                 icon: <ArrowUturnCcwLeft />,
-                run: () =>
-                  void api.unarchiveSpace(openSpace.id).catch(() => {}),
+                run: () => void unarchiveSpaceNow(store, openSpace),
               },
             ]
           : []),

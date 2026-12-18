@@ -680,8 +680,14 @@ pub fn parse_line(line: &str) -> Vec<AgentEvent> {
         return vec![];
     };
     let events = match v.get("type").and_then(Value::as_str) {
-        Some("assistant") => content_blocks(&v),
-        Some("user") => tool_results(&v),
+        Some("assistant") => context_of(&v)
+            .into_iter()
+            .chain(content_blocks(&v))
+            .collect(),
+        Some("user") => compact_summary(&v)
+            .into_iter()
+            .chain(tool_results(&v))
+            .collect(),
         Some("result") => result_events(&v),
         // Only with `--include-partial-messages`: the raw API stream.
         Some("stream_event") => stream_event(&v).into_iter().collect(),
@@ -692,6 +698,7 @@ pub fn parse_line(line: &str) -> Vec<AgentEvent> {
             Some("background_tasks_changed") => background_tasks(&v).into_iter().collect(),
             Some("task_started") => task_started(&v).into_iter().collect(),
             Some("task_updated") => task_updated(&v).into_iter().collect(),
+            Some("compact_boundary") => vec![compact_boundary(&v)],
             _ => vec![],
         },
         Some("control_response") => control_response(&v).into_iter().collect(),
@@ -891,10 +898,98 @@ fn session_event(v: &Value) -> Option<AgentEvent> {
 /// gone fails carrying the id it was given.
 fn result_events(v: &Value) -> Vec<AgentEvent> {
     let done = result_event(v);
+    let window = context_window(v).map(|w| AgentEvent::Context {
+        used: None,
+        window: Some(w),
+    });
     match (&done, session_event(v)) {
-        (AgentEvent::Done { .. }, Some(session)) => vec![session, done],
-        _ => vec![done],
+        (AgentEvent::Done { .. }, Some(session)) => {
+            window.into_iter().chain([session, done]).collect()
+        }
+        _ => window.into_iter().chain([done]).collect(),
     }
+}
+
+/// What an assistant message's own `usage` says the context holds now: the
+/// whole prompt (fresh and cached) plus the reply, which the next request
+/// carries. Absent for a subagent's message (its context is its own) and
+/// for a line without `usage`.
+fn context_of(v: &Value) -> Option<AgentEvent> {
+    if v.get("parent_tool_use_id")
+        .and_then(Value::as_str)
+        .is_some_and(|p| !p.is_empty())
+    {
+        return None;
+    }
+    let u = v.pointer("/message/usage").filter(|u| u.is_object())?;
+    let field = |name: &str| u.get(name).and_then(Value::as_u64);
+    let parts = [
+        field("input_tokens"),
+        field("cache_creation_input_tokens"),
+        field("cache_read_input_tokens"),
+        field("output_tokens"),
+    ];
+    // A usage with none of the counts says nothing.
+    parts
+        .iter()
+        .any(Option::is_some)
+        .then(|| AgentEvent::Context {
+            used: Some(parts.iter().flatten().sum()),
+            window: None,
+        })
+}
+
+/// The model's context window from a `result`'s `modelUsage`
+/// (`{"<model>":{"contextWindow":200000,…}}`): the largest, as the main
+/// model's is when a subagent ran a smaller one.
+fn context_window(v: &Value) -> Option<u64> {
+    v.get("modelUsage")?
+        .as_object()?
+        .values()
+        .filter_map(|m| m.get("contextWindow").and_then(Value::as_u64))
+        .filter(|w| *w > 0)
+        .max()
+}
+
+/// `{"type":"system","subtype":"compact_boundary","compact_metadata":
+/// {"trigger":"auto","pre_tokens":167000}}`: metadata may be missing.
+fn compact_boundary(v: &Value) -> AgentEvent {
+    let meta = v.get("compact_metadata");
+    AgentEvent::Compacted {
+        trigger: meta
+            .and_then(|m| m.get("trigger"))
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        pre_tokens: meta
+            .and_then(|m| m.get("pre_tokens"))
+            .and_then(Value::as_u64),
+    }
+}
+
+/// The user line the CLI writes after a compaction, holding the summary
+/// that replaced the older messages (`isCompactSummary`).
+fn compact_summary(v: &Value) -> Option<AgentEvent> {
+    if !v
+        .get("isCompactSummary")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+    {
+        return None;
+    }
+    let content = v.pointer("/message/content")?;
+    let text = match content {
+        Value::String(s) => s.clone(),
+        Value::Array(blocks) => blocks
+            .iter()
+            .filter_map(|b| b.get("text").and_then(Value::as_str))
+            .collect::<Vec<_>>()
+            .join("\n"),
+        _ => return None,
+    };
+    let text = text.trim();
+    (!text.is_empty()).then(|| AgentEvent::CompactSummary {
+        text: text.to_string(),
+    })
 }
 
 fn content_blocks(v: &Value) -> Vec<AgentEvent> {
@@ -1412,6 +1507,7 @@ mod read_only_tests {
             model: None,
             effort: None,
             stall_after_ms: 1000,
+            run_caps: Default::default(),
             env: Vec::new(),
             user_mcp: false,
             attachments: vec![],
@@ -1449,6 +1545,7 @@ mod mcp_config_tests {
             model: None,
             effort: None,
             stall_after_ms: 1000,
+            run_caps: Default::default(),
             env: Vec::new(),
             user_mcp: false,
             attachments: vec![],
@@ -1641,6 +1738,7 @@ mod run_mode_tests {
             model: None,
             effort: None,
             stall_after_ms: 1000,
+            run_caps: Default::default(),
             env: Vec::new(),
             user_mcp: false,
             attachments: vec![],
@@ -1670,6 +1768,7 @@ mod run_mode_tests {
             model: None,
             effort: None,
             stall_after_ms: 1000,
+            run_caps: Default::default(),
             env: Vec::new(),
             user_mcp: true,
             attachments: vec![],
@@ -1703,6 +1802,7 @@ mod run_mode_tests {
             model: None,
             effort: None,
             stall_after_ms: 1000,
+            run_caps: Default::default(),
             env: Vec::new(),
             user_mcp: false,
             attachments: vec![theodore_ports::AgentAttachment {
@@ -1823,6 +1923,7 @@ mod model_and_effort_tests {
             model: model.map(str::to_string),
             effort: effort.map(str::to_string),
             stall_after_ms: 1000,
+            run_caps: Default::default(),
             env: Vec::new(),
             user_mcp: false,
             attachments: vec![],
@@ -2562,5 +2663,127 @@ mod model_and_effort_tests {
         assert!(matches!(events.as_slice(), [AgentEvent::ToolResult { .. }]));
         p.on_line(&result("x"));
         assert!(p.awaiting_input(), "the prompt itself was never echoed");
+    }
+}
+
+#[cfg(test)]
+mod context_tests {
+    use super::*;
+
+    fn fixture() -> Vec<AgentEvent> {
+        include_str!("../tests/fixtures/claude_compact.jsonl")
+            .lines()
+            .flat_map(parse_line)
+            .collect()
+    }
+
+    fn contexts(events: &[AgentEvent]) -> Vec<(Option<u64>, Option<u64>)> {
+        events
+            .iter()
+            .filter_map(|e| match e {
+                AgentEvent::Context { used, window } => Some((*used, *window)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_message_reports_what_the_context_holds_and_a_subagent_does_not() {
+        // 3 + 1200 + 158000 + 400, then 4 + 9000 + 0 + 20; the subagent's
+        // own line (parent_tool_use_id) is left out; the result adds the window.
+        assert_eq!(
+            contexts(&fixture()),
+            vec![
+                (Some(159_603), None),
+                (Some(9_024), None),
+                (None, Some(200_000)),
+            ]
+        );
+    }
+
+    #[test]
+    fn the_window_comes_before_done() {
+        let events = fixture();
+        let window = events
+            .iter()
+            .position(|e| {
+                matches!(
+                    e,
+                    AgentEvent::Context {
+                        window: Some(_),
+                        ..
+                    }
+                )
+            })
+            .unwrap();
+        let done = events
+            .iter()
+            .position(|e| matches!(e, AgentEvent::Done { .. }))
+            .unwrap();
+        assert!(window < done);
+    }
+
+    #[test]
+    fn a_compaction_and_its_summary_are_parsed() {
+        let events = fixture();
+        assert!(events.contains(&AgentEvent::Compacted {
+            trigger: Some("auto".into()),
+            pre_tokens: Some(159_603),
+        }));
+        let summary = events.iter().find_map(|e| match e {
+            AgentEvent::CompactSummary { text } => Some(text.as_str()),
+            _ => None,
+        });
+        assert!(summary.unwrap().contains("fix the build"));
+        // The summary follows its boundary.
+        let at = |f: fn(&AgentEvent) -> bool| events.iter().position(f).unwrap();
+        assert!(
+            at(|e| matches!(e, AgentEvent::Compacted { .. }))
+                < at(|e| matches!(e, AgentEvent::CompactSummary { .. }))
+        );
+    }
+
+    #[test]
+    fn missing_data_is_not_an_event() {
+        // No usage, an empty usage, no window, no compaction metadata.
+        let none = |l: &str| contexts(&parse_line(l));
+        assert!(
+            none(r#"{"type":"assistant","message":{"content":[{"type":"text","text":"x"}]}}"#)
+                .is_empty()
+        );
+        assert!(none(r#"{"type":"assistant","message":{"content":[],"usage":{}}}"#).is_empty());
+        assert!(
+            none(r#"{"type":"result","is_error":false,"result":"x","modelUsage":{}}"#).is_empty()
+        );
+        assert!(
+            none(r#"{"type":"result","is_error":false,"result":"x","modelUsage":{"m":{"contextWindow":0}}}"#)
+                .is_empty()
+        );
+        assert_eq!(
+            parse_line(r#"{"type":"system","subtype":"compact_boundary"}"#),
+            vec![AgentEvent::Compacted {
+                trigger: None,
+                pre_tokens: None
+            }]
+        );
+        // A summary line with nothing in it, and a plain user line, say nothing.
+        assert!(
+            !parse_line(r#"{"type":"user","isCompactSummary":true,"message":{"content":""}}"#)
+                .iter()
+                .any(|e| matches!(e, AgentEvent::CompactSummary { .. }))
+        );
+    }
+
+    #[test]
+    fn a_summary_given_as_plain_text_is_read() {
+        let events = parse_line(
+            r#"{"type":"user","isCompactSummary":true,"message":{"content":" earlier work "}}"#,
+        );
+        assert_eq!(
+            events,
+            vec![AgentEvent::CompactSummary {
+                text: "earlier work".into()
+            }]
+        );
     }
 }

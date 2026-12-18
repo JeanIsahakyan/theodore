@@ -811,7 +811,15 @@ export type ChatNotice =
  *  (docs/spaces.md §7 "Continue after merge"): "Continued on `branch`
  *  from the updated `base`". `pr`: the merged PR, as `#123`.
  */
-{ kind: "continued"; pr: string; branch: string; base: string };
+{ kind: "continued"; pr: string; branch: string; base: string } |
+/**
+ *  The agent's context was shrunk (docs/spaces.md "Context window"):
+ *  the CLI summarized the earlier messages (`trigger`: `auto` or
+ *  `manual`), or the space started a fresh agent session seeded with a
+ *  summary (`fresh`, `handoff`). Only the agent's context shrinks; the
+ *  chat above stays. `summary`: what the CLI kept, when it says.
+ */
+{ kind: "compacted"; trigger?: string | null; pre_tokens?: number | null; summary?: string | null };
 
 export type Check = {
 	id: string,
@@ -1969,6 +1977,11 @@ export type FromSpace = {
 	/**  `Space::id`, local. */
 	space: string,
 	title: string,
+	/**
+	 *  The sender is the parent of the space the message is in: its chat
+	 *  says "from parent space" (docs/spaces.md "A parent's message").
+	 */
+	parent?: boolean,
 };
 
 export type GetBlobRequest = {
@@ -2494,6 +2507,12 @@ export type ProjectWorkingState = {
 export type QueuedAction =
 /**  Run it now if the space is free; otherwise release it to the queue. */
 { kind: "send" } |
+/**
+ *  Now, whatever is running: steered into the running turn when its
+ *  agent takes messages mid-run, else first in line with the turn
+ *  stopped at its next safe point; the space free, as `Send`.
+ */
+{ kind: "send_now" } |
 /**  Drop it from the transcript. */
 { kind: "cancel" } |
 /**  Replace its text. */
@@ -3262,6 +3281,12 @@ export type Space = {
 	 *  `None` until the first observation. Written only by the observer.
 	 */
 	git?: SpaceGit | null,
+	/**
+	 *  How full the agent's context window is (docs/spaces.md "Context
+	 *  window"): from the last request's usage. `None` until the agent
+	 *  reports one (Codex and Gemini report none).
+	 */
+	context?: SpaceContext | null,
 };
 
 export type SpaceAnswerItem = {
@@ -3337,6 +3362,15 @@ export type SpaceConfigView = {
 	repo_commands: RepoCommands | null,
 	/**  "Not now" was chosen for this space: repo commands are skipped. */
 	denied: boolean,
+};
+
+/**  The agent's context window, as of its last request. */
+export type SpaceContext = {
+	/**  Tokens the context holds. */
+	used: number,
+	/**  The model's window; `None` until the CLI says (its first result). */
+	window?: number | null,
+	at: number,
 };
 
 /**

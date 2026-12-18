@@ -6,7 +6,7 @@
 #   crash      - stderr output, exit 1, no stdout
 #   hang       - sleep far longer than any test timeout, for cancellation tests
 #   bigstderr  - >4KB of stderr ending in a known marker, then exit 1
-#   bigline    - one stdout line far larger than the 1MB cap, no trailing newline, exit 0
+#   bigline    - one stdout line 3MB (under the 32MB cap), no trailing newline, exit 0
 #   offline    - a DNS failure on stderr, exit 1
 #   offline_hang - a refused connection on stderr, then silence (retrying forever)
 #   offline_recovered DIR - output, a refused connection on stderr, output, then
