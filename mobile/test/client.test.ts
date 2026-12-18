@@ -319,6 +319,8 @@ describe('connect', () => {
     await client.start();
     let s = await handshake(hub);
     s.drop(4001, 'whatever');
+    // Asked for a newer token first; the account has none: final.
+    await waitFor(() => !!state().error, 'the refusal');
     expect(state().error).toContain('fleet.unauthorized');
 
     await client.start();
@@ -330,6 +332,66 @@ describe('connect', () => {
     expect(
       await hub.storage.get('theodore.fleet.device_id.org_test'),
     ).toBeNull();
+  });
+
+  describe('a refused token', () => {
+    it('is rotated once and the link redialed at once, nothing reported', async () => {
+      const { hub, client, account } = setup();
+      account.opts.rotate = true;
+      await client.start();
+      const s = await handshake(hub);
+      // "access token expired": closed 4001 while the app slept.
+      s.drop(4001, 'fleet.unauthorized');
+      await waitFor(() => hub.sockets.length === 2, 'an immediate redial');
+      // Asked with the refused token, so the account rotated it first.
+      expect(account.asked).toEqual([undefined, 'tok-1']);
+      expect(hub.last().token).toBe('tok-rotated-1');
+      expect(state().connection).not.toBe('error');
+      expect(state().error).toBeNull();
+      const t = await handshake(hub, [], 2);
+      await waitFor(() => state().connection === 'connected', 'connected');
+      expect(t.of('reauth')).toEqual([]);
+    });
+
+    it('is final when the rotated one is refused too', async () => {
+      const { hub, client, account } = setup();
+      account.opts.rotate = true;
+      await client.start();
+      const s = await handshake(hub);
+      s.drop(4001, 'fleet.unauthorized');
+      await waitFor(() => hub.sockets.length === 2, 'the redial');
+      hub.last().drop(4001, 'fleet.unauthorized');
+      await waitFor(() => state().connection === 'error', 'final');
+      expect(state().error).toContain('fleet.unauthorized');
+      await sleep(40);
+      expect(hub.sockets).toHaveLength(2);
+    });
+
+    it('is retried later, not abandoned, when the refresh fails only because the phone is offline', async () => {
+      const { hub, client, account } = setup();
+      account.opts.offline = true;
+      await client.start();
+      const s = await handshake(hub);
+      s.drop(4001, 'fleet.unauthorized');
+      await waitFor(() => account.asked.length === 2, 'a refresh attempt');
+      expect(state().connection).toBe('connecting');
+      await sleep(10);
+      account.opts.offline = false;
+      account.opts.rotate = true;
+      await waitFor(() => hub.sockets.length === 2, 'a redial once online');
+      expect(hub.last().token).toBe('tok-rotated-1');
+    });
+
+    it('says nothing about signing in again unless the refresh itself was rejected', async () => {
+      const { hub, client, account } = setup();
+      account.opts.rejectRefresh = true;
+      await client.start();
+      const s = await handshake(hub);
+      s.drop(4001, 'fleet.unauthorized');
+      await waitFor(() => state().connection === 'off', 'signed out');
+      await sleep(30);
+      expect(hub.sockets).toHaveLength(1);
+    });
   });
 
   it('closes on sign-out and clears what was shown; signs in again on its own', async () => {
@@ -1845,7 +1907,7 @@ describe('kept across restarts', () => {
       JSON.parse(
         (await r.hub.storage.get('theodore.fleet.former_ids.org_test'))!,
       ),
-    ).toEqual([ME]);
+    ).toEqual({ to: NEW, ids: [ME] });
     // Saved again under the new id; the earlier id is still named next time.
     r.hub.setActive(false);
     await until(async () => {
@@ -1861,6 +1923,23 @@ describe('kept across restarts', () => {
     // ME again at this welcome (`handshake` says so): NEW is an earlier id now.
     await waitFor(() => s2.of('subscribe').length === 1, 'resubscribed again');
     expect(s2.of('adopt')).toEqual([{ type: 'adopt', previous: [NEW] }]);
+
+    // Settled: restarts and reconnects with the same id adopt nothing and
+    // log no id change (it used to, at every welcome, for ever).
+    r2.hub.setActive(false);
+    await until(async () => {
+      const text = await r2.hub.data.get(INDEX);
+      return !!text && (JSON.parse(text) as { device: string }).device === ME;
+    }, 'saved for the settled id');
+    r2.hub.setActive(true);
+    for (let n = 3; n <= 4; n++) {
+      const again = restart(r2.hub);
+      await again.client.start();
+      const sock = await handshake(again.hub, [device(HOST, hostKey)]);
+      await sleep(20);
+      expect(sock.of('adopt')).toEqual([]);
+      expect(state().deviceId).toBe(ME);
+    }
   });
 
   it('gives a followed space time for a delegation to the new id', async () => {

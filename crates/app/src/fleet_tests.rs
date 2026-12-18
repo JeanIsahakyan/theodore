@@ -5288,6 +5288,72 @@ async fn a_start_with_a_bad_source_is_refused_before_anything_runs() {
     assert!(core.list_spaces(None).await.unwrap().is_empty());
 }
 
+// ── the link's token source ─────────────────────────────────────────────────
+
+/// The access token a started link is handed, as the cloud sees it first.
+const FIRST_TOKEN: &str = "at-rt_1";
+
+#[tokio::test]
+async fn the_link_asks_the_account_for_a_token_before_a_dial() {
+    let f = fixtures();
+    let (core, _recv) = start(&f);
+    connect(&f, &core, false, vec![]).await;
+    let tokens = f
+        .fleet
+        .tokens(0)
+        .expect("an account link has a token source");
+    // Still valid: no refresh, the session's own token.
+    assert_eq!(tokens.token(None).await.unwrap(), FIRST_TOKEN);
+    assert!(!f.account.calls().iter().any(|c| c.starts_with("refresh")));
+    // Asleep past the expiry (the refresher didn't run): refreshed first.
+    f.account.push_refresh(Ok(session(&f, "rt_2", "org_a")));
+    f.clock.advance(400_000);
+    assert_eq!(tokens.token(None).await.unwrap(), "at-rt_2");
+    assert!(f.account.calls().iter().any(|c| c == "refresh:rt_1"));
+}
+
+#[tokio::test]
+async fn a_refused_token_is_rotated_once_even_when_it_looks_valid() {
+    let f = fixtures();
+    let (core, _recv) = start(&f);
+    connect(&f, &core, false, vec![]).await;
+    let tokens = f.fleet.tokens(0).unwrap();
+    f.account.push_refresh(Ok(session(&f, "rt_2", "org_a")));
+    assert_eq!(tokens.token(Some(FIRST_TOKEN)).await.unwrap(), "at-rt_2");
+    // Another caller already rotated it: asking again with the old token
+    // returns the current one, no second refresh.
+    assert_eq!(tokens.token(Some(FIRST_TOKEN)).await.unwrap(), "at-rt_2");
+    let refreshes = f
+        .account
+        .calls()
+        .iter()
+        .filter(|c| c.starts_with("refresh"))
+        .count();
+    assert_eq!(refreshes, 1);
+}
+
+#[tokio::test]
+async fn only_a_rejected_refresh_asks_for_a_sign_in() {
+    use theodore_ports::{AccountError, TokenError};
+    let f = fixtures();
+    let (core, _recv) = start(&f);
+    connect(&f, &core, false, vec![]).await;
+    let tokens = f.fleet.tokens(0).unwrap();
+    // Offline: try again later, the session stays.
+    f.account
+        .push_refresh(Err(AccountError::Network("offline".into())));
+    assert!(matches!(
+        tokens.token(Some(FIRST_TOKEN)).await,
+        Err(TokenError::Unavailable(_))
+    ));
+    f.account
+        .push_refresh(Err(AccountError::Rejected("invalid_grant".into())));
+    assert!(matches!(
+        tokens.token(Some(FIRST_TOKEN)).await,
+        Err(TokenError::Rejected(_))
+    ));
+}
+
 #[path = "automation_tests.rs"]
 mod automation;
 

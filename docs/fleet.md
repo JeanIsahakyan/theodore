@@ -74,12 +74,12 @@ and redial.
 
 | Refusal | Cloud sends | Device |
 | --- | --- | --- |
-| bad or expired token, no `org_id` | `error{fleet.unauthorized \| fleet.no_org}`, close 4001, reason = the code | stops; a new link after the next sign-in, or the next refreshed access token |
+| bad or expired token, no `org_id` | `error{fleet.unauthorized \| fleet.no_org}`, close 4001, reason = the code | `fleet.unauthorized`: the token is refreshed once and the link redials at once ("A refused token"); then stops. `fleet.no_org`: stops. A new link after the next sign-in, or the next refreshed access token |
 | the token couldn't be checked (JWKS unreachable): a `reauth`, then its deadline | `error{fleet.unavailable}`, close 1011 | redials with backoff (the upgrade answers 503 while the keys stay unreachable) |
 | key mismatch, protocol version, too many devices | `error{fleet.key_mismatch \| fleet.version \| fleet.too_many_devices}`, close 4003 | stops (a `fleet.removed` from an older cloud is still handled: the stored device id is dropped; turning the fleet off and on joins as a new device) |
 | over a plan limit at the door (the plan's devices, docs/plans.md) | `error{plan.limit_reached}` before the welcome, message `"<limit>: <text> <upgrade_url>"`, or close 4003 with reason `plan.limit_reached` | stops; Settings → Devices says "<text> — Upgrade". A `refused{plan.limit_reached}` of one request keeps the link: the UI shows the words with Upgrade, an agent only the code |
 | an event over the per-user byte budget | `error{fleet.busy}`, the event isn't stored | keeps its journal; the event goes out again from `welcome.resume` |
-| HTTP 401/403 on the upgrade | — | stops |
+| HTTP 401/403 on the upgrade | — | the token is refreshed once and the link redials at once ("A refused token"); a second refusal stops |
 | no hello in 10 s, a frame before hello, bad signature, too many connections or spaces | close 1008 `fleet.bad_message` / `fleet.bad_signature` / `fleet.too_many_connections` / `fleet.too_many_spaces` | redials |
 | a challenge that isn't 32 bytes, or a second one | — (the device drops the socket) | redials |
 | anything else (5xx, drop) | — | redials |
@@ -503,6 +503,35 @@ enabled + signed in + cloud URL + org_id ─▶ FleetPort::start ─▶ link
                                      sign-in, org or settings change, or
                                      a refreshed session's new access token
 ```
+
+### A refused token
+
+The token a link dials with is never the one it was started with. The
+core hands the adapter a token source (`FleetConnect.tokens`, the account's
+own refresh) and the adapter asks it before **every** dial, so a Mac that
+slept past the token's `exp` (the refresher didn't run) refreshes first
+instead of dialing with an expired one.
+
+```
+dial ─▶ token(None)  ─▶ fresh enough: as is │ about to expire: refreshed
+     ─▶ 401 / 403 on the upgrade, or "access token expired" (close 4001)
+          first since the last welcome:
+            token(Some(refused)) ─▶ rotated even if its exp looks valid
+                                    (or the current one, if another caller
+                                    rotated it already)
+            ─▶ dial again at once: no backoff, no event, no warning
+          the refreshed one refused too ─▶ Fatal fleet.unauthorized (warns)
+     ─▶ the refresh itself rejected (revoked, invalid_grant)
+          ─▶ Fatal "sign in again"; the account's session ends
+     ─▶ the refresh failed for any other reason (offline, a 5xx)
+          ─▶ Lost: redial with the usual backoff
+```
+
+A welcome resets the once. A cloud container's shard has a fixed token and
+no source: its refusal stays final. The phone does the same
+(`mobile/src/fleet/client.ts`: `accessToken({ rejected })`; a refresh that
+fails only because the phone is offline is retried with backoff, not
+abandoned).
 
 A refreshed access token lifts a fatal refusal too (belt and braces): a
 cloud that judged an outage of its own fatal gets one more try with the
@@ -1064,7 +1093,12 @@ pins down what this doc leaves open:
 
 ### A device id changes
 
-Protocol 11. The cloud matches a hello to a device by `(user, public key)`
+Protocol 11. The phone remembers the ids it adopted as `{to, ids}` (storage
+`theodore.fleet.former_ids.<org>`): ids already adopted into the id it is
+welcomed with again are settled, so a stable id logs no
+`fleet.device_id_changed` and sends no `adopt` at later welcomes (before,
+the list was never cleared and every welcome after one change warned and
+adopted again). The cloud matches a hello to a device by `(user, public key)`
 and issues a new `dev_<uuid>` when nothing matches: the device was removed
 from the fleet while it was away (`remove_device`, which another device
 may do to an offline one), or its key changed (a new install, a lost

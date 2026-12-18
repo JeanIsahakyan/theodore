@@ -97,6 +97,7 @@ async fn a_shard_link_says_its_space_kind_and_token_and_reauths() {
             key: key.clone(),
             info: info(),
             spaces: vec![],
+            tokens: None,
         });
 
     let (mut ws, auth) = accept(&listener).await;
@@ -169,6 +170,7 @@ async fn a_computers_link_sends_no_shard() {
         key: Arc::new(DeviceKey::generate().unwrap()),
         info: info(),
         spaces: vec![],
+        tokens: None,
     });
     let (mut ws, _) = accept(&listener).await;
     send(&mut ws, &ServerMessage::Challenge { nonce: b64(&NONCE) }).await;

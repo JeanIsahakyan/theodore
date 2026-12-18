@@ -120,6 +120,7 @@ import {
   type ComputerListing,
 } from './computers';
 import { FleetError } from './errors';
+import { isAuthError } from '../auth/errors';
 import type { AuthClient, Session } from '../auth/types';
 import { wellFormedKey } from '../keys/ed25519';
 import { fingerprint } from '../keys/fingerprint';
@@ -412,14 +413,28 @@ const deviceIdKey = (org: string) =>
 /** JSON list of the ids this device had before in `org`, oldest first. */
 const formerIdsKey = (org: string) =>
   storageKey('theodore.fleet.former_ids', org);
-const parseIds = (text: string | null): string[] => {
-  if (!text) return [];
+/**
+ * The earlier ids this device had, and the id they were adopted into
+ * (`to`): once the cloud has them under `to`, a welcome with `to` again is
+ * no change (no warning, no second `adopt`). An older build wrote a bare
+ * list: `to` is `null`, adopted once more, then written in this form.
+ */
+export type FormerIds = { to: string | null; ids: string[] };
+const parseFormer = (text: string | null): FormerIds => {
+  if (!text) return { to: null, ids: [] };
   try {
     const v: unknown = JSON.parse(text);
-    return Array.isArray(v) ? v.filter(validDeviceId) : [];
+    if (Array.isArray(v)) return { to: null, ids: v.filter(validDeviceId) };
+    if (isObj(v) && Array.isArray(v.ids)) {
+      return {
+        to: validDeviceId(v.to) ? v.to : null,
+        ids: v.ids.filter(validDeviceId),
+      };
+    }
   } catch {
-    return [];
+    // unreadable: none known
   }
+  return { to: null, ids: [] };
 };
 const wsUrl = (cloud: string) =>
   `${cloud.replace(/\/+$/, '').replace(/^http/, 'ws')}/v1/fleet/ws`;
@@ -475,6 +490,10 @@ export function createFleetClient(
   // ── state ───────────────────────────────────────────────────────────────
   let wanted = false;
   let fatal: { token: string } | null = null;
+  /** The token the cloud refused once: the next dial rotates it first. */
+  let rejected: string | null = null;
+  /** A refusal was retried since the last welcome: the next one is final. */
+  let retried = false;
   let link: Link | null = null;
   let linkSeq = 0;
   let dialing = false;
@@ -1025,6 +1044,20 @@ export function createFleetClient(
 
   const toFatal = async (l: Link, code: string) => {
     if (link !== l) return;
+    if (code === 'fleet.unauthorized' && !retried) {
+      // Expected once per token: it expired while the app was in the
+      // background (no timer ran), or the cloud checked it a moment late.
+      // Rotated and dialed again at once: no backoff, no warning. A second
+      // refusal of the refreshed token falls through to the fatal below.
+      retried = true;
+      rejected = l.token;
+      closeLink();
+      disconnected('lost', code);
+      setConnection('connecting');
+      attempt = 0;
+      void connect();
+      return;
+    }
     closeLink();
     disconnected('fatal', code);
     log.warn('the cloud refused this device', { 'error.code': code });
@@ -1093,9 +1126,39 @@ export function createFleetClient(
         );
         return;
       }
-      const token = await auth.accessToken();
+      const refused = rejected;
+      rejected = null;
+      let token: string | null;
+      try {
+        token = await auth.accessToken(
+          refused ? { rejected: refused } : undefined,
+        );
+      } catch (e) {
+        if (isAuthError(e, 'rejected', 'invalid_token')) {
+          // The refresh itself was refused: the session is gone, signing in
+          // again is the only way (the auth layer says so).
+          setConnection('off');
+          return;
+        }
+        // Offline, or the provider is down: the session stays, try again
+        // (still asking for the refused token to be rotated).
+        rejected = refused;
+        setConnection('connecting');
+        scheduleRedial();
+        return;
+      }
       if (!token) {
         setConnection('off');
+        return;
+      }
+      if (refused && token === refused) {
+        // The refresh gave the very token the cloud refused: nothing newer
+        // to try, the refusal is final until a new token arrives.
+        fatal = { token };
+        log.warn('the cloud refused this device', {
+          'error.code': 'fleet.unauthorized',
+        });
+        setConnection('error', fatalText('fleet.unauthorized'));
         return;
       }
       // A key that can't be read now (the keychain locked, a failing store)
@@ -1103,7 +1166,7 @@ export function createFleetClient(
       const key = await keys.deviceKey();
       set({ fingerprint: fingerprint(key.publicKey) });
       const stored = await deps.storage.get(deviceIdKey(s.organizationId));
-      const former = parseIds(
+      const former = parseFormer(
         await deps.storage
           .get(formerIdsKey(s.organizationId))
           .catch(() => null),
@@ -1205,7 +1268,7 @@ export function createFleetClient(
     msg: ServerMessage,
     key: DeviceKey,
     storedId: string | null,
-    former: string[],
+    former: FormerIds,
   ) => {
     if (msg.type === 'error') {
       if ((FATAL_CODES as readonly string[]).includes(msg.code)) {
@@ -1253,6 +1316,7 @@ export function createFleetClient(
       if (l.welcomed) return;
       if (!l.challenged || !validDeviceId(msg.device_id)) return lost(l);
       l.welcomed = true;
+      retried = false;
       if (l.handshake) clearTimeout(l.handshake);
       l.handshake = null;
       attempt = 0;
@@ -1279,7 +1343,10 @@ export function createFleetClient(
       // phone, a new key. What was kept is this device's still: the cloud
       // moves the same user's spaces to the new id before anything is
       // subscribed, and their hosts hear of it.
-      const previous = new Set<string>(former);
+      // Ids already adopted into this very id are settled: they don't make
+      // every later welcome look like a change.
+      const previous = new Set<string>(former.to === me ? [] : former.ids);
+      if (former.to && former.to !== me) previous.add(former.to);
       if (storedId && storedId !== me) previous.add(storedId);
       if (savedFor && savedFor !== me) previous.add(savedFor);
       previous.delete(me);
@@ -1316,7 +1383,7 @@ export function createFleetClient(
           }, ADOPT_GRACE_MS);
         }
         await deps.storage
-          .set(formerIdsKey(l.org), JSON.stringify(list))
+          .set(formerIdsKey(l.org), JSON.stringify({ to: me, ids: list }))
           .catch(() => {});
       }
       if (savedFor !== me) {

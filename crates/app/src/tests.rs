@@ -5206,6 +5206,22 @@ async fn stall_after_ms_defaults_and_is_overridable() {
 }
 
 #[tokio::test]
+async fn turn_time_limits_default_to_an_hour_of_silence_and_eight_hours_and_are_overridable() {
+    let f = fixtures();
+    let (core, _recv) = Core::start(f.deps());
+
+    let caps = core.run_caps().await;
+    assert_eq!(caps.inactivity_ms, 60 * 60 * 1000);
+    assert_eq!(caps.max_runtime_ms, 8 * 60 * 60 * 1000);
+
+    put_setting(&f, "agents.inactivity_cap_ms", "user", json!(120_000));
+    put_setting(&f, "agents.max_runtime_ms", "user", json!(0));
+    let caps = core.run_caps().await;
+    assert_eq!(caps.inactivity_ms, 120_000);
+    assert_eq!(caps.max_runtime_ms, 0, "0 turns the limit off");
+}
+
+#[tokio::test]
 async fn delegate_task_persists_a_failed_chat_message_on_agent_error() {
     let f = fixtures();
     let (core, _recv, pr, _head) = open_fixture_pr(&f).await;

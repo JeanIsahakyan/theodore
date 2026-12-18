@@ -4374,6 +4374,7 @@ pub struct FakeFleetConnect {
 
 struct FakeFleetLink {
     connect: FakeFleetConnect,
+    tokens: Option<std::sync::Arc<dyn theodore_ports::FleetTokens>>,
     commands: tokio::sync::mpsc::UnboundedReceiver<theodore_ports::FleetCommand>,
     recorded: Vec<FakeFleetCommand>,
     inbound: tokio::sync::mpsc::UnboundedSender<theodore_ports::FleetInbound>,
@@ -4481,6 +4482,11 @@ impl FakeFleet {
     /// Links started so far.
     pub fn starts(&self) -> usize {
         self.links.lock().unwrap().len()
+    }
+
+    /// The token source link `link` was started with.
+    pub fn tokens(&self, link: usize) -> Option<std::sync::Arc<dyn theodore_ports::FleetTokens>> {
+        self.links.lock().unwrap()[link].tokens.clone()
     }
 
     pub fn connect(&self, link: usize) -> FakeFleetConnect {
@@ -4599,6 +4605,7 @@ impl theodore_ports::FleetPort for FakeFleet {
         let (commands, commands_rx) = tokio::sync::mpsc::unbounded_channel();
         let (inbound_tx, inbound) = tokio::sync::mpsc::unbounded_channel();
         self.links.lock().unwrap().push(FakeFleetLink {
+            tokens: cfg.tokens.clone(),
             connect: FakeFleetConnect {
                 cloud_url: cfg.cloud_url,
                 access_token: cfg.access_token,
