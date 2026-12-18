@@ -97,6 +97,10 @@ pub struct SpaceSendParams {
     /// of the two.
     #[serde(default)]
     pub mode: Option<FleetModeParam>,
+    /// Only for a message that has to wait in the queue (the space can't
+    /// take it mid-turn): first in line instead of last. Default false.
+    #[serde(default)]
+    pub urgent: bool,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -217,7 +221,7 @@ impl ReviewToolsServer {
     }
 
     #[tool(
-        description = "Send a message to another space on this computer: a sub-space this space started, or any other. It is shown and told as from this space's agent, not the user; queued like the user's own message while that space runs. Its mode is at most this turn's and that space's own."
+        description = "Send a message to another space on this computer: a sub-space this space started, or any other. It is shown and told as from this space's agent, not the user. To a sub-space this space started that is running, it joins the running turn at once (steering) when its agent takes that; otherwise, and for any other space, it is queued like the user's own message (`urgent` puts it first in line). Its mode is at most this turn's and that space's own."
     )]
     async fn space_send(
         &self,
@@ -229,7 +233,7 @@ impl ReviewToolsServer {
         let mode = p.mode.map(FleetModeParam::as_str);
         space_result(
             self.spaces
-                .local_send(&space, turn, &p.space, &p.message, mode)
+                .local_send(&space, turn, &p.space, &p.message, mode, p.urgent)
                 .await,
         )
     }

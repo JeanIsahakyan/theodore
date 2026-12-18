@@ -1097,6 +1097,10 @@ pub struct FromSpace {
     /// `Space::id`, local.
     pub space: String,
     pub title: String,
+    /// The sender is the parent of the space the message is in: its chat
+    /// says "from parent space" (docs/spaces.md "A parent's message").
+    #[serde(default)]
+    pub parent: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]

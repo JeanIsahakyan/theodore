@@ -1205,7 +1205,7 @@ impl Core {
     }
 
     /// Cancels the space's current run; `false` when there is none.
-    async fn cancel_space_run(&self, space: &str) -> AppResult<bool> {
+    pub(crate) async fn cancel_space_run(&self, space: &str) -> AppResult<bool> {
         let space = self.space_row(space).await?;
         let Some(run) = &space.run else {
             return Ok(false);

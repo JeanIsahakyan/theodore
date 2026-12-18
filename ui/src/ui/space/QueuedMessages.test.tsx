@@ -66,14 +66,49 @@ describe('the queue under a running turn', () => {
     });
   });
 
-  it('shows a mirrored space’s queue as its host’s, with nothing to change here', async () => {
+  it('offers Send now while a turn runs, and says whether it steers or stops', async () => {
+    const transport = new FakeTransport();
+    setTransport(transport);
+    transport.onCall('space_queued', () => null);
+    m = await mount(
+      <QueuedMessages space={space('running')} queued={[queued('q1')]} />,
+    );
+    await click(button('Send now'));
+    await settle();
+    expect(transport.calls.at(-1)).toMatchObject({
+      cmd: 'space_queued',
+      args: { req: { message: 'q1', action: { kind: 'send_now' } } },
+    });
+    m.unmount();
+    // Idle: plain Send, no Send now.
+    m = await mount(
+      <QueuedMessages space={space('idle')} queued={[queued('q2', true)]} />,
+    );
+    expect(button('Send now')).toBeNull();
+    expect(button('Send')).not.toBeNull();
+  });
+
+  it('labels a parent space’s queued message', async () => {
+    const fromParent = {
+      ...queued('q1'),
+      from_space: { space: 'p1', title: 'Split', parent: true },
+    } as ChatMessage;
+    m = await mount(
+      <QueuedMessages space={space('running')} queued={[fromParent]} />,
+    );
+    expect(m.host.textContent).toContain('from parent space');
+    expect(m.host.textContent).not.toContain('you');
+  });
+
+  it('shows a mirrored space’s queue as its host’s: Send now and Cancel go there, Edit is changed there', async () => {
     const remote = {
       ...space('running'),
       remote: { space: 'rs_1', host_device: 'dev_2', host_name: 'mac2' },
     } as Space;
     m = await mount(<QueuedMessages space={remote} queued={[queued('q1')]} />);
     expect(m.host.textContent).toContain('queued on mac2');
-    expect(button('Cancel')).toBeNull();
+    expect(button('Cancel')).not.toBeNull();
+    expect(button('Send now')).not.toBeNull();
     expect(button('Edit')).toBeNull();
     expect(button('Send')).toBeNull();
   });
