@@ -24,6 +24,7 @@ import type {
 } from '../../gen/contract';
 import { updateBranch } from '../../actions';
 import { api } from '../../core/api';
+import { archiveSpaceNow, leaveArchived } from './optimisticActions';
 import { useRootStore, useUi } from '../../stores/context';
 import { Checks, ReviewerStrip } from '../Checks';
 import {
@@ -434,15 +435,14 @@ export function subsGoingAlong(store: Store, space: Space): number {
 /** Archive the space and leave its page; errors are toasted by api.ts.
  *  With `subs` sub-spaces going along (the archive takes them too), it asks
  *  first and says how many. */
-export function archive(ui: Ui, space: Space, subs = 0) {
+export function archive(store: Store, space: Space, subs = 0) {
+  const { ui } = store;
   if (subs > 0) {
     ui.openModal('archive-space', [space.id]);
     return;
   }
-  void api
-    .archiveSpace(space.id)
-    .then(() => ui.goBack())
-    .catch(() => {});
+  leaveArchived(ui, space.id);
+  void archiveSpaceNow(store, space);
 }
 
 /** How long the pointer may be between the chip and its menu before the
@@ -542,7 +542,7 @@ export const MergedChip = observer(function MergedChip({
               if (k === 'continue') cont();
               else if (k === 'pr') openSpacePr(store, ui, space);
               else if (k === 'archive')
-                archive(ui, space, subsGoingAlong(store, space));
+                archive(store, space, subsGoingAlong(store, space));
             }}
           >
             {[

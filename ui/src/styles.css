@@ -1032,3 +1032,29 @@ body.cmd .lines .src span:hover {
     animation: none;
   }
 }
+
+/* A sidebar row leaving the list (archive): height collapses, then it is
+   gone; `useExiting` removes it when the animation ends. */
+.nav[data-exiting] {
+  overflow: hidden;
+  pointer-events: none;
+  animation: nav-exit 200ms ease-in forwards;
+}
+@keyframes nav-exit {
+  from {
+    opacity: 1;
+    max-height: 3rem;
+  }
+  to {
+    opacity: 0;
+    max-height: 0;
+    padding-block: 0;
+    margin-block: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .nav[data-exiting] {
+    animation: none;
+    display: none;
+  }
+}

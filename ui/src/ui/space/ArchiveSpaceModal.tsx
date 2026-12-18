@@ -4,7 +4,7 @@
 import { useState } from 'react';
 import { Button } from '@heroui/react';
 import { observer } from 'mobx-react-lite';
-import { api } from '../../core/api';
+import { archiveSpaceNow, leaveArchived } from './optimisticActions';
 import { useRootStore, useUi } from '../../stores/context';
 import { Shell } from '../bits';
 import { ARCHIVE_SUBS_NOTE, archiveConfirmCopy, subtreeOf } from './subspaces';
@@ -31,16 +31,12 @@ export const ArchiveSpaceModal = observer(function ArchiveSpaceModal() {
             className="archive-confirm"
             isDisabled={busy}
             onPress={() => {
+              // The space and its sub-spaces leave the list now; a refusal
+              // brings them back with a Retry toast.
               setBusy(true);
-              void api
-                .archiveSpace(space.id)
-                .then(() => {
-                  ui.closeModal();
-                  if (ui.route.name === 'space' && ui.route.id === space.id) {
-                    ui.goBack();
-                  }
-                })
-                .catch(() => setBusy(false));
+              ui.closeModal();
+              leaveArchived(ui, space.id);
+              void archiveSpaceNow(store, space);
             }}
           >
             Archive

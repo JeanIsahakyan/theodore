@@ -6,12 +6,7 @@
  * slots (file:line chips, undo, a turn's check); Stop is the composer's.
  */
 import { useState, type ReactNode } from 'react';
-import {
-  ArrowDown,
-  Check,
-  Copy,
-  Flag,
-} from '@gravity-ui/icons';
+import { ArrowDown, Check, Copy, Flag } from '@gravity-ui/icons';
 import { Alert, Button, Tooltip, Typography } from '@heroui/react';
 import { observer } from 'mobx-react-lite';
 import type {
@@ -134,11 +129,7 @@ export function MessageActions({
   onReport?: () => void;
 }) {
   const [copied, setCopied] = useState(false);
-  const act = (
-    label: string,
-    icon: ReactNode,
-    onPress: () => void,
-  ) => (
+  const act = (label: string, icon: ReactNode, onPress: () => void) => (
     <Tooltip key={label}>
       <Button
         isIconOnly
