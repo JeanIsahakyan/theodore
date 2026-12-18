@@ -1120,6 +1120,11 @@ turn start ──┴─▶ agent · model · mode · effort ─▶ check
   is reaped at once, even while something it started still holds its stdout
   (that gets 2 s, then is killed, `agent.stdout_held`); the turn ends as
   failed, never stays running on a zombie.
+- **A very long stream-json line** (a big tool result, file read or image)
+  is read whole up to 32 MB. Beyond that it is replaced by a valid event
+  that keeps `type`, `subtype`, `id`, `uuid` and `session_id` and says
+  `truncated: true`, so the parse never sees half a JSON line (logged as
+  `agent stdout line exceeded the 33554432-byte cap; truncated`).
 - **Resume** = send another message. The space keeps one agent session and
   each turn continues it (below), so the agent still has the files it read,
   the commands it ran and its todo list; a different agent picks up from the

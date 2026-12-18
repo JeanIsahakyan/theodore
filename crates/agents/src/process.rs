@@ -59,7 +59,7 @@ const STDERR_DRAIN_TIMEOUT: Duration = Duration::from_secs(2);
 /// rather than buffered in full — a misbehaving or malicious agent CLI must
 /// not be able to grow this process's memory without bound just by never
 /// emitting a newline.
-pub const MAX_STDOUT_LINE_BYTES: usize = 1024 * 1024;
+pub const MAX_STDOUT_LINE_BYTES: usize = 32 * 1024 * 1024;
 /// Hard ceiling on one run's wall-clock time, independent of the stall
 /// detector (which only catches *silence*, not a run that keeps talking
 /// forever). `0` disables it. `AgentCli` sets this to `DEFAULT_MAX_RUNTIME_MS`
@@ -598,13 +598,16 @@ async fn run_loop(
             line = lines.recv() => {
                 match line.transpose() {
                     Ok(Some((l, truncated))) => {
-                        if truncated {
+                        let l = if truncated {
                             tracing::warn!(
                                 len = l.len(),
                                 "agent stdout line exceeded the {}-byte cap; truncated",
                                 MAX_STDOUT_LINE_BYTES
                             );
-                        }
+                            truncated_event(&l)
+                        } else {
+                            l
+                        };
                         stalled_notified = false;
                         if parser.is_transport_notice(&l) {
                             if is_connection_failure(&l) {
@@ -1146,6 +1149,56 @@ fn push_capped_tail(tail: &mut Vec<u8>, chunk: &[u8], max: usize) {
     }
 }
 
+/// Replaces the cut-off prefix of an over-long stream-json line with a valid
+/// event: the `type`, `subtype`, `id`, `uuid` and `session_id` strings found
+/// in the prefix are kept and the content is marked `truncated`. A half
+/// JSON line would corrupt the parse; this one never does.
+fn truncated_event(prefix: &str) -> String {
+    let mut obj = serde_json::Map::new();
+    for key in ["type", "subtype", "id", "uuid", "session_id"] {
+        if let Some(v) = first_string_field(prefix, key) {
+            obj.insert(key.to_string(), serde_json::Value::String(v));
+        }
+    }
+    obj.entry("type")
+        .or_insert_with(|| serde_json::Value::String("truncated".into()));
+    obj.insert("truncated".into(), serde_json::Value::Bool(true));
+    obj.insert(
+        "content".into(),
+        serde_json::Value::String("[truncated: the line exceeded the size cap]".into()),
+    );
+    serde_json::Value::Object(obj).to_string()
+}
+
+/// The first `"key":"value"` string pair in `text`, value unescaped; `None`
+/// when absent or itself cut off.
+fn first_string_field(text: &str, key: &str) -> Option<String> {
+    let needle = format!("\"{key}\"");
+    let mut from = 0;
+    while let Some(i) = text[from..].find(&needle) {
+        let rest = text[from + i + needle.len()..].trim_start();
+        if let Some(rest) = rest.strip_prefix(':') {
+            let rest = rest.trim_start();
+            if rest.starts_with('"') {
+                let mut end = 1;
+                let b = rest.as_bytes();
+                while end < b.len() {
+                    match b[end] {
+                        b'\\' => end += 2,
+                        b'"' => {
+                            return serde_json::from_str::<String>(&rest[..=end]).ok();
+                        }
+                        _ => end += 1,
+                    }
+                }
+                return None;
+            }
+        }
+        from += i + needle.len();
+    }
+    None
+}
+
 /// Reads one `\n`-delimited line, capped at `max` bytes. Operates directly
 /// on `reader`'s own buffer (`fill_buf`/`consume`) so a line with no
 /// newline in sight is never copied into an ever-growing `Vec` the way
@@ -1216,6 +1269,32 @@ mod bounded_io_tests {
         assert_eq!(line, "world");
         assert!(!truncated);
         assert!(read_line_capped(&mut reader, 1024).await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn a_five_megabyte_json_line_is_read_whole() {
+        let big = format!(
+            "{{\"type\":\"user\",\"c\":\"{}\"}}\n",
+            "x".repeat(5 * 1024 * 1024)
+        );
+        let mut reader = BufReader::new(big.as_bytes());
+        let (line, truncated) = read_line_capped(&mut reader, MAX_STDOUT_LINE_BYTES)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(!truncated);
+        assert!(serde_json::from_str::<serde_json::Value>(&line).is_ok());
+    }
+
+    #[test]
+    fn truncated_line_becomes_a_valid_marked_event() {
+        let prefix = r#"{"type":"user","session_id":"s\"1","message":{"content":[{"tool_use_id":"t","content":"aaaa"#;
+        let ev: serde_json::Value = serde_json::from_str(&truncated_event(prefix)).unwrap();
+        assert_eq!(ev["type"], "user");
+        assert_eq!(ev["session_id"], "s\"1");
+        assert_eq!(ev["truncated"], true);
+        let ev: serde_json::Value = serde_json::from_str(&truncated_event("garbage")).unwrap();
+        assert_eq!(ev["type"], "truncated");
     }
 
     #[tokio::test]

@@ -6,7 +6,7 @@
 //! get_or_spawn ─▶ pool[(repo, server)] ── alive ─▶ LspSession ─▶ request
 //!                                       └─ none ──▶ spawn (stdio) ─▶ initialize
 //!                                                   ─▶ Warming ─▶ Ready
-//! crash ─▶ Failed ─▶ next get_or_spawn restarts it once ─▶ second crash: Failed
+//! crash ─▶ Failed ─▶ next get_or_spawn after the backoff restarts it ─▶ N crashes: Failed for good
 //! idle / LRU over max_servers ─▶ shutdown ─▶ exit ─▶ kill after the grace
 //! ```
 //!
@@ -24,7 +24,7 @@ mod text;
 use serde::{Deserialize, Serialize};
 use theodore_ports::LanguageId;
 
-pub use pool::LspPool;
+pub use pool::{LspPool, RestartPolicy};
 pub use session::{LspSession, SessionOptions};
 pub use text::PositionEncoding;
 
