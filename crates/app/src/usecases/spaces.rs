@@ -2783,6 +2783,8 @@ async fn drive_turn(core: &Core, turn: Turn) {
         )
         .await;
     }
+    #[cfg(test)]
+    core.0.turn_observed.send_modify(|n| *n += 1);
 
     if checking {
         // A restart during the check stops the check; the agent had
