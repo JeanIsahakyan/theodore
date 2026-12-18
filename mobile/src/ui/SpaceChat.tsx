@@ -40,6 +40,8 @@ import { pendingLabel, type PendingSend } from './pending';
 import {
   QUEUED_ACTIONS,
   QUEUED_HINT,
+  SEND_NOW_HINT,
+  senderLabel,
   REMOVE,
   SEND_NOW,
   queuedLabel,
@@ -77,12 +79,18 @@ function UserBubble({
 }) {
   const p = usePalette();
   const label = queued ? queuedLabel(m) : null;
+  const from = senderLabel(m);
   return (
     <View
       style={[styles.userRow, (queued || undone) && styles.dim]}
       accessibilityLabel={queued ? `${label} message` : 'Your message'}
-      accessibilityHint={queued ? QUEUED_HINT : undefined}
+      accessibilityHint={
+        queued ? `${QUEUED_HINT}. ${SEND_NOW_HINT}` : undefined
+      }
     >
+      {from ? (
+        <Text style={[styles.small, { color: p.muted }]}>{from}</Text>
+      ) : null}
       {label ? (
         <Text style={[styles.small, { color: p.muted }]}>{label}</Text>
       ) : null}

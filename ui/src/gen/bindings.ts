@@ -2639,6 +2639,12 @@ export type ProjectWorkingState = {
 export type QueuedAction =
 /**  Run it now if the space is free; otherwise release it to the queue. */
 { kind: "send" } |
+/**
+ *  Now, whatever is running: steered into the running turn when its
+ *  agent takes messages mid-run, else first in line with the turn
+ *  stopped at its next safe point; the space free, as `Send`.
+ */
+{ kind: "send_now" } |
 /**  Drop it from the transcript. */
 { kind: "cancel" } |
 /**  Replace its text. */

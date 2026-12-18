@@ -172,12 +172,22 @@ impl Core {
 
     /// Send / Cancel / Edit on one queued message.
     pub async fn space_queued(&self, req: SpaceQueuedRequest) -> AppResult<()> {
-        // A mirrored space's queue is its host's: this copy only shows it.
+        // A mirrored space's queue is its host's: Send now and Cancel go
+        // there (`queued_message`, which decides), Edit is changed there.
         if let Some(r) = self.space_remote_of(&req.space).await {
-            return Err(AppError::Invalid(format!(
-                "this message waits in the queue on {}: change it there",
-                r.host_name
-            )));
+            use theodore_fleet_protocol::QueuedMessageAction as Remote;
+            let action = match req.action {
+                QueuedAction::Send | QueuedAction::SendNow => Remote::Send,
+                QueuedAction::Cancel => Remote::Cancel,
+                QueuedAction::Edit { .. } => {
+                    return Err(AppError::Invalid(format!(
+                        "this message waits in the queue on {}: edit it there",
+                        r.host_name
+                    )));
+                }
+            };
+            self.fleet_load_followed().await;
+            return self.fleet_queued_message(&r, &req.message, action).await;
         }
         let _queue = self.space_queue_lock(&req.space).await;
         let message = self
@@ -214,6 +224,7 @@ impl Core {
                 self.patch_message(&message.id, serde_json::json!({ "text": text }))
                     .await?;
             }
+            QueuedAction::SendNow => self.queued_send_now(&req.space, message).await?,
             QueuedAction::Send => {
                 let space = self.space_row(&req.space).await?;
                 match space.status {
@@ -506,22 +517,8 @@ impl Core {
                 .effort
                 .as_ref()
                 .is_none_or(|e| Some(e) == space.effort.as_ref());
-        let steer = match (&space.run, space.status) {
-            (Some(run), SpaceStatus::Running) if plain && !text.is_empty() => self
-                .0
-                .space_queue
-                .steers
-                .lock()
-                .unwrap_or_else(|p| p.into_inner())
-                .get(run)
-                .and_then(|s| s.steer.clone())
-                .map(|steer| (run.clone(), steer)),
-            _ => None,
-        };
-        let Some((run, steer)) = steer else {
-            drop(queue);
-            return self.space_send(req).await;
-        };
+        let steerable = plain && !text.is_empty();
+        let id = uuid::Uuid::new_v4().to_string();
         let worktree = std::path::PathBuf::from(&space.worktree);
         let claude_home = &self.0.deps.claude_home;
         let org = self.team_org_skills_dir();
@@ -529,50 +526,15 @@ impl Core {
             crate::usecases::skills::space_skill_content(id, &worktree, claude_home, org.as_deref())
         })
         .unwrap_or_else(|| text.clone());
-        let id = uuid::Uuid::new_v4().to_string();
         let at = self.0.deps.clock.now();
-        if !steer.send(ask).await {
-            // The run ended meanwhile: it waits for the next turn instead.
+        // The run ended meanwhile (or never took messages): it waits for
+        // the next turn instead.
+        if !steerable || !self.steer_into_run(&space, ask, &id).await {
             drop(queue);
             return self.space_send(req).await;
         }
-        if let Some(s) = self
-            .0
-            .space_queue
-            .steers
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .get_mut(&run)
-        {
-            s.messages.push(id.clone());
-        }
         crate::usecases::telemetry::space_action("send_now");
-        let message = ChatMessage {
-            client_id: crate::usecases::spaces::clean_client_id(req.client_id.as_deref()),
-            id: id.clone(),
-            pr: space_chat_key(&space.id),
-            author: Author::Me,
-            text,
-            refs: vec![],
-            at,
-            failed: None,
-            from_tasks: vec![],
-            attachments: vec![],
-            queued: None,
-            activity: vec![],
-            duration_ms: None,
-            changed_files: vec![],
-            model: None,
-            text_in_steps: false,
-            model_resolved: false,
-            effort_resolved: false,
-            run: None,
-            effort: None,
-            mode: None,
-            from_space: None,
-            notice: None,
-            mentions: vec![],
-        };
+        let message = steered_row(&space, &id, text, at, req.client_id.as_deref(), None);
         self.apply(vec![NewAction {
             model: models::CHAT_MESSAGE.into(),
             model_id: id.clone(),
@@ -580,6 +542,211 @@ impl Core {
             data: Some(to_json(&message)?),
         }])
         .await?;
+        Ok(id)
+    }
+
+    /// Writes `ask` into the space's running turn when its agent takes
+    /// messages mid-run, and remembers `id` as steered into it (listed in
+    /// the turn's `steered`, undone with it). `false`: nothing to steer
+    /// into, or the run ended meanwhile. Caller holds the queue lock.
+    async fn steer_into_run(&self, space: &Space, ask: String, id: &str) -> bool {
+        let (Some(run), SpaceStatus::Running) = (&space.run, space.status) else {
+            return false;
+        };
+        let Some(steer) = self.steer_of(run) else {
+            return false;
+        };
+        if !steer.send(ask).await {
+            return false;
+        }
+        if let Some(s) = self
+            .0
+            .space_queue
+            .steers
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .get_mut(run)
+        {
+            s.messages.push(id.to_string());
+        }
+        true
+    }
+
+    /// "Send now" on a queued message (docs/spaces.md §8):
+    ///
+    /// ```text
+    /// space free                     ─▶ its turn starts (as Send)
+    /// running, agent takes steering,
+    ///   nothing the run can't change ─▶ steered into the turn now
+    /// running, otherwise             ─▶ first in line, the turn stopped at
+    ///                                   its next safe point: it runs next
+    /// ```
+    ///
+    /// Caller holds the space's queue lock.
+    async fn queued_send_now(&self, space_id: &str, message: ChatMessage) -> AppResult<()> {
+        let space = self.space_row(space_id).await?;
+        match space.status {
+            SpaceStatus::Archived => Err(AppError::Invalid("this space is archived".into())),
+            SpaceStatus::Idle | SpaceStatus::Failed => {
+                self.check_setup_done(&space)?;
+                if self.fleet_queued_may_run(&space, &message).await {
+                    self.start_queued(space, message).await?;
+                }
+                Ok(())
+            }
+            SpaceStatus::Running => {
+                if self.steer_queued(&space, &message).await? {
+                    crate::usecases::telemetry::space_action("send_now");
+                    return Ok(());
+                }
+                // No steering for this one: it goes first, and the turn
+                // stops (checkpointed as for Stop); the queue then runs it.
+                self.queue_to_front(space_id, &message.id).await?;
+                crate::usecases::telemetry::space_action("send_now_restart");
+                self.cancel_space_run(space_id).await?;
+                Ok(())
+            }
+        }
+    }
+
+    /// Steers queued `message` into the running turn: it stops being
+    /// queued and joins the turn, in place. `false` when it can't.
+    async fn steer_queued(&self, space: &Space, message: &ChatMessage) -> AppResult<bool> {
+        let picks_kept = message.queued.as_ref().is_none_or(|q| {
+            q.agent.is_none_or(|a| a == space.agent)
+                && q.model
+                    .as_ref()
+                    .is_none_or(|m| Some(m) == space.model.as_ref())
+                && q.mode.is_none_or(|m| m == space.mode)
+                && q.effort
+                    .as_ref()
+                    .is_none_or(|e| Some(e) == space.effort.as_ref())
+        });
+        let text = message.text.trim();
+        if !picks_kept
+            || text.is_empty()
+            || !message.attachments.is_empty()
+            || !message.mentions.is_empty()
+            || self
+                .steer_of(space.run.as_deref().unwrap_or_default())
+                .is_none()
+            || matches!(self.hosted_turn_of(&message.id).await, Ok(Some(_)) | Err(_))
+        {
+            return Ok(false);
+        }
+        let ask = match &message.from_space {
+            Some(from) => crate::usecases::spaces::from_space_prompt(from, text),
+            None => {
+                let worktree = std::path::PathBuf::from(&space.worktree);
+                let claude_home = &self.0.deps.claude_home;
+                let org = self.team_org_skills_dir();
+                crate::usecases::skills::expand_skill(text, |id| {
+                    crate::usecases::skills::space_skill_content(
+                        id,
+                        &worktree,
+                        claude_home,
+                        org.as_deref(),
+                    )
+                })
+                .unwrap_or_else(|| text.to_string())
+            }
+        };
+        // Another device's, no longer allowed: dropped, and the chat says why.
+        if !self.fleet_queued_may_run(space, message).await {
+            return Ok(true);
+        }
+        if !self.steer_into_run(space, ask, &message.id).await {
+            return Ok(false);
+        }
+        self.fleet_queued_take(&message.id);
+        let at = self.0.deps.clock.now();
+        self.patch_message(&message.id, serde_json::json!({ "queued": null, "at": at }))
+            .await?;
+        Ok(true)
+    }
+
+    /// Makes queued `message` the first in line, unheld; the others keep
+    /// their order behind it.
+    pub(crate) async fn queue_to_front(&self, space: &str, message: &str) -> AppResult<()> {
+        let queue = self.queued_messages(space).await?;
+        let Some(me) = queue.iter().find(|m| m.id == message) else {
+            return Ok(());
+        };
+        let mut order: Vec<&ChatMessage> = vec![me];
+        order.extend(queue.iter().filter(|m| m.id != message));
+        let mut actions = Vec::new();
+        for (i, m) in order.into_iter().enumerate() {
+            let Some(mut q) = m.queued.clone() else {
+                continue;
+            };
+            let seq = i as u32 + 1;
+            let held = q.held && m.id != message;
+            if q.seq == seq && q.held == held {
+                continue;
+            }
+            q.seq = seq;
+            q.held = held;
+            actions.push(NewAction {
+                model: models::CHAT_MESSAGE.into(),
+                model_id: m.id.clone(),
+                action: SyncActionCode::C,
+                data: Some(serde_json::json!({ "queued": q })),
+            });
+        }
+        if !actions.is_empty() {
+            self.apply(actions).await?;
+        }
+        Ok(())
+    }
+
+    /// `space_send` from the parent of `space` (docs/spaces.md "A parent's
+    /// message"): while the sub-space runs and its agent takes steering,
+    /// the message joins the running turn at once; otherwise it queues
+    /// like any send, `urgent` ones first in line (never interrupting the
+    /// turn). Everything the user queued keeps its order behind or ahead
+    /// of a non-urgent one.
+    pub(crate) async fn space_send_from_parent(
+        &self,
+        req: SpaceSendRequest,
+        from: theodore_contract::FromSpace,
+        urgent: bool,
+    ) -> AppResult<String> {
+        let from = theodore_contract::FromSpace {
+            parent: true,
+            ..from
+        };
+        let mut req = req;
+        req.text = self.redact_sent_keys(&req.space, req.text).await?;
+        let text = req.text.trim().to_string();
+        let queue = self.space_queue_lock(&req.space).await;
+        let space = self.space_row(&req.space).await?;
+        if space.status == SpaceStatus::Running
+            && !self.restart_pending()
+            && !text.is_empty()
+            && req.mode.is_none_or(|m| m == space.mode)
+        {
+            let id = uuid::Uuid::new_v4().to_string();
+            let ask = crate::usecases::spaces::from_space_prompt(&from, &text);
+            if self.steer_into_run(&space, ask, &id).await {
+                let at = self.0.deps.clock.now();
+                let message = steered_row(&space, &id, text, at, None, Some(from));
+                self.apply(vec![NewAction {
+                    model: models::CHAT_MESSAGE.into(),
+                    model_id: id.clone(),
+                    action: SyncActionCode::I,
+                    data: Some(to_json(&message)?),
+                }])
+                .await?;
+                crate::usecases::telemetry::space_action("parent_steer");
+                return Ok(id);
+            }
+        }
+        drop(queue);
+        let id = self.space_send_with(req, Some(from), None).await?;
+        if urgent {
+            let _queue = self.space_queue_lock(&space.id).await;
+            self.queue_to_front(&space.id, &id).await?;
+        }
         Ok(id)
     }
 
@@ -629,6 +796,44 @@ impl Core {
         }])
         .await?;
         Ok(())
+    }
+}
+
+/// A message that went straight into a running turn: stored as sent, not
+/// queued. `from`: the parent space's agent, for its messages.
+fn steered_row(
+    space: &Space,
+    id: &str,
+    text: String,
+    at: theodore_domain::Millis,
+    client_id: Option<&str>,
+    from: Option<theodore_contract::FromSpace>,
+) -> ChatMessage {
+    ChatMessage {
+        client_id: crate::usecases::spaces::clean_client_id(client_id),
+        id: id.to_string(),
+        pr: space_chat_key(&space.id),
+        author: Author::Me,
+        text,
+        refs: vec![],
+        at,
+        failed: None,
+        from_tasks: vec![],
+        attachments: vec![],
+        queued: None,
+        activity: vec![],
+        duration_ms: None,
+        changed_files: vec![],
+        model: None,
+        text_in_steps: false,
+        model_resolved: false,
+        effort_resolved: false,
+        run: None,
+        effort: None,
+        mode: None,
+        from_space: from,
+        notice: None,
+        mentions: vec![],
     }
 }
 

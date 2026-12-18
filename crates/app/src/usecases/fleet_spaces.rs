@@ -424,8 +424,9 @@ impl Core {
                 json(serde_json::to_value(merged))?
             }
             // Protocol 10: as the host's own Send / Cancel on a queued row
-            // (`space_queued`): Send runs it now when the space is free,
-            // else releases it to the queue; Cancel drops it.
+            // (`space_queued`): Send is "Send now": it runs when the space is
+            // free, steers into the running turn, or goes first with the turn
+            // stopped at a safe point; Cancel drops it.
             RemoteOp::QueuedMessage {
                 space,
                 message,
@@ -433,7 +434,7 @@ impl Core {
             } => {
                 let row = self.fleet_reach(origin, &space).await?;
                 let action = match action {
-                    QueuedMessageAction::Send => theodore_contract::QueuedAction::Send,
+                    QueuedMessageAction::Send => theodore_contract::QueuedAction::SendNow,
                     QueuedMessageAction::Cancel => theodore_contract::QueuedAction::Cancel,
                 };
                 self.space_queued(theodore_contract::SpaceQueuedRequest {

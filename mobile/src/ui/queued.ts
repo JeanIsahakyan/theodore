@@ -21,6 +21,20 @@ export function queuedLabel(m: Pick<ChatMessage, 'queued'>): string {
 
 export const QUEUED_HINT = 'Long-press for Send now and Remove';
 
+/** What Send now does, for its accessibility hint: steered into the running
+ *  turn when the agent takes it, else the turn stops at a safe point and
+ *  this runs next (the host decides: docs/spaces.md §8). */
+export const SEND_NOW_HINT =
+  'Delivers it to the running agent now if it takes messages mid-turn; otherwise stops the turn at a safe point and runs this next';
+
+/** Over a queued bubble or a sent one: who wrote it, when not you. */
+export function senderLabel(m: Pick<ChatMessage, 'from_space'>): string | null {
+  if (!m.from_space) return null;
+  return m.from_space.parent
+    ? 'From parent space'
+    : `From ${m.from_space.title}`;
+}
+
 /** A queued bubble's own long-press actions (`src/ui/messageMenu.ts`). */
 export const SEND_NOW: MenuAction = { id: 'send_now', label: 'Send now' };
 export const REMOVE: MenuAction = {

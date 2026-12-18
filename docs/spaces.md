@@ -1685,7 +1685,8 @@ A's turn (Edit/Run) ─▶ space_send {B, message}  ─▶ B's chat: "From <A>" 
 ```
 
 - B mid-turn is fine: the fork starts from B's last saved session; a
-  message waits in B's queue as yours would, and keeps its sender.
+  message waits in B's queue as yours would, and keeps its sender (a
+  parent's own message to its child: "A parent's message" below).
 - The fork is a copy under a new id that isn't saved; B's next turn
   resumes B's own session. Codex can't fork: it is never resumed for an
   ask.
@@ -1789,7 +1790,7 @@ space_merge {child}   (own child · settled · same project · not shipped on it
 | `space_read {space, messages?}` | any space here: goal, status, mode, progress steps, last messages (10, ≤ 50, each ≤ 4000 characters; `from` is `user`, the agent, or `space:<id>` for another space's message), the running turn's text so far, a waiting question (`ask` id), diff stat | same |
 | `space_ask {space, question}` | another space's answer, from its own agent's context (above): `answer`, `agent`, `model`, `how` (`fork` / `fresh`), `note`. ≤ 2 at once per asking space; gives up after `spaces.ask_timeout_secs` (default 180) | same, any mode, whatever `spaces.sub_spaces` says |
 | `space_start {goal, project?, mode?, agent?, model?, effort?, name?}` | a child: project default the caller's, mode default Edit, agent / model / effort default the caller's (above) | an Edit or Run turn, `spaces.sub_spaces` on |
-| `space_send {space, message, mode?}` | a message to any other space here (a child or not), queued like yours while it runs, shown and told as from this space | same |
+| `space_send {space, message, mode?, urgent?}` | a message to any other space here (a child or not), shown and told as from this space. To its own running child it steers the turn at once; otherwise queued like yours while the space runs (`urgent`: first in line) — "A parent's message" | same |
 | `space_wait {spaces, timeout_ms?}` | until one of the children settles, ≤ 10 min | every turn, `spaces.sub_spaces` on |
 | `space_stop {space}` | stop the turn of a sub-space under this one (a child, or a child's child) | an Edit or Run turn, `spaces.sub_spaces` on |
 | `space_answer {space, ask, answer}` | answer the question waiting in any other space here; its agent reads `answered_by` | same |
@@ -2596,8 +2597,8 @@ send ─▶ running? ── no ──▶ turn now
 | Theodore restarted | the running turn is failed on start (§7 Crash recovery); the messages behind it run then, in order. A turn paused for the restart instead: the queue waits, unheld, and runs after the resumed turn (§7 "Restart with turns running") |
 | cut off by a usage limit | waits for what "Usage limits" decides: a continue on another account (then the queue), a pause (then the queue, after the continue), or, with nothing to continue on and `auto_continue` off or Cancel pressed, **held** |
 
-- **Edit** changes a queued message's text, **Cancel** deletes it; both
-  only while it is queued.
+- **Edit** changes a queued message's text, **Cancel** deletes it, **Send
+  now** delivers it at once (below); all only while it is queued.
 - **Held** means waiting for your Send: a message a usage limit left to
   you (above), or, from another device, one that was held there. **Send**
   on a held message runs it now when the space is free; while a turn runs
@@ -2622,6 +2623,26 @@ send ─▶ running? ── no ──▶ turn now
   no longer allowed, it's dropped with a notice row (docs/fleet.md "Sends
   queue"). A mirrored space's queue is its host's: shown here, changed
   there; a phone changes it through `queued_message` (Send now / Remove).
+
+**Send now on a queued message** (`space_queued` `send_now`; a phone's
+`queued_message` `send` is the same). It interrupts nothing destructive:
+
+```
+space free ────────────────────────────▶ its turn starts (as Send)
+running, agent takes steering,
+  message needs nothing the run
+  can't change ────────────────────────▶ steered into the turn now, in place
+                                           (listed in `steered`, undone with it)
+running, otherwise ────────────────────▶ first in line, the turn stopped at its
+  (Codex, Gemini, another agent / mode,    checkpoint (as Stop, work kept);
+   attachments, mentions, a message        it runs next, the rest after it
+   sent for another device)                in their order
+```
+
+The button's tooltip says which of the two it will do (desktop; the phone
+says it in the bubble's hint). A held message is released by it. From a
+mirrored space on another desktop the click goes to the host as
+`queued_message` `send`, and the host decides the same way.
 
 **Send now (steer).** For a Claude Code turn the composer also offers
 *Send now* (⌘⏎; ⏎ still queues): the message goes into the running turn and
@@ -2650,6 +2671,33 @@ The runner exposes it as an optional capability (`AgentPort::run_steerable`
 returns a `Steer` handle or none). A message written but never taken within
 30 s of the run's last result closes stdin anyway, so a run never waits on
 input forever.
+
+**A parent's message to its running sub-space** (`space_send`, decided
+2026-12). The parent is coordinating the child; making it wait for the end
+of a long turn loses the time the split was meant to save, so:
+
+```
+parent ─ space_send ─▶ child
+  idle ───────────────────────────────▶ its turn starts (as any send)
+  running, takes steering ────────────▶ steered into the turn now, at once
+  running, can't (Codex, Gemini,
+    restart pending, mode change) ────▶ queued, last in line
+                                        └ urgent: first in line (never
+                                          stops the turn)
+```
+
+| Rule | Why |
+| --- | --- |
+| Steering joins the *running* turn; it never reorders the user's queue | the queue holds the user's later turns; the parent's note is part of the turn already under way |
+| A message that has to queue goes **last**, behind what the user queued | the user's own messages keep their order and are never jumped by an agent |
+| Only `urgent` jumps the queue, and only to first place; the running turn is never stopped for it | an agent can't stop another space's work; the turn's end is the soonest it can be sure of |
+| Only the parent's own child steers; a message to any other space, or from a turn acting for another device, queues | the parent owns the child's work; another space, or another device's limits, must pass the gate once more when its turn comes |
+| A parent that changes the child's mode is queued | steering can't change a running turn's mode |
+
+The child's chat shows it labeled **from parent space** (the sender's
+`FromSpace.parent`), both as a steered row and while it waits in the queue
+(where Send now and Cancel work on it like on yours); its prompt names the
+sender as an agent, not the user. Other spaces' messages read "From <title>".
 
 Spaces run in parallel, each in its own worktree. v2: `spaces.max_parallel`
 (default 3) queues the rest. Git writes into the shared bare cache (fetch,

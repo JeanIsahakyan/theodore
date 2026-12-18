@@ -245,6 +245,25 @@ describe('the space chat', () => {
     );
   });
 
+  it("the parent space's message says so", async () => {
+    const store = await render(space());
+    act(() => {
+      store.sync.pool.put(
+        'space',
+        's2',
+        space({ id: 's2', name: 's2', title: 'Split the work' }),
+      );
+      store.sync.pool.merge('chat_message', 'u1', {
+        from_space: { space: 's2', title: 'Split the work', parent: true },
+      });
+    });
+    await settle();
+    const user = m!.host.querySelector('.chat-message[data-msg="u1"]')!;
+    expect(user.querySelector('button.space-from')?.textContent).toBe(
+      'From parent space',
+    );
+  });
+
   it('names no agent while every reply is one agent, whichever it is', async () => {
     const store = await render(space({ agent: 'codex' }));
     act(() =>

@@ -130,7 +130,10 @@ const FromSpaceLink = observer(function FromSpaceLink({
   const store = useRootStore();
   const ui = useUi();
   const space = store.models.spaces.get(from.space);
-  const label = `From ${space ? spaceTitle(space) : from.title}`;
+  const parent = from.parent;
+  const label = parent
+    ? 'From parent space'
+    : `From ${space ? spaceTitle(space) : from.title}`;
   if (!space) {
     return <span className="space-from text-muted">{label}</span>;
   }
@@ -138,7 +141,7 @@ const FromSpaceLink = observer(function FromSpaceLink({
     <button
       type="button"
       className="space-from truncate text-muted hover:text-foreground hover:underline"
-      title={`Sent by the agent of ${spaceTitle(space)}, not you`}
+      title={`Sent by the agent of ${spaceTitle(space)}${parent ? ', the parent of this space' : ''}, not you`}
       onClick={() => ui.go({ name: 'space', id: space.id })}
     >
       {label}

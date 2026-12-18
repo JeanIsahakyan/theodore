@@ -761,3 +761,124 @@ async fn send_now_queues_when_the_run_cant_take_it() {
     assert!(message(&f2, &c).unwrap().queued.is_none());
     wait_until(|| f2.agents.requests().len() == 1).await;
 }
+
+// ── "Send now" on a queued message ──────────────────────────────────────────
+
+/// An agent that takes steering: the queued message joins the running
+/// turn, in place, and the rest of the queue stays queued.
+#[tokio::test]
+async fn send_now_on_a_queued_message_steers_it_into_the_running_turn() {
+    let f = fixtures();
+    let (core, _recv, project) = started(&f).await;
+    f.agents.take_steering();
+    let (s, release) = running(&f, &core, &project).await;
+    let run = space(&f, &s.id).run.unwrap();
+    wait_until(|| core.steer_of(&run).is_some()).await;
+    let a = core.space_send(send(&s.id, "first")).await.unwrap();
+    let b = core.space_send(send(&s.id, "second")).await.unwrap();
+
+    core.space_queued(queued(&s.id, &b, QueuedAction::SendNow))
+        .await
+        .unwrap();
+    assert_eq!(f.agents.steered(), ["second"]);
+    assert!(message(&f, &b).unwrap().queued.is_none(), "in the turn");
+    assert!(message(&f, &a).unwrap().queued.is_some(), "the other waits");
+    assert_eq!(f.agents.requests().len(), 1, "no new run, nothing stopped");
+
+    release();
+    let s = idle(&f, &s.id).await;
+    assert_eq!(s.turn_log[0].steered, std::slice::from_ref(&b));
+    assert!(!s.turn_log[0].stopped);
+}
+
+/// No steering (Codex, Gemini, …): the turn stops at its checkpoint and
+/// the message runs next, ahead of what was queued before it; the rest
+/// keep their order after it.
+#[tokio::test]
+async fn send_now_on_a_queued_message_without_steering_restarts_with_it_first() {
+    let f = fixtures();
+    let (core, _recv, project) = started(&f).await;
+    f.agents.hang_next_run();
+    let s = core.create_space(request(&project, "Long")).await.unwrap();
+    let a = core.space_send(send(&s.id, "first")).await.unwrap();
+    let b = core.space_send(send(&s.id, "urgent one")).await.unwrap();
+    let c = core.space_send(send(&s.id, "third")).await.unwrap();
+    f.agents.push_script(done("did urgent"));
+    f.agents.push_script(done("did first"));
+    f.agents.push_script(done("did third"));
+
+    core.space_queued(queued(&s.id, &b, QueuedAction::SendNow))
+        .await
+        .unwrap();
+    ran_in_order(&f, &s.id, &[&b, &a, &c], 4).await;
+    assert!(space(&f, &s.id).turn_log[0].stopped);
+    let reqs = f.agents.requests();
+    assert!(reqs[1].prompt.ends_with("urgent one"));
+    assert!(reqs[2].prompt.ends_with("first"));
+    assert!(reqs[3].prompt.ends_with("third"));
+}
+
+/// A message steering can't carry (another mode picked) restarts too, even
+/// when the agent takes steering.
+#[tokio::test]
+async fn send_now_on_a_queued_message_with_picks_the_run_cant_change_restarts() {
+    let f = fixtures();
+    let (core, _recv, project) = started(&f).await;
+    f.agents.take_steering();
+    f.agents.hang_next_run();
+    let s = core.create_space(request(&project, "Long")).await.unwrap();
+    let a = core
+        .space_send(SpaceSendRequest {
+            mode: Some(SpaceMode::Run),
+            ..send(&s.id, "in run mode")
+        })
+        .await
+        .unwrap();
+    f.agents.push_script(done("ok"));
+    core.space_queued(queued(&s.id, &a, QueuedAction::SendNow))
+        .await
+        .unwrap();
+    assert!(f.agents.steered().is_empty());
+    wait_until(|| f.agents.requests().len() == 2).await;
+    assert!(
+        f.agents
+            .last_request()
+            .unwrap()
+            .prompt
+            .ends_with("in run mode")
+    );
+}
+
+/// Held: Send now takes it out of the hold and runs it.
+#[tokio::test]
+async fn send_now_on_a_held_message_runs_it_ahead() {
+    let f = fixtures();
+    let (core, _recv, project) = started(&f).await;
+    f.agents.hang_next_run();
+    let s = core.create_space(request(&project, "Long")).await.unwrap();
+    let a = core.space_send(send(&s.id, "held one")).await.unwrap();
+    core.hold_queue(&s.id, "test").await;
+    f.agents.push_script(done("ok"));
+    core.space_queued(queued(&s.id, &a, QueuedAction::SendNow))
+        .await
+        .unwrap();
+    wait_until(|| f.agents.requests().len() == 2).await;
+    assert!(message(&f, &a).unwrap().queued.is_none());
+}
+
+/// Idle: Send now is Send.
+#[tokio::test]
+async fn send_now_on_a_queued_message_of_an_idle_space_runs_it() {
+    let f = fixtures();
+    let (core, _recv, project) = started(&f).await;
+    let (s, release) = running(&f, &core, &project).await;
+    let a = core.space_send(send(&s.id, "next")).await.unwrap();
+    core.hold_queue(&s.id, "test").await;
+    release();
+    idle(&f, &s.id).await;
+    f.agents.push_script(done("ok"));
+    core.space_queued(queued(&s.id, &a, QueuedAction::SendNow))
+        .await
+        .unwrap();
+    wait_until(|| f.agents.requests().len() == 2).await;
+}

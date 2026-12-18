@@ -281,6 +281,7 @@ fn from_of(s: &Space) -> FromSpace {
     FromSpace {
         space: s.id.clone(),
         title: title_of(s),
+        parent: false,
     }
 }
 
@@ -1141,6 +1142,23 @@ impl Core {
         message: &str,
         mode: Option<&str>,
     ) -> Result<LocalSpaceItem, SpaceToolError> {
+        self.sub_space_send_urgent(caller, turn, target, message, mode, false)
+            .await
+    }
+
+    /// [`sub_space_send`](Self::sub_space_send); `urgent` puts a message
+    /// that has to queue (its child can't take steering) first in line.
+    /// From a parent to its running child the message steers the turn at
+    /// once (docs/spaces.md "A parent's message").
+    pub async fn sub_space_send_urgent(
+        &self,
+        caller: &str,
+        turn: SpaceMode,
+        target: &str,
+        message: &str,
+        mode: Option<&str>,
+        urgent: bool,
+    ) -> Result<LocalSpaceItem, SpaceToolError> {
         let me = self.sub_space_steer(caller, turn).await?;
         let acting = self.acting_for(&me.id).await;
         let child = self.other_local_space(&me, acting.as_ref(), target).await?;
@@ -1211,23 +1229,29 @@ impl Core {
                 ));
             }
         };
-        self.space_send_with(
-            SpaceSendRequest {
-                client_id: None,
-                space: child.id.clone(),
-                text: message.trim().to_string(),
-                agent: None,
-                model: None,
-                mode: mine.then_some(mode),
-                attachments: None,
-                effort: None,
-                mentions: None,
-            },
-            Some(from_of(&me)),
-            hosted.clone(),
-        )
-        .await
-        .map_err(failed)?;
+        let req = SpaceSendRequest {
+            client_id: None,
+            space: child.id.clone(),
+            text: message.trim().to_string(),
+            agent: None,
+            model: None,
+            mode: mine.then_some(mode),
+            attachments: None,
+            effort: None,
+            mentions: None,
+        };
+        // A parent coordinating its own child: steered when it can be,
+        // never behind what the user queued (docs/spaces.md).
+        if mine {
+            self.space_send_from_parent(req, from_of(&me), urgent)
+                .await
+                .map_err(failed)?;
+        } else {
+            self.space_send_with(req, Some(from_of(&me)), hosted.clone())
+                .await
+                .map_err(failed)?;
+        }
+
         tracing::info!(
             space = %child.id,
             from = %me.id,
