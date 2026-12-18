@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { ChatMessage } from '../../gen/contract';
-import { canSendNow, heldReason, splitQueue } from './queue';
+import {
+  canSendNow,
+  fromParent,
+  heldReason,
+  sendNowKind,
+  splitQueue,
+} from './queue';
 
 const msg = (
   id: string,
@@ -62,5 +68,35 @@ describe('send now', () => {
     expect(canSendNow(running, { ...same, mode: 'run' })).toBe(false);
     expect(canSendNow(running, { ...same, agent: 'gemini' })).toBe(false);
     expect(canSendNow(running, { ...same, files: 1 })).toBe(false);
+  });
+});
+
+describe('Send now on a queued message', () => {
+  const claude = { agent: 'claude', mode: 'edit' } as const;
+  const msg = (extra: object = {}) =>
+    ({ queued: { seq: 1 }, ...extra }) as Parameters<typeof sendNowKind>[1];
+
+  it('steers a plain message into a Claude turn', () => {
+    expect(sendNowKind(claude, msg())).toBe('steer');
+  });
+
+  it('stops the turn and runs next for another agent, other picks or files', () => {
+    expect(sendNowKind({ ...claude, agent: 'codex' }, msg())).toBe('restart');
+    expect(sendNowKind(claude, msg({ queued: { seq: 1, mode: 'run' } }))).toBe(
+      'restart',
+    );
+    expect(
+      sendNowKind(claude, msg({ attachments: [{ id: 'a', name: 'x' }] })),
+    ).toBe('restart');
+  });
+
+  it('knows a parent space’s message', () => {
+    expect(
+      fromParent({ from_space: { space: 'p', title: 'T', parent: true } }),
+    ).toBe(true);
+    expect(
+      fromParent({ from_space: { space: 'p', title: 'T', parent: false } }),
+    ).toBe(false);
+    expect(fromParent({})).toBe(false);
   });
 });

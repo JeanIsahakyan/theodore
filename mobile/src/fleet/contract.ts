@@ -66,6 +66,9 @@ export interface ChatMessage {
    *  instead of running when its turn comes (docs/spaces.md §8). */
   queued?: { seq: number; held?: boolean } | null;
   from_tasks?: string[];
+  /** Another space's agent sent it; `parent`: that space is this one's
+   *  parent (`FromSpace`, docs/spaces.md "A parent's message"). */
+  from_space?: { space: string; title: string; parent?: boolean } | null;
   activity?: TurnStep[];
   duration_ms?: number | null;
   changed_files?: TurnFile[];

@@ -612,7 +612,7 @@ queued_message {space, message, action: send | cancel}   (protocol 10)
 | `position` | its place in the whole queue, 1 = runs next |
 | Held | only a message whose own turn couldn't start, or one a usage limit left to a person (docs/spaces.md §8); it runs on Send — the host's own, or `queued_message send` from the phone. Stop, a failed turn or a restart don't hold the queue: the next message runs |
 | Memory | what a queued message came with (origin, pin, mode, the yes) lives in memory; after a restart those are gone, so a message queued from another device before the restart runs with the gate's checks as for this computer's own |
-| Origin | the queued `chat_message` row is mirrored like any, `held` included: a desktop follower shows it "queued on <host>" / "held on <host>", without Edit / Cancel / Send (the host's queue changes only there); a phone shows "Queued" or "Held", and a long press offers Send now and Remove (`queued_message`) |
+| Origin | the queued `chat_message` row is mirrored like any, `held` included: a desktop follower shows it "queued on <host>" / "held on <host>" with Send now and Cancel (sent to the host as `queued_message`, which decides: steer into the running turn, or stop it at a safe point and run this next; docs/spaces.md §8), without Edit (changed on the host); a phone shows "Queued" or "Held", and a long press offers Send now and Remove (`queued_message`) |
 | Older hosts | answer `fleet.busy` while the space runs, and that stays a valid answer; the reply shape is unchanged (`value` of an ok reply is free-form), so no protocol bump for queuing itself. `queued_message` is protocol 10: the cloud refuses it to an older host with `fleet.upgrade_required` |
 
 #### Requests from Claude via the cloud (`mcp`)
@@ -668,7 +668,7 @@ request ─▶ the gate above (pin, target_key, fresh, accept_remote, claim)
 | `read_space {space, messages?}` | Ask | goal, status, last messages (10, ≤ 50), running text, question, progress, diff stat, its live sub-spaces | `space_read`'s, plus `sub_spaces`: compact rows with their `parent`, parents first, ≤ 200 |
 | `ask_space {space, question}` | Ask | its agent answers from a read-only fork of its session (or a fresh read-only agent); the space is left as it was; ≤ 2 at once per asking device; `fleet.timeout` after `spaces.ask_timeout_secs` | `space_ask`'s: `{note, space, answer, agent, model, how}` |
 | `send_to {space, message}` | the space's own mode | its next turn, as from you; its mode never changes; queued while it runs ("Sends queue") | `{message}`, queued: `{message, queued: true, position}` |
-| `queued_message {space, message, action}` (protocol 10) | `send`: the message's mode (its pick, else the space's); `cancel`: Ask | Send now / Remove on a message waiting in the space's queue, as the host's own ("Sends queue") | `{}`; `fleet.unknown_space` once it isn't queued |
+| `queued_message {space, message, action}` (protocol 10) | `send`: the message's mode (its pick, else the space's); `cancel`: Ask | Send now / Remove on a message waiting in the space's queue, as the host's own ("Sends queue"); `send` is the host's Send now (steered, or the turn stops and it runs next; a free space runs it) | `{}`; `fleet.unknown_space` once it isn't queued |
 | `answer_space {space, ask, answers}` | — | as `answer`: the question set waits, the answers fit it | `{}` |
 | `merge_child {parent, child}` | Edit | `space_merge` of `child` (a child of `parent`) into `parent`'s worktree; `fleet.busy` while `parent` runs | `space_merge`'s |
 

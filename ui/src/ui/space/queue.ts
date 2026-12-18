@@ -48,3 +48,32 @@ export function canSendNow(
     next.files === 0
   );
 }
+
+/** What "Send now" on a queued message does, for its tooltip: it steers
+ *  into the running turn when the agent takes messages mid-run and the
+ *  message changes nothing the run can't (docs/spaces.md §8); otherwise the
+ *  turn stops at a safe point and this message runs next. */
+export function sendNowKind(
+  space: Pick<Space, 'agent' | 'mode'>,
+  m: Pick<ChatMessage, 'queued' | 'attachments' | 'mentions'>,
+): 'steer' | 'restart' {
+  const q = m.queued;
+  const steer =
+    space.agent === 'claude' &&
+    (!q?.agent || q.agent === space.agent) &&
+    (!q?.mode || q.mode === space.mode) &&
+    !m.attachments?.length &&
+    !m.mentions?.length;
+  return steer ? 'steer' : 'restart';
+}
+
+export const SEND_NOW_STEER_TIP =
+  'Delivers this to the running agent now; it reads it at its next step. Nothing is stopped.';
+export const SEND_NOW_RESTART_TIP =
+  'This agent can’t take messages mid-turn: the current turn stops at a safe point (its work is kept) and this message runs next.';
+
+/** "from parent space": a message another space's agent sent, when that
+ *  space is this one's parent. */
+export function fromParent(m: Pick<ChatMessage, 'from_space'>): boolean {
+  return !!m.from_space?.parent;
+}

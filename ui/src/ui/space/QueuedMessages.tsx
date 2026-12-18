@@ -1,14 +1,21 @@
 /**
  * The space's queue (docs/spaces.md §8): messages sent while a turn ran,
- * below it in the order they send, each with Edit and Cancel; a held
- * queue (after Stop, a failed turn, or a restart) also has Send.
+ * below it in the order they send, each with Edit, Cancel and Send now (into
+ * the running turn, or the turn stops and this runs next); a held message
+ * also has Send when the space is free.
  */
 import { useState } from 'react';
-import { Button, TextArea } from '@heroui/react';
+import { Button, TextArea, Tooltip } from '@heroui/react';
 import type { ChatMessage, QueuedAction, Space } from '../../gen/contract';
 import { api } from '../../core/api';
 import { MessageAttachments } from '../attachments';
-import { heldReason } from './queue';
+import {
+  fromParent,
+  heldReason,
+  SEND_NOW_RESTART_TIP,
+  SEND_NOW_STEER_TIP,
+  sendNowKind,
+} from './queue';
 import { isSending } from './send';
 
 export function QueuedMessages({
@@ -50,7 +57,8 @@ function QueuedMessage({ space, m }: { space: Space; m: ChatMessage }) {
     setBusy(true);
     setEditing(null);
     if (action.kind === 'cancel') setCancelled(true);
-    if (action.kind === 'send') setSendingNow(true);
+    if (action.kind === 'send' || action.kind === 'send_now')
+      setSendingNow(true);
     if (action.kind === 'edit') setEdited({ from: m.text, text: action.text });
     void api
       .spaceQueued({ space: space.id, message: m.id, action })
@@ -68,13 +76,14 @@ function QueuedMessage({ space, m }: { space: Space; m: ChatMessage }) {
     else act({ kind: 'edit', text });
   };
   if (cancelled) return null;
-  // A mirrored space's queue is its host's: shown here, changed there.
+  // A mirrored space's queue is its host's: Send now and Cancel go there,
+  // Edit is changed there.
   const host = space.remote?.host_name;
-  const actionable = !isSending(m) && !host;
+  const actionable = !isSending(m);
   return (
     <div className="queued-message flex flex-col gap-1 opacity-70">
       <span className="flex items-center gap-1.5 text-xs text-muted">
-        you
+        {fromParent(m) ? 'from parent space' : 'you'}
         <span className="rounded-full bg-default px-1.5 text-[10px]">
           {host
             ? `${held ? 'held' : 'queued'} on ${host}`
@@ -87,7 +96,27 @@ function QueuedMessage({ space, m }: { space: Space; m: ChatMessage }) {
         <span className="flex-1" />
         {editing === null && !archived && actionable && (
           <>
-            {(held || space.status !== 'running') && (
+            {space.status === 'running' && (
+              <Tooltip>
+                <Tooltip.Trigger>
+                  <Button
+                    size="sm"
+                    variant="tertiary"
+                    className="h-6 px-2 text-xs"
+                    isDisabled={busy}
+                    onPress={() => act({ kind: 'send_now' })}
+                  >
+                    Send now
+                  </Button>
+                </Tooltip.Trigger>
+                <Tooltip.Content>
+                  {sendNowKind(space, m) === 'steer'
+                    ? SEND_NOW_STEER_TIP
+                    : SEND_NOW_RESTART_TIP}
+                </Tooltip.Content>
+              </Tooltip>
+            )}
+            {space.status !== 'running' && (
               <Button
                 size="sm"
                 variant="tertiary"
@@ -98,15 +127,17 @@ function QueuedMessage({ space, m }: { space: Space; m: ChatMessage }) {
                 Send
               </Button>
             )}
-            <Button
-              size="sm"
-              variant="tertiary"
-              className="h-6 px-2 text-xs"
-              isDisabled={busy}
-              onPress={() => setEditing(shownText)}
-            >
-              Edit
-            </Button>
+            {!host && (
+              <Button
+                size="sm"
+                variant="tertiary"
+                className="h-6 px-2 text-xs"
+                isDisabled={busy}
+                onPress={() => setEditing(shownText)}
+              >
+                Edit
+              </Button>
+            )}
           </>
         )}
         {editing === null && actionable && (

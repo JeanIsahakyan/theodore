@@ -724,7 +724,7 @@ pub trait SpaceToolsBackend: Send + Sync {
         Err(no_local())
     }
     /// A message to `target`, any other local space, from `space`'s agent;
-    /// at most `turn`'s mode.
+    /// at most `turn`'s mode. `urgent`: first in line if it has to queue.
     async fn local_send(
         &self,
         space: &str,
@@ -732,8 +732,9 @@ pub trait SpaceToolsBackend: Send + Sync {
         target: &str,
         message: &str,
         mode: Option<&str>,
+        urgent: bool,
     ) -> Result<LocalSpaceItem, SpaceToolError> {
-        let _ = (space, turn, target, message, mode);
+        let _ = (space, turn, target, message, mode, urgent);
         Err(no_local())
     }
     /// Until one of `targets` settles, or `timeout_ms`.

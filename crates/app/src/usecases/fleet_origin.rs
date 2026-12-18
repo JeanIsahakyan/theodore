@@ -621,6 +621,32 @@ impl Core {
         self.fleet_stop_req(space).await.map_err(FleetFail::for_ui)
     }
 
+    /// Send now / Remove on a message waiting in a mirrored space's queue:
+    /// the host's own `space_queued` decides (steer, or stop and run next).
+    /// Edit stays on the host.
+    pub(crate) async fn fleet_queued_message(
+        &self,
+        r: &theodore_contract::SpaceRemote,
+        message: &str,
+        action: theodore_fleet_protocol::QueuedMessageAction,
+    ) -> AppResult<()> {
+        let rx = self
+            .fleet_request(
+                &r.host_device,
+                RemoteOp::QueuedMessage {
+                    space: r.space.clone(),
+                    message: message.to_string(),
+                    action,
+                },
+                false,
+            )
+            .await?;
+        Self::fleet_await(rx, REPLY_WAIT)
+            .await
+            .map(|_| ())
+            .map_err(FleetFail::for_ui)
+    }
+
     pub(crate) async fn fleet_stop_req(&self, space: &str) -> Result<(), FleetFail> {
         let host = self.fleet_host_of(space)?;
         let rx = self

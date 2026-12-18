@@ -729,6 +729,7 @@ fn a_replayed_transcript_names_the_sending_space() {
     let from = FromSpace {
         space: "a1".into(),
         title: "Split the work".into(),
+        parent: false,
     };
     let out = crate::usecases::spaces::turn_prompt(&[m(Some(from)), m(None)], "next");
     assert!(

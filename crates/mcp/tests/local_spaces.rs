@@ -188,8 +188,11 @@ impl SpaceToolsBackend for FakeLocal {
         target: &str,
         message: &str,
         mode: Option<&str>,
+        urgent: bool,
     ) -> Result<LocalSpaceItem, SpaceToolError> {
-        self.log(format!("send {space} {turn:?} {target} {message} {mode:?}"));
+        self.log(format!(
+            "send {space} {turn:?} {target} {message} {mode:?} {urgent}"
+        ));
         Ok(item(target, "running"))
     }
     async fn local_wait(
@@ -444,7 +447,7 @@ async fn local_space_tools_follow_the_turn_the_setting_and_the_host() {
             "read s1 s2 10",
             "start s1 Edit Port it Some(\"plan\") None None",
             "start s1 Edit Check types None Some(\"local:app\") Some(\"mac2\")",
-            "send s1 Edit s3 more None",
+            "send s1 Edit s3 more None false",
             "wait s1 s3 600000",
             "answer s1 Edit s3 q1 [\"SQLite\"]",
             "stop s1 Edit s3",

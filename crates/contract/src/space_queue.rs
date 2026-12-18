@@ -38,6 +38,10 @@ pub struct QueuedSend {
 pub enum QueuedAction {
     /// Run it now if the space is free; otherwise release it to the queue.
     Send,
+    /// Now, whatever is running: steered into the running turn when its
+    /// agent takes messages mid-run, else first in line with the turn
+    /// stopped at its next safe point; the space free, as `Send`.
+    SendNow,
     /// Drop it from the transcript.
     Cancel,
     /// Replace its text.
