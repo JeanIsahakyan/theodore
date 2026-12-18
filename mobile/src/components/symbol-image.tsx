@@ -19,6 +19,7 @@ import {
   Paperclip,
   RotateCw,
   Share,
+  Shrink,
   Bell,
   Bot,
   Brain,
@@ -113,6 +114,12 @@ export const SYMBOLS = {
   more: { sf: 'ellipsis', md: 'more_horiz', web: Ellipsis },
   /** Archive a space (the drawer row's menu, src/components/space-menu*). */
   archive: { sf: 'archivebox', md: 'archive', web: Archive },
+  /** Compact a space's context (the drawer row's menu). */
+  compact: {
+    sf: 'arrow.down.right.and.arrow.up.left',
+    md: 'compress',
+    web: Shrink,
+  },
   // Files (src/components/chat/attach-button.tsx, app/(app)/file/[space].tsx).
   attach: { sf: 'paperclip', md: 'attach_file', web: Paperclip },
   retry: { sf: 'arrow.clockwise', md: 'refresh', web: RotateCw },

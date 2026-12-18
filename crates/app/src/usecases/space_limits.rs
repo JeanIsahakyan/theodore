@@ -77,6 +77,12 @@ pub fn notice_text(notice: &ChatNotice, now: Millis) -> String {
         ChatNotice::Continued { pr, branch, base } => {
             format!("{pr} merged: continued on {branch} from the updated {base}")
         }
+        ChatNotice::Compacted { trigger, .. } => match trigger.as_deref() {
+            Some("fresh" | "handoff") => {
+                "New agent session — seeded with a summary of the earlier messages".into()
+            }
+            _ => "Context compacted — earlier messages summarized for the agent".into(),
+        },
     }
 }
 
@@ -179,7 +185,12 @@ impl Core {
     }
 
     /// A notice row in the space's chat, as `agent`'s.
-    async fn post_notice(&self, space: &Space, agent: AgentId, notice: ChatNotice) {
+    pub(crate) async fn post_notice(
+        &self,
+        space: &Space,
+        agent: AgentId,
+        notice: ChatNotice,
+    ) -> String {
         let now = self.0.deps.clock.now();
         let msg = ChatMessage {
             client_id: None,
@@ -207,17 +218,19 @@ impl Core {
             notice: Some(notice),
             mentions: vec![],
         };
+        let id = msg.id.clone();
         let Ok(data) = serde_json::to_value(&msg) else {
-            return;
+            return id;
         };
         let _ = self
             .apply(vec![NewAction {
                 model: models::CHAT_MESSAGE.into(),
-                model_id: msg.id,
+                model_id: id.clone(),
                 action: SyncActionCode::I,
                 data: Some(data),
             }])
             .await;
+        id
     }
 
     /// The automatic message that continues the space on `agent` (its

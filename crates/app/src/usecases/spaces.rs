@@ -305,6 +305,7 @@ impl Core {
             paused: None,
             restart_pause: None,
             handoff_summary: None,
+            context: None,
             progress: None,
             updating: None,
             rounds: Vec::new(),
@@ -950,6 +951,27 @@ impl Core {
         // (`space_handoff`). The rarer case — a resume that turns out to
         // be gone mid-run — keeps today's plain replay; it's already
         // failing once, so it doesn't also pay for a summarizer call.
+        // Another agent takes the space over: its context starts from the
+        // transcript, not from the session the last agent held.
+        if resume.is_none()
+            && attach.is_none()
+            && !history.is_empty()
+            && space
+                .agent_session
+                .as_ref()
+                .is_some_and(|s| s.agent != agent)
+        {
+            self.post_notice(
+                space,
+                agent,
+                theodore_contract::ChatNotice::Compacted {
+                    trigger: Some("handoff".into()),
+                    pre_tokens: None,
+                    summary: None,
+                },
+            )
+            .await;
+        }
         let (prompt, replay) = match &resume {
             // A kept process already holds the session: the new turn alone.
             _ if attach.is_some() => (wrap(ask.clone()), None),
@@ -1806,6 +1828,8 @@ struct Streamed {
     limit: Option<theodore_domain::AgentLimit>,
     /// Paused for a restart, and the agent didn't stop in time: killed.
     killed: bool,
+    /// The compaction row this run posted last (`space_context`).
+    compact: crate::usecases::space_context::CompactNote,
 }
 
 /// What a stream starts from when its process was kept: `live`, and the
@@ -1978,6 +2002,8 @@ async fn stream_run(
                     live.show(core, &event);
                 }
                 out.steps.record(&event);
+                core.note_context_event(space, agent, &event, &mut out.compact)
+                    .await;
                 match event {
                     AgentEvent::Text { text: t } => {
                         // The whole block: it replaces its own deltas.
@@ -2030,6 +2056,9 @@ async fn stream_run(
                     | AgentEvent::ToolResult { .. }
                     | AgentEvent::ToolDetail { .. }
                     | AgentEvent::Stalled
+                    | AgentEvent::Context { .. }
+                    | AgentEvent::Compacted { .. }
+                    | AgentEvent::CompactSummary { .. }
                     | AgentEvent::Usage { .. } => {}
                     AgentEvent::Limit { limit } => {
                         let account = req

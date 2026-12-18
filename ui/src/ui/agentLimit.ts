@@ -82,6 +82,10 @@ export function noticeText(notice: ChatNotice, now: number): string {
       return `A message queued from ${notice.from} was dropped: ${notice.reason}`;
     case 'continued':
       return `${notice.pr} merged: continued on ${notice.branch} from the updated ${notice.base}`;
+    case 'compacted':
+      return notice.trigger === 'fresh' || notice.trigger === 'handoff'
+        ? 'New agent session — seeded with a summary of the earlier messages'
+        : 'Context compacted — earlier messages summarized for the agent';
   }
 }
 
