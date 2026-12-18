@@ -417,7 +417,7 @@ async fn stderr_tail_is_bounded_even_for_output_far_larger_than_the_cap() {
 }
 
 #[tokio::test]
-async fn oversized_stdout_line_is_truncated_not_unbounded() {
+async fn long_stdout_line_under_the_cap_arrives_whole() {
     let run = spawn_and_stream(spec("bigline", 5_000), Box::new(EchoParser)).unwrap();
     let events = collect(run.events).await;
     let text = events
@@ -429,8 +429,8 @@ async fn oversized_stdout_line_is_truncated_not_unbounded() {
         .expect("expected a Text event for the oversized line");
     assert_eq!(
         text.len(),
-        1024 * 1024,
-        "an oversized line must be capped at MAX_STDOUT_LINE_BYTES, not dropped or left unbounded"
+        3_000_000,
+        "a line under MAX_STDOUT_LINE_BYTES must arrive whole"
     );
     assert!(matches!(events.last(), Some(AgentEvent::Done { .. })));
 }

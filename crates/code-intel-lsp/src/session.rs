@@ -143,7 +143,8 @@ impl Shared {
         }
         let was = self.state.send_replace(ServerState::Failed);
         if was != ServerState::Failed {
-            tracing::warn!(server = %self.server, "lsp: {why}");
+            // The pool logs once per crash episode; this is the detail.
+            tracing::debug!(server = %self.server, "lsp: {why}");
         }
     }
 

@@ -632,7 +632,12 @@ async fn shutdown_kills_a_server_that_ignores_exit() {
 async fn a_crash_fails_pending_requests_and_restarts_once() {
     let wt = worktree();
     let root = wt.path();
-    let pool = LspPool::with_options(4, Duration::from_secs(60), options());
+    let policy = theodore_code_intel_lsp::RestartPolicy {
+        max_crashes: 2,
+        base: Duration::ZERO,
+        ..Default::default()
+    };
+    let pool = LspPool::with_restart_policy(4, Duration::from_secs(60), options(), policy);
     let cfg = config(&[("FAKE_LSP_CRASH_ON", "textDocument/definition")]);
     let at = Position { line: 4, col: 5 };
 
@@ -784,4 +789,40 @@ async fn single_root_servers_get_one_session_per_worktree() {
 
 fn canonical(p: &Path) -> PathBuf {
     std::fs::canonicalize(p).unwrap()
+}
+
+#[tokio::test]
+async fn a_crashed_server_waits_out_its_backoff_before_restarting() {
+    let wt = worktree();
+    let root = wt.path();
+    let policy = theodore_code_intel_lsp::RestartPolicy {
+        max_crashes: 5,
+        base: Duration::from_millis(600),
+        ..Default::default()
+    };
+    let pool = LspPool::with_restart_policy(4, Duration::from_secs(60), options(), policy);
+    let cfg = config(&[("FAKE_LSP_CRASH_ON", "textDocument/definition")]);
+    let first = pool.get_or_spawn("repo", root, &cfg).await.unwrap();
+    let _ = first
+        .definition(root, "src/lib.rs", Position { line: 4, col: 5 })
+        .await;
+    let mut rx = first.subscribe();
+    tokio::time::timeout(READY, rx.wait_for(|s| *s == ServerState::Failed))
+        .await
+        .unwrap()
+        .unwrap();
+    // Degraded: refused while backing off, reported NotRunning.
+    let early = pool.get_or_spawn("repo", root, &cfg).await;
+    assert!(
+        matches!(&early, Err(CodeIntelError::Server { message, .. }) if message.contains("backoff")),
+        "{:?}",
+        early.err()
+    );
+    assert_eq!(
+        pool.status(root).await,
+        vec![("fake-lsp".to_string(), ServerState::NotRunning)]
+    );
+    tokio::time::sleep(Duration::from_millis(700)).await;
+    let again = pool.get_or_spawn("repo", root, &cfg).await.unwrap();
+    assert!(!Arc::ptr_eq(&first, &again));
 }
