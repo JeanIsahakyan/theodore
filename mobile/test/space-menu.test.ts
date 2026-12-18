@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { resetOptimistic } from '../src/state/optimistic';
 import type { FleetDeviceView, SpaceView } from '../src/fleet/types';
 import {
   archiveSpaceFlow,
@@ -110,6 +111,7 @@ function deps(
 }
 
 describe('archiveSpaceFlow from the row menu', () => {
+  beforeEach(resetOptimistic);
   it('confirms, archives, toasts Undo and tracks the surface', async () => {
     const t = deps();
     await expect(archiveSpaceFlow(t.d, 'row_menu', space())).resolves.toBe(
@@ -123,6 +125,7 @@ describe('archiveSpaceFlow from the row menu', () => {
         destructive: true,
       },
     ]);
+    await vi.waitFor(() => expect(t.events).toHaveLength(1));
     expect(t.stopSpace).not.toHaveBeenCalled();
     expect(t.archiveSpace).toHaveBeenCalledWith('rs_1');
     expect(t.events).toEqual([
@@ -141,6 +144,7 @@ describe('archiveSpaceFlow from the row menu', () => {
   it('Undo unarchives and tracks it', async () => {
     const t = deps();
     await archiveSpaceFlow(t.d, 'row_menu', space());
+    await vi.waitFor(() => expect(t.events).toHaveLength(1));
     t.toasts[0]!.action!.onPress();
     await vi.waitFor(() => expect(t.events).toHaveLength(2));
     expect(t.unarchiveSpace).toHaveBeenCalledWith('rs_1');
@@ -160,6 +164,7 @@ describe('archiveSpaceFlow from the row menu', () => {
     expect(t.confirms[0]?.title).toBe(
       'Archive “Fix the login bug” and its 2 sub-spaces?',
     );
+    await vi.waitFor(() => expect(t.events).toHaveLength(1));
     expect(t.archiveSpace).toHaveBeenCalledTimes(1);
     t.toasts[0]!.action!.onPress();
     await vi.waitFor(() => expect(t.events).toHaveLength(2));
@@ -172,6 +177,7 @@ describe('archiveSpaceFlow from the row menu', () => {
     const t = deps();
     await archiveSpaceFlow(t.d, 'row_menu', space({ status: 'running' }));
     expect(t.confirms[0]?.confirmLabel).toBe('Stop and archive');
+    await vi.waitFor(() => expect(t.events).toHaveLength(1));
     expect(t.stopSpace).toHaveBeenCalledWith('rs_1');
     expect(t.archiveSpace).toHaveBeenCalledWith('rs_1');
     expect(t.events[0]?.stopped_first).toBe(true);
@@ -199,12 +205,15 @@ describe('archiveSpaceFlow from the row menu', () => {
     const t = deps({
       archiveError: new Error('refused by the cloud: fleet.upgrade_required'),
     });
+    // Optimistic: started at once, rolled back when the host refuses.
     await expect(archiveSpaceFlow(t.d, 'row_menu', space())).resolves.toBe(
-      false,
+      true,
     );
-    expect(t.toasts).toEqual([
-      { text: 'Update Theodore on mac-A to archive from here' },
-    ]);
+    await vi.waitFor(() => expect(t.events).toHaveLength(1));
+    expect(t.toasts.at(-1)).toMatchObject({
+      text: 'Update Theodore on mac-A to archive from here',
+      action: { label: 'Retry' },
+    });
     expect(t.events[0]).toMatchObject({
       outcome: 'failed',
       code: 'fleet.upgrade_required',

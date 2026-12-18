@@ -118,6 +118,12 @@ import { useGlassHeaderInset } from '../../../src/shell/glassHeader';
 import { backHome, spaceHref } from '../../../src/shell/navigate';
 import { resolveSpaceLink } from '../../../src/shell/spaceLink';
 import { useFleetState } from '../../../src/state/fleet';
+import {
+  runOptimistic,
+  useOptimistic,
+  useVisibleSpaces,
+} from '../../../src/state/optimistic';
+import { spaceKey } from '../../../src/ui/archiveFlow';
 import { setSpaceMode, useCompose } from '../../../src/state/compose';
 import {
   addSend,
@@ -451,7 +457,7 @@ function StartingScreen({ id }: { id: string }) {
 function LiveSpaceScreen({ id }: { id: string }) {
   const { fleet } = useServices();
   const p = usePalette();
-  const spaces = useFleetState((s) => s.spaces);
+  const spaces = useVisibleSpaces();
   const space = spaces.find((x) => x.space === id);
   const stored = useFleetState((s) => s.lines[id] ?? EMPTY_LINES);
   const mirrors = useFleetState((s) => s.mirrors);
@@ -482,7 +488,9 @@ function LiveSpaceScreen({ id }: { id: string }) {
   const [secretOk, setSecretOk] = useState<string | null>(null);
   const holdSecret = secretHits.length > 0 && secretOk !== text;
   const [reviseAsked, setRevising] = useState(false);
-  const [stopping, setStopping] = useState(false);
+  const stopping = useOptimistic(
+    (o) => o.entries[spaceKey(id)]?.state === 'pending',
+  );
   const [error, setError] = useState<string | null>(null);
   // The next message's mode (the model sheet's Mode step, Revise): sticky
   // per space, the space's own once a turn ran in another one.
@@ -766,16 +774,16 @@ function LiveSpaceScreen({ id }: { id: string }) {
       destructive: true,
     });
     if (!sure) return;
-    setStopping(true);
     setError(null);
-    fleet
-      .stopSpace(id)
-      .then(() => track('space_stopped', { outcome: 'ok', code: null }))
-      .catch((e: unknown) => {
-        track('space_stopped', { outcome: 'failed', code: refusalCode(e) });
-        setError(errorText(e));
-      })
-      .finally(() => setStopping(false));
+    // Shown stopped at once; a refusal rolls back with a Retry toast.
+    void runOptimistic({
+      key: spaceKey(id),
+      patch: { status: { [id]: 'stopped' } },
+      call: () => fleet.stopSpace(id),
+      onOk: () => track('space_stopped', { outcome: 'ok', code: null }),
+      onFail: (e) =>
+        track('space_stopped', { outcome: 'failed', code: refusalCode(e) }),
+    });
   };
 
   const plan: PlanProps = {

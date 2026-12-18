@@ -20,6 +20,7 @@ import {
 import { DraftStore } from './DraftStore';
 import { EphemeralStore } from './EphemeralStore';
 import { IslandStore, type NotifyInput } from './IslandStore';
+import { OptimisticStore } from './optimistic';
 import { FleetStore } from './FleetStore';
 import { TeamStore } from './TeamStore';
 import { UiStore } from './UiStore';
@@ -36,6 +37,10 @@ export class RootStore {
   readonly models: ModelAccessors = modelAccessors(this.sync.pool);
   /** The notification island (`notify`); before `ephemeral`, which uses it. */
   readonly island = new IslandStore();
+  /** Actions that change the UI before the core answers (`run`). */
+  readonly optimistic = new OptimisticStore(this.sync.pool, (n) =>
+    this.island.notify(n),
+  );
   readonly ephemeral = new EphemeralStore(this.island);
   /** Spaces across your devices (docs/fleet.md). */
   readonly fleet = new FleetStore();

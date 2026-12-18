@@ -13,6 +13,10 @@ export class ObjectPool {
     ObservableMap<string, unknown>
   >();
 
+  /** Shapes every row a sync frame or bootstrap puts: the optimistic layer
+   *  (`stores/optimistic.ts`) keeps its pending patches on top of it. */
+  shape?: (model: ModelName, id: string, row: unknown) => unknown;
+
   constructor() {
     for (const name of MODEL_NAMES) {
       this.live.set(name, observable.map({}, { deep: false }));
@@ -52,7 +56,8 @@ export class ObjectPool {
   put(model: ModelName, id: string, data: unknown, archived = false): void {
     // Rows of models this UI doesn't know (a newer core) are ignored.
     if (!this.live.has(model)) return;
-    const row = { ...(data as object), id };
+    const shaped = this.shape ? this.shape(model, id, data) : data;
+    const row = { ...(shaped as object), id };
     runInAction(() => {
       if (archived) {
         this.live.get(model)!.delete(id);

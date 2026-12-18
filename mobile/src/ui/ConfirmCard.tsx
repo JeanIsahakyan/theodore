@@ -19,6 +19,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import type { ConfirmView } from '../fleet/types';
 import { useServices } from '../services';
 import { track } from '../telemetry/log';
+import { runOptimistic } from '../state/optimistic';
 import { confirmDeadline, confirmTitle } from './confirmView';
 import { refusalCode } from './logic';
 import { Button, Glass, liquidGlass } from './native';
@@ -41,17 +42,19 @@ export function ConfirmCard({
   const answer = (allow: boolean) => {
     if (busy) return;
     setBusy(allow ? 'allow' : 'deny');
-    fleet
-      .confirm(confirm.hostDevice, confirm.confirmId, allow)
-      .then(() =>
+    // The card goes at once; a refusal rolls it back with a Retry toast.
+    void runOptimistic({
+      key: `confirm:${confirm.confirmId}`,
+      patch: { hideConfirms: [confirm.confirmId] },
+      call: () => fleet.confirm(confirm.hostDevice, confirm.confirmId, allow),
+      onOk: () =>
         track('confirm_answered', {
           allow,
           over: 'socket',
           outcome: 'ok',
           code: null,
         }),
-      )
-      .catch((e: unknown) => {
+      onFail: (e) => {
         track('confirm_answered', {
           allow,
           over: 'socket',
@@ -59,8 +62,8 @@ export function ConfirmCard({
           code: refusalCode(e),
         });
         onError(e);
-      })
-      .finally(() => setBusy(null));
+      },
+    }).finally(() => setBusy(null));
   };
 
   const content = (
