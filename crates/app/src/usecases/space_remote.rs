@@ -371,6 +371,7 @@ impl Core {
             agent_session: None,
             sent_feedback: Vec::new(),
             git: None,
+            context: None,
             parent: None,
             account: me.account.clone(),
             created_at: now,

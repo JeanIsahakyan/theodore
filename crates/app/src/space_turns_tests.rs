@@ -1629,3 +1629,126 @@ async fn only_a_turn_ending_stamps_attention() {
     wait_until(|| space(&f, &s.id).status == SpaceStatus::Failed).await;
     wait_until(|| space(&f, &s.id).attention_at > ended.attention_at).await;
 }
+
+// ── context window ──────────────────────────────────────────────────────────
+
+fn compacted_notices(f: &Fixtures, id: &str) -> Vec<theodore_contract::ChatNotice> {
+    transcript(f, id)
+        .into_iter()
+        .filter_map(|m| m.notice)
+        .filter(|n| matches!(n, theodore_contract::ChatNotice::Compacted { .. }))
+        .collect()
+}
+
+#[tokio::test]
+async fn context_usage_and_a_compaction_reach_the_row_and_the_chat() {
+    let f = fixtures();
+    let (core, _recv, project) = started(&f).await;
+    let s = space_in_session(&f, &core, &project).await;
+    assert_eq!(space(&f, &s.id).context, None, "no usage reported yet");
+
+    let mut script = vec![
+        AgentEvent::Context {
+            used: Some(170_000),
+            window: Some(200_000),
+        },
+        AgentEvent::Compacted {
+            trigger: Some("auto".into()),
+            pre_tokens: Some(170_000),
+        },
+        AgentEvent::CompactSummary {
+            text: "x".repeat(8_000),
+        },
+        AgentEvent::Context {
+            used: Some(3_000),
+            window: None,
+        },
+    ];
+    script.extend(done("Carried on."));
+    f.agents.push_script(script);
+    let s = send(&f, &core, &s.id, "Keep going", None).await;
+    let s = idle(&f, &s.id).await;
+
+    let ctx = s.context.expect("the meter");
+    assert_eq!((ctx.used, ctx.window), (3_000, Some(200_000)));
+    assert_eq!(
+        compacted_notices(&f, &s.id),
+        vec![theodore_contract::ChatNotice::Compacted {
+            trigger: Some("auto".into()),
+            pre_tokens: Some(170_000),
+            summary: Some("x".repeat(8_000)),
+        }]
+    );
+}
+
+#[tokio::test]
+async fn a_turn_without_context_events_leaves_no_meter() {
+    let f = fixtures();
+    let (core, _recv, project) = started(&f).await;
+    let s = space_in_session(&f, &core, &project).await;
+    f.agents.push_script(in_session("s1", "ok"));
+    send(&f, &core, &s.id, "again", None).await;
+    let s = idle(&f, &s.id).await;
+    assert_eq!(s.context, None);
+    assert!(compacted_notices(&f, &s.id).is_empty());
+}
+
+#[tokio::test]
+async fn start_fresh_drops_the_session_and_the_summary_and_says_so() {
+    let f = fixtures();
+    let (core, _recv, project) = started(&f).await;
+    let s = space_in_session(&f, &core, &project).await;
+    assert!(s.agent_session.is_some());
+
+    let fresh = core.fresh_space_session(&s.id).await.unwrap();
+    assert_eq!(fresh.agent_session, None);
+    assert_eq!(fresh.handoff_summary, None);
+    assert_eq!(
+        compacted_notices(&f, &s.id),
+        vec![theodore_contract::ChatNotice::Compacted {
+            trigger: Some("fresh".into()),
+            pre_tokens: None,
+            summary: None,
+        }]
+    );
+
+    // The next turn doesn't resume the old session, and replays the chat.
+    f.agents.push_script(in_session("s2", "ok"));
+    send(&f, &core, &s.id, "Go on", None).await;
+    let req = f.agents.last_request().unwrap();
+    assert_eq!(req.resume, None);
+    assert!(
+        req.prompt.contains("Conversation so far:"),
+        "{}",
+        req.prompt
+    );
+    // The chat itself is untouched: its notice is not part of the prompt.
+    assert!(!req.prompt.contains("New agent session"), "{}", req.prompt);
+}
+
+#[tokio::test]
+async fn start_fresh_is_refused_on_an_archived_space() {
+    let f = fixtures();
+    let (core, _recv, project) = started(&f).await;
+    let s = space_in_session(&f, &core, &project).await;
+    core.archive_space(&s.id).await.unwrap();
+    assert!(core.fresh_space_session(&s.id).await.is_err());
+}
+
+#[tokio::test]
+async fn another_agent_taking_over_is_marked() {
+    let f = fixtures();
+    let (core, _recv, project) = started(&f).await;
+    let s = space_in_session(&f, &core, &project).await;
+    f.agents.push_script(done("Reviewed."));
+    send(&f, &core, &s.id, "Have a look", Some(AgentId::Gemini)).await;
+    idle(&f, &s.id).await;
+    assert_eq!(
+        compacted_notices(&f, &s.id),
+        vec![theodore_contract::ChatNotice::Compacted {
+            trigger: Some("handoff".into()),
+            pre_tokens: None,
+            summary: None,
+        }]
+    );
+}

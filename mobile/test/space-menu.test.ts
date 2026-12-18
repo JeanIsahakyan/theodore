@@ -66,9 +66,12 @@ describe('runSpaceMenuItem', () => {
   it('Archive runs the archive flow on that space', async () => {
     const archive = vi.fn(async () => true);
     const s = space();
-    await expect(runSpaceMenuItem('archive', s, { archive })).resolves.toBe(
-      true,
-    );
+    await expect(
+      runSpaceMenuItem('archive', s, {
+        archive,
+        compact: async () => false,
+      }),
+    ).resolves.toBe(true);
     expect(archive).toHaveBeenCalledWith(s);
   });
 });

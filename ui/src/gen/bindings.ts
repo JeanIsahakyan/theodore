@@ -132,6 +132,7 @@ export const commands = {
 	/**  The space page's poll of its PR's checks: one conditional fetch. */
 	refreshSpacePr: (space: string) => typedError<null, CommandError>(__TAURI_INVOKE("refresh_space_pr", { space })),
 	undoSpaceTurn: (space: string) => typedError<Space, CommandError>(__TAURI_INVOKE("undo_space_turn", { space })),
+	freshSpaceSession: (space: string) => typedError<Space, CommandError>(__TAURI_INVOKE("fresh_space_session", { space })),
 	rewindSpace: (req: RewindSpaceRequest) => typedError<Space, CommandError>(__TAURI_INVOKE("rewind_space", { req })),
 	revertSpaceFile: (req: RevertSpaceFileRequest) => typedError<Space, CommandError>(__TAURI_INVOKE("revert_space_file", { req })),
 	unarchiveSpace: (space: string) => typedError<Space, CommandError>(__TAURI_INVOKE("unarchive_space", { space })),
@@ -3284,6 +3285,12 @@ export type Space = {
 	 *  `None` until the first observation. Written only by the observer.
 	 */
 	git?: SpaceGit | null,
+	/**
+	 *  How full the agent's context window is (docs/spaces.md "Context
+	 *  window"): from the last request's usage. `None` until the agent
+	 *  reports one (Codex and Gemini report none).
+	 */
+	context?: SpaceContext | null,
 };
 
 export type SpaceAnswerItem = {
@@ -3335,6 +3342,15 @@ export type SpaceConfigView = {
 	repo_commands: RepoCommands | null,
 	/**  "Not now" was chosen for this space: repo commands are skipped. */
 	denied: boolean,
+};
+
+/**  The agent's context window, as of its last request. */
+export type SpaceContext = {
+	/**  Tokens the context holds. */
+	used: number,
+	/**  The model's window; `None` until the CLI says (its first result). */
+	window?: number | null,
+	at: number,
 };
 
 /**

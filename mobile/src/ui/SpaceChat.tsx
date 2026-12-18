@@ -18,9 +18,10 @@
  * `components/chat/long-press.tsx`).
  */
 import { memo, useEffect, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { LongPressMenu, Message, SentFiles, Shimmer } from '../components/chat';
 import { userText } from './SecretText';
+import { compactionDivider, type CompactionDivider } from './contextMeter';
 import { AttachmentChips } from '../components/chat/file-link';
 import { ChatMarkdown } from '../components/markdown';
 import type { ChatMessage, SpaceProgress } from '../fleet/contract';
@@ -266,6 +267,69 @@ function AgentReply({
   );
 }
 
+/**
+ * A compaction (docs/spaces.md "Context"): the history above stays, a line
+ * marks where the agent's context was summarized. With a summary a tap shows
+ * or hides it.
+ *
+ * ```text
+ * ───── Context compacted — earlier messages summarized ─────
+ *                     was 159k tokens
+ * ```
+ */
+export function CompactionRow({ d }: { d: CompactionDivider }) {
+  const p = usePalette();
+  const [open, setOpen] = useState(false);
+  const body = (
+    <View style={styles.divider}>
+      <View style={[styles.rule, { backgroundColor: p.border }]} />
+      <View style={styles.dividerLabel}>
+        <Text style={[styles.small, styles.center, { color: p.muted }]}>
+          {d.label}
+        </Text>
+        {d.was ? (
+          <Text style={[styles.small, styles.center, { color: p.muted }]}>
+            {d.was}
+          </Text>
+        ) : null}
+        {d.summary ? (
+          <Text style={[styles.small, styles.center, { color: p.accent }]}>
+            {open ? 'Hide summary' : 'Show summary'}
+          </Text>
+        ) : null}
+      </View>
+      <View style={[styles.rule, { backgroundColor: p.border }]} />
+    </View>
+  );
+  return (
+    <View accessibilityLabel={d.label}>
+      {d.summary ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ expanded: open }}
+          onPress={() => setOpen((o) => !o)}
+        >
+          {body}
+        </Pressable>
+      ) : (
+        body
+      )}
+      {open && d.summary ? (
+        <Text
+          selectable
+          style={[
+            styles.small,
+            styles.summary,
+            { color: p.text, backgroundColor: p.surfaceMuted },
+          ]}
+        >
+          {d.summary}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
 /** One stored message; re-renders only when it or its marks change. */
 export const MessageRow = memo(function MessageRow({
   m,
@@ -282,6 +346,8 @@ export const MessageRow = memo(function MessageRow({
   /** Approve / Revise, on the reply they act on. */
   actions: PlanProps | null;
 }) {
+  const divider = compactionDivider(m);
+  if (divider) return <CompactionRow d={divider} />;
   if (m.author.kind === 'me') return <UserBubble m={m} undone={undone} />;
   return (
     <AgentReply m={m} marks={{ undone, plan }} tagged={tagged} plan={actions} />
@@ -485,6 +551,16 @@ export function ProgressCard({ progress }: { progress: SpaceProgress }) {
 }
 
 const styles = StyleSheet.create({
+  divider: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  rule: { flex: 1, height: StyleSheet.hairlineWidth },
+  dividerLabel: {
+    flexShrink: 1,
+    maxWidth: '70%',
+    alignItems: 'center',
+    gap: 2,
+  },
+  center: { textAlign: 'center' },
+  summary: { marginTop: 8, padding: 10, borderRadius: 10, lineHeight: 18 },
   working: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   workingText: { flexShrink: 1, fontSize: 14 },
   small: { fontSize: 12 },

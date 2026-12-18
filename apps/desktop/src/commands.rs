@@ -920,6 +920,17 @@ pub async fn undo_space_turn(
 
 #[tauri::command]
 #[specta::specta]
+pub async fn fresh_space_session(
+    op: crate::op::Op,
+    space: String,
+    core: State<'_, Arc<dyn CoreApi>>,
+) -> Result<theodore_contract::Space, CommandError> {
+    op.run(async move { core.fresh_space_session(space).await })
+        .await
+}
+
+#[tauri::command]
+#[specta::specta]
 pub async fn rewind_space(
     op: crate::op::Op,
     req: theodore_contract::RewindSpaceRequest,

@@ -131,6 +131,8 @@ import {
 // Also used by the sidebar's row menu.
 export { archive };
 import { revertItems } from './SpaceRewind';
+import { ContextMeter } from './ContextRing';
+import { LONG_MESSAGE_WARNING, longMessageWarning } from './contextMeter';
 import {
   LogsDrawer,
   LogsToggle,
@@ -1478,6 +1480,14 @@ const SpaceComposer = observer(function SpaceComposer({
             </button>
           </span>
         )}
+        {longMessageWarning(space.context, text) && (
+          <span
+            role="status"
+            className="context-warning px-2 text-xs text-warning"
+          >
+            {LONG_MESSAGE_WARNING}
+          </span>
+        )}
         <Composer
           inputRef={input}
           value={text}
@@ -1529,6 +1539,7 @@ const SpaceComposer = observer(function SpaceComposer({
                   own({ agent: a, effort });
                 }}
               />
+              <ContextMeter context={space.context} />
               <ChipMenu
                 ariaLabel="Mode"
                 label={MODES.find((m) => m.id === mode)?.label ?? mode}

@@ -312,6 +312,22 @@ pub struct Space {
     /// `None` until the first observation. Written only by the observer.
     #[serde(default)]
     pub git: Option<SpaceGit>,
+    /// How full the agent's context window is (docs/spaces.md "Context
+    /// window"): from the last request's usage. `None` until the agent
+    /// reports one (Codex and Gemini report none).
+    #[serde(default)]
+    pub context: Option<SpaceContext>,
+}
+
+/// The agent's context window, as of its last request.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct SpaceContext {
+    /// Tokens the context holds.
+    pub used: u64,
+    /// The model's window; `None` until the CLI says (its first result).
+    #[serde(default)]
+    pub window: Option<u64>,
+    pub at: Millis,
 }
 
 /// Where in its life the space's branch is, derived from what git and the

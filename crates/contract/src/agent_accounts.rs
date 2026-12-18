@@ -91,6 +91,19 @@ pub enum ChatNotice {
         branch: String,
         base: String,
     },
+    /// The agent's context was shrunk (docs/spaces.md "Context window"):
+    /// the CLI summarized the earlier messages (`trigger`: `auto` or
+    /// `manual`), or the space started a fresh agent session seeded with a
+    /// summary (`fresh`, `handoff`). Only the agent's context shrinks; the
+    /// chat above stays. `summary`: what the CLI kept, when it says.
+    Compacted {
+        #[serde(default)]
+        trigger: Option<String>,
+        #[serde(default)]
+        pre_tokens: Option<u64>,
+        #[serde(default)]
+        summary: Option<String>,
+    },
 }
 
 /// A space waiting for usage limits to reset (docs/spaces.md "Usage

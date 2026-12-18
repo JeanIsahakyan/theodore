@@ -428,6 +428,8 @@ export const api = {
     call<null>('archive_space', { space }, quiet),
   shipSpace: (req: ShipSpaceRequest) => call<Space>('ship_space', { req }),
   undoSpaceTurn: (space: string) => call<Space>('undo_space_turn', { space }),
+  freshSpaceSession: (space: string) =>
+    call<Space>('fresh_space_session', { space }),
   /** Merge the space's PR: the host's default method, auto-merge when it
    *  can't merge yet (docs/spaces.md §3). */
   mergeSpace: (req: MergeSpaceRequest) =>

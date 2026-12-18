@@ -21,6 +21,7 @@ import { Md, rich } from '../highlight';
 import { MessageAttachments } from './attachments';
 import { RunIndicator, TurnEndMark } from './AgentMark';
 import { noticeText } from './agentLimit';
+import { formatTokens } from './space/contextMeter';
 import { AgentTag, Btn } from './bits';
 import { LiveText } from './RunLive';
 import { ToolCalls } from './ToolCalls';
@@ -247,6 +248,8 @@ export function UserBubble({
 export function NoticeRow({ id, notice }: { id: string; notice: ChatNotice }) {
   // Read once: "today" in the reset time is when the row was shown.
   const [now] = useState(() => Date.now());
+  if (notice.kind === 'compacted')
+    return <CompactedDivider id={id} notice={notice} now={now} />;
   return (
     <div
       data-msg={id}
@@ -255,6 +258,63 @@ export function NoticeRow({ id, notice }: { id: string; notice: ChatNotice }) {
       className="chat-notice flex justify-center px-4 text-center text-xs text-muted"
     >
       {noticeText(notice, now)}
+    </div>
+  );
+}
+
+/** A compaction (or a fresh session) as a divider: line, label, line. With a
+ *  summary the label opens it; the history above stays. */
+export function CompactedDivider({
+  id,
+  notice,
+  now,
+}: {
+  id: string;
+  notice: Extract<ChatNotice, { kind: 'compacted' }>;
+  now: number;
+}) {
+  const [open, setOpen] = useState(false);
+  const was =
+    notice.pre_tokens != null
+      ? `was ${formatTokens(notice.pre_tokens)} tokens`
+      : null;
+  const text = noticeText(notice, now);
+  const label = (
+    <>
+      {text}
+      {was && <span className="ml-1.5 opacity-70">· {was}</span>}
+    </>
+  );
+  return (
+    <div
+      data-msg={id}
+      data-variant="notice"
+      data-kind="compacted"
+      role="separator"
+      aria-label={was ? `${text} (${was})` : text}
+      className="chat-notice flex flex-col items-center gap-2 px-4 text-xs text-muted"
+    >
+      <div className="flex w-full items-center gap-3">
+        <span className="h-px flex-1 bg-separator" />
+        {notice.summary ? (
+          <button
+            type="button"
+            aria-expanded={open}
+            onClick={() => setOpen((o) => !o)}
+            className="rounded-full px-2 py-0.5 text-center hover:text-foreground"
+          >
+            {label} · {open ? 'Hide summary' : 'Show summary'}
+          </button>
+        ) : (
+          <span className="text-center">{label}</span>
+        )}
+        <span className="h-px flex-1 bg-separator" />
+      </div>
+      {open && notice.summary && (
+        <div className="rich w-full max-w-[760px] rounded-2xl bg-surface px-4 py-2 text-left text-sm text-foreground">
+          <Md text={notice.summary} />
+        </div>
+      )}
     </div>
   );
 }

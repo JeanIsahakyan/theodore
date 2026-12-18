@@ -94,6 +94,7 @@ import {
 import { subSpaceSummary } from '../ui/subSpaceTree';
 import { usePalette } from '../ui/theme';
 import { useArchive } from '../ui/useArchive';
+import { useCompact } from '../ui/useCompact';
 import { useLoadState } from '../ui/useLoadState';
 import { SpaceMenu } from './space-menu';
 import { SymbolImage, type SymbolName } from './symbol-image';
@@ -206,7 +207,11 @@ function SpaceItem({
   const summary = useMemo(() => subSpaceSummary(subs), [subs]);
   const source = useFleetState((s) => s.mirrors[space.space]?.space?.source);
   const badge = useMemo(() => sourceBadge(source), [source]);
-  const items = useMemo(() => spaceMenuItems(space, devices), [space, devices]);
+  const row = useFleetState((s) => s.mirrors[space.space]?.space);
+  const items = useMemo(
+    () => spaceMenuItems(space, devices, row),
+    [space, devices, row],
+  );
   const [hovered, setHovered] = useState(false);
   // Its computer offline (and known): its last state, dimmed.
   const online =
@@ -457,6 +462,7 @@ export function DrawerContent({
     offlineText: REFRESH_OFFLINE_TEXT,
   });
   const archive = useArchive('row_menu');
+  const compact = useCompact();
   // While the list shows: the computers' spaces stay current.
   useEffect(() => {
     const t = setInterval(
@@ -549,7 +555,9 @@ export function DrawerContent({
                 space={item}
                 active={path === href}
                 onPress={() => onNavigate(href)}
-                onMenu={(id) => void runSpaceMenuItem(id, item, { archive })}
+                onMenu={(id) =>
+                  void runSpaceMenuItem(id, item, { archive, compact })
+                }
               />
             </CollapsingRow>
           );

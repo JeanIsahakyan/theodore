@@ -64,6 +64,8 @@ import { Avatar, K } from './bits';
 import { projectLabel } from './Projects';
 import { startableDevices } from './fleet/fleet';
 import { refreshProjectTracked } from './project/freshness';
+import { compactNowRule, freshSessionRule } from './space/contextMeter';
+import { sendToSpace } from './space/send';
 import { markSpaceUnseen, spaceSeen } from './space/seen';
 import { Sparkles } from '@gravity-ui/icons';
 
@@ -529,6 +531,33 @@ export const CommandMenu = observer(function CommandMenu() {
                 label: 'Undo last turn',
                 icon: <ArrowUturnCcwLeft />,
                 run: () => void api.undoSpaceTurn(openSpace.id).catch(() => {}),
+              },
+            ]
+          : []),
+        ...(compactNowRule(openSpace).ok
+          ? [
+              {
+                group: 'This space',
+                label: 'Compact now',
+                icon: <ArrowUturnCcwLeft />,
+                run: () =>
+                  void sendToSpace(
+                    store,
+                    openSpace,
+                    { space: openSpace.id, text: '/compact' },
+                    { now: false, agent: openSpace.agent, attachments: [] },
+                  ).catch(() => {}),
+              },
+            ]
+          : []),
+        ...(freshSessionRule(openSpace).ok
+          ? [
+              {
+                group: 'This space',
+                label: 'Start fresh with summary',
+                icon: <ArrowUturnCcwLeft />,
+                run: () =>
+                  void api.freshSpaceSession(openSpace.id).catch(() => {}),
               },
             ]
           : []),
