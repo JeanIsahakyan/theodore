@@ -190,6 +190,7 @@ Failures are logged with a stable dotted `error.code`, plus context: `agent` and
 | Team | `team.network` (offline, a 5xx or 429: the cached state keeps applying; info), `team.plan_required` (`402 plan.limit_reached`), `team.no_org`, `team.personal_org`, `team.forbidden`, `team.last_owner`, `team.already_member`, `team.not_found` (an unknown member, invite or assignment), `team.refused` (any other cloud error), `team.protocol`, `team.unavailable`, `team.cache` (the org's files couldn't be written), `team.policy_blocked` (info: the org's policy refused a space start or a turn; docs/spaces.md "Org policy"). None signs anyone out |
 | Chat | `chat.failed` (an AI panel question whose run failed) |
 | Other | `skill.failed`, `app.not_found`, `app.invalid`, `app.internal`, `app.start_failed`, `app.offline_not_cached`, `app.offline` (offline and the project was never cloned), `panic` |
+| Desktop | A panic inside a macOS webview callback (e.g. `wry …/drag_drop.rs`: a drag whose pasteboard has no readable file list) aborts the app; fixed by wry ≥ 0.57.4 (native drag-drop stays off, `dragDropEnabled: false`). The panic hook still records it (`theodore::panic`). |
 | UI | `ui.uncaught`, `ui.unhandled_rejection`, `ui.render_crash` |
 
 A grouping run also logs `grouping done` (local file) with `duration_ms`, `first_group_ms`

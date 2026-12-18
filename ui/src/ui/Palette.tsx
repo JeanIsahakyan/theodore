@@ -55,6 +55,7 @@ import {
   snoozePrs,
 } from '../actions';
 import { api } from '../core/api';
+import { pinSpaceNow, unarchiveSpaceNow } from './space/optimisticActions';
 import { FEATURES } from '../features';
 import { useRootStore, useUi } from '../stores/context';
 import { toggleTheme } from '../stores/UiStore';
@@ -485,10 +486,7 @@ export const CommandMenu = observer(function CommandMenu() {
                     searchOnly: true,
                     label: `${sp.pinned ? 'Unpin' : 'Pin'} ${spaceTitle(sp)}`,
                     icon: sp.pinned ? <PinSlash /> : <Pin />,
-                    run: () =>
-                      void api
-                        .setSpacePinned({ space: sp.id, pinned: !sp.pinned })
-                        .catch(() => {}),
+                    run: () => void pinSpaceNow(store, sp),
                   },
                 ]),
             ...(canMarkUnread(sp, spaceSeen.get(sp.id))
@@ -569,8 +567,7 @@ export const CommandMenu = observer(function CommandMenu() {
                 group: 'This space',
                 label: 'Unarchive space',
                 icon: <ArrowUturnCcwLeft />,
-                run: () =>
-                  void api.unarchiveSpace(openSpace.id).catch(() => {}),
+                run: () => void unarchiveSpaceNow(store, openSpace),
               },
             ]
           : []),

@@ -1120,6 +1120,11 @@ turn start ──┴─▶ agent · model · mode · effort ─▶ check
   is reaped at once, even while something it started still holds its stdout
   (that gets 2 s, then is killed, `agent.stdout_held`); the turn ends as
   failed, never stays running on a zombie.
+- **A very long stream-json line** (a big tool result, file read or image)
+  is read whole up to 32 MB. Beyond that it is replaced by a valid event
+  that keeps `type`, `subtype`, `id`, `uuid` and `session_id` and says
+  `truncated: true`, so the parse never sees half a JSON line (logged as
+  `agent stdout line exceeded the 33554432-byte cap; truncated`).
 - **Resume** = send another message. The space keeps one agent session and
   each turn continues it (below), so the agent still has the files it read,
   the commands it ran and its todo list; a different agent picks up from the
@@ -1802,12 +1807,20 @@ prompt). `spaces_list` / `space_read` / `space_start` return each space's
 `model` and `effort`; the sub-space rows (desktop strip, the phone's tree)
 show the model.
 
-A child forks from the base, not from the parent, and its work stays on its
-own branch until the parent's agent merges it:
+A child forks from the parent's state, not from the base (2026-12-14, #346),
+and its work stays on its own branch until the parent's agent merges it:
 
 ```
+space_start {goal}   (the parent's turn)
+  S = the parent's worktree now, as one commit on its HEAD (`space_snapshot`:
+      HEAD plus uncommitted edits, a temporary index, no ref, same tree ─▶ same commit)
+  child worktree ─▶ S          child.base_sha = S  (its diff base: the fork point)
+  child.base = the project's base branch (what its PR is against; unchanged)
+  parent's agent sees: the child has what the parent has, uncommitted work too;
+                       not its conversation (the goal says everything)
+
 space_merge {child}   (own child · settled · same project · not shipped on its own)
-  from = child.shipped.head  (last merge)   or  child.base_sha  (first merge)
+  from = child.shipped.head  (last merge)   or  child.base_sha  (= S, first merge)
   to   = child.head_sha      (its last checkpoint)
   parent worktree now ─(temp index)─▶ ours, a commit no ref names
   git merge-tree --merge-base <from> <ours> <to> ─▶ merged tree
@@ -1817,6 +1830,23 @@ space_merge {child}   (own child · settled · same project · not shipped on it
                                file listed in `conflicts`, the agent resolves it
   child.shipped = {merged_into_parent, branch: parent's, head: <to>}, done_at = now
 ```
+
+Before 2026-12-14 a child forked from the base (`base_sha` = the base's tip):
+it lacked the parent's work, so nested work that depended on it couldn't
+build, and a PR from the child against the parent's branch showed the base's
+newer commits as the child's own. A parent whose worktree can't be
+snapshotted (a rebase or merge half done) can't start a child
+(`sub_spaces.failed`): finish or abort it first.
+
+| Child | Its diff and its merge are |
+| --- | --- |
+| forked from S | `S..head`: only its own turns, whatever the base did since |
+| a PR against the parent's branch (`set_base`) | its own change only, on top of the parent's commits |
+| a PR against the base | the parent's work and its own: the parent isn't in the base yet |
+
+Update from base (§6) moves a child's diff base onto the base's new tip, as
+for any space; its later merge back is then `<that tip>..head`, which holds the
+parent's earlier work too, identical on both sides, so it merges clean.
 
 | Merge | Brings |
 | --- | --- |
@@ -1829,7 +1859,7 @@ space_merge {child}   (own child · settled · same project · not shipped on it
 | `spaces_list {project?, include_done?}` | spaces here, not archived (and not shipped or merged unless `include_done`), newest first, ≤ 50: id, name, title, project, status, mode, agent, model, effort, turns, parent, `self` / `child` / `parent`, a mirror flagged `remote` | every space turn (a space hosted here for another device too) |
 | `space_read {space, messages?}` | any space here: goal, status, mode, progress steps, last messages (10, ≤ 50, each ≤ 4000 characters; `from` is `user`, the agent, or `space:<id>` for another space's message), the running turn's text so far, a waiting question (`ask` id), diff stat | same |
 | `space_ask {space, question}` | another space's answer, from its own agent's context (above): `answer`, `agent`, `model`, `how` (`fork` / `fresh`), `note`. ≤ 2 at once per asking space; gives up after `spaces.ask_timeout_secs` (default 180) | same, any mode, whatever `spaces.sub_spaces` says |
-| `space_start {goal, project?, mode?, agent?, model?, effort?, name?}` | a child: project default the caller's, mode default Edit, agent / model / effort default the caller's (above) | an Edit or Run turn, `spaces.sub_spaces` on |
+| `space_start {goal, project?, mode?, agent?, model?, effort?, name?, device?}` | a child, forked from this space's state (above): project default the caller's, mode default Edit, agent / model / effort default the caller's (above). With `device`, on another of the user's devices ("Sub-spaces on other devices") | an Edit or Run turn, `spaces.sub_spaces` on |
 | `space_send {space, message, mode?}` | a message to any other space here (a child or not), queued like yours while it runs, shown and told as from this space | same |
 | `space_wait {spaces, timeout_ms?}` | until one of the children settles, ≤ 10 min | every turn, `spaces.sub_spaces` on |
 | `space_stop {space}` | stop the turn of a sub-space under this one (a child, or a child's child) | an Edit or Run turn, `spaces.sub_spaces` on |
@@ -1905,6 +1935,64 @@ space_merge {child}   (own child · settled · same project · not shipped on it
   the `user` value (Settings → Spaces), else the default. The parent's
   project sets the depth and children limits, whichever project a child
   starts in; the asking space's sets the ask timeout.
+
+### Sub-spaces on other devices
+
+`space_start {goal, device}` starts a real sub-space on another of the
+user's computers (a stronger workstation for a heavy check, a slice of the
+work): forked from this space's state like a local child, listed under it,
+steered with the same `space_*` tools, merged back with `space_merge`. The
+`fleet_*` tools stay as the fleet's own view (docs/fleet.md "Agents use it
+too"): they reach the same space by its `rs_…` id, and `fleet_start_space`
+starts an unrelated space on a project's base, not a fork.
+
+```
+parent P (this computer)                                       device D
+space_start {device: D, goal}
+  S = snapshot of P's worktree (HEAD + edits)        ─ the same fork point as a local child
+  bundle S ^<base> ─▶ sealed for D ─▶ cloud blob     ─ only the commits D lacks, ≤ 20 MiB
+  start_space{attachments:[theodore-fork.bundle]} ─▶ D takes the bundle in under
+                                                      refs/theodore/fork/rs_…, starts on S
+  stub row rs_… here: remote, parent P, base_sha = S
+  ◀── D's mirrored rows: status, chat, head_sha ─── its turns
+space_wait / space_read / space_send / space_stop ─▶ the row here; send / stop go to D
+space_merge ─▶ read_file{@git-bundle/<from>} ─▶ D bundles from..head ─▶ imported here,
+               applied to P's worktree three-way, exactly as a local child's
+space_archive ─▶ D archives it (settled, merged here or force) ─▶ the row leaves P
+```
+
+| | Local child | Child on another device |
+| --- | --- | --- |
+| id | the space's | the fleet id `rs_…` (what D calls it too) |
+| parent | `Space::parent` on its row | `Space::parent` on its mirror row here; D lists it as hosted for this device |
+| fork point | `space_snapshot`, `base_sha` | the same commit, carried as a bundle; `base_sha` there and here |
+| status, chat | its own rows | D's mirrored rows (docs/fleet.md "One space UI: mirrored rows") |
+| diff stat in `space_read` | yes | no (the worktree is D's); its `head_sha` and messages are |
+| `space_merge` | `from..head` from the shared repo | `from..head` from a bundle D builds on request |
+| `space_archive` | Archive here | D's Archive, then this device forgets its copy; no `space_unarchive` here |
+| limits | `spaces.max_children`, `spaces.max_depth` | the same count (remote ones included), plus the fleet's 5 and depth 2 |
+
+- The bundle is the whole of what D gets of P's state: no remote, no push,
+  nothing needs to be on the host service. D must have the project (its id
+  or, for the default project, its name) and the base commits P's work builds
+  on: a bundle that doesn't fit is refused with `fleet.invalid` and no space
+  is made; fetch there and start again. A state over 20 MiB isn't sent.
+- Only a host that reads the bundle may be asked: D's Theodore must be
+  0.1.52 or newer (`DeviceInfo.app_version`), else `sub_spaces.device` says
+  so and nothing is sent. An older host would otherwise start the space on
+  the base and write the bundle into `.context/`.
+- The fork record (`space.fork:<rs_…>` in the local kv: parent, fork point,
+  D, last merge) is what keeps the child listed under P after a restart and
+  across the host's own rows, which never name P. It also holds the merge
+  mark: the host knows nothing of it, so a mirrored row never un-merges the
+  child (`done_at`, `shipped` are set over it).
+- A refusal from D reaches the agent as its code alone (`fleet.agent_unavailable`,
+  `fleet.invalid`, …), never D's words; the same gate as any remote start
+  (docs/fleet.md "Start a space on another device"). Not from a space hosted
+  here for another device, nor from a turn running for one: no trust passes
+  through it (`sub_spaces.hosted`).
+- Merge and archive wait for D to answer (≤ 90 s for a bundle) and say so
+  when it doesn't. A merge never changes anything on D.
 
 ---
 
@@ -2359,6 +2447,11 @@ adds:
   checked out. Branches and tags the agent made and never pushed are local to
   the cache: once `HEAD` leaves them, the next refresh may prune them (their
   commits stay reachable through the checkpoint refs). Push what must live.
+- Ship and Push read the remote branch's tip with a fetch into
+  `refs/theodore/remote/<b>`, never into `refs/heads/<b>`: the space's own
+  branch (or one the agent switched to) is checked out in a worktree, and git
+  refuses to fetch into a checked-out branch. The local mirror refresh skips
+  checked-out branches the same way.
 
 **`ship` stays, as the Ship button's own action.** The UI's Ship menu (Open PR,
 Push, Merge, Merge locally, Keep as branch) is a user action and is unchanged:
@@ -2814,6 +2907,11 @@ space page     composer ◌ 2 agents running · 2 sub-spaces, 1 running, 1 of 2 
                           Sub-spaces  ◌ Fix the flaky test  claude · Haiku 4.5 · Edit · 3 turns  running  ─▶ opens
                                       ✓ Update the docs     claude · Edit · 2 turns  merged  (muted, last)
 ```
+
+A sub-space on another device is the same row in the same place (its mirror
+row names its parent), with the device's name where a local one shows
+"here"; opening it is opening a mirrored space (docs/fleet.md "One space
+UI: mirrored rows"). Its host lists it as a space hosted for this device.
 
 What the parent's chat shows while its agent works with other spaces: one
 row per call, by the other space's name (from the store by id; the

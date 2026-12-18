@@ -557,8 +557,12 @@ idle code_intel.idle_minutes ─▶ shutdown ─▶ exit ─▶ kill after 5 s
   symbol.
 - A server sees one tree. Base files are served by the syntax layer; a second
   server on the base is started only when a question needs it.
-- A server that crashes is restarted once per session; a second crash marks
-  it failed for that worktree, and the syntax layer answers.
+- A server that crashes is restarted with a backoff (1 s, doubling, at most
+  30 s) on the next question; meanwhile the language is degraded (Not running)
+  and the syntax layer answers. After 5 crashes in one episode it is failed
+  for that worktree. A session that stayed up 60 s ends the episode. One
+  warning per episode (`lsp: server crashed; degraded…`); the per-crash
+  detail (`server output closed`, `exited: …`) is debug.
 - A request a server did not offer at `initialize` (taplo has no
   `workspace/symbol`) is not sent, and a "method not found" answer counts the
   same: the syntax layer answers, with no note about it.
@@ -762,8 +766,8 @@ C++  · 3 files      Grammar Installed   clangd Downloading
   | Off for reviews | only reviews' worktrees are open, and the reviews switch is off. With no space open, the page reads the project's checkout (a local folder), served like a review: servers start in a space |
   | Off in spaces | only spaces are open, and the spaces switch is off |
   | Warming up → Ready | started; reading this section starts what went idle |
-  | Not running | allowed, but `max_servers` is full (or a server crashed once and returns on the next question) |
-  | Failed | crashed twice in that worktree; not restarted |
+  | Not running | allowed, but `max_servers` is full (or a server crashed and returns after its backoff, degraded meanwhile) |
+  | Failed | crashed 5 times in one episode in that worktree; not restarted |
 - A server with nothing to fetch says why, and offers no Install:
 
   | State | Row | Under it |

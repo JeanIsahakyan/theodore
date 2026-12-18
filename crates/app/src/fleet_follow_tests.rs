@@ -1094,3 +1094,6 @@ async fn a_listed_space_not_followed_yet_is_followed_and_shown() {
             .any(|m| matches!(m, ClientMessage::Subscribe { space, .. } if space == "rs_gone"))
     );
 }
+
+#[path = "space_remote_tests.rs"]
+mod remote_origin;

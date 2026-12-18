@@ -110,6 +110,10 @@ pub(crate) struct Inner {
     /// waits for the poller's own tick instead of real time.
     #[cfg(test)]
     pub inbox_ticks: tokio::sync::watch::Sender<u64>,
+    /// Test hook: counts the turns whose trailing git observation is over,
+    /// so a test waits for it instead of real time.
+    #[cfg(test)]
+    pub turn_observed: tokio::sync::watch::Sender<u64>,
     /// A rate-limit episode is going: the warning was logged, and the next
     /// one waits for a host read that gets through.
     pub rate_episode: std::sync::atomic::AtomicBool,
@@ -239,6 +243,8 @@ impl Core {
             inbox_kick: std::sync::atomic::AtomicBool::new(false),
             #[cfg(test)]
             inbox_ticks: tokio::sync::watch::channel(0).0,
+            #[cfg(test)]
+            turn_observed: tokio::sync::watch::channel(0).0,
             rate_episode: std::sync::atomic::AtomicBool::new(false),
             reconciled: std::sync::Mutex::new(HashMap::new()),
             login: Mutex::new(None),

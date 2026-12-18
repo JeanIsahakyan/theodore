@@ -44,7 +44,7 @@
  * navigation drawer items (full pill, 56 dp, the active one tinted).
  */
 import { usePathname, type Href } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   Pressable,
   RefreshControl,
@@ -59,7 +59,12 @@ import type { ComputerSpaceView, SpaceView } from '../fleet/types';
 import { useServices } from '../services';
 import { useAuthState } from '../shell/AppProviders';
 import { computerSpaceHref, spaceHref } from '../shell/navigate';
+import Animated, {
+  useReducedMotion,
+  withTiming,
+} from 'react-native-reanimated';
 import { useFleetState } from '../state/fleet';
+import { useVisibleSpaces, useVisibleSubs } from '../state/optimistic';
 import {
   COMPUTERS_REFRESH_MS,
   computerSpaceDot,
@@ -198,7 +203,7 @@ function SpaceItem({
 }) {
   const p = usePalette();
   const devices = useFleetState((s) => s.devices);
-  const subs = useFleetState((s) => s.mirrors[space.space]?.subSpaces);
+  const subs = useVisibleSubs(space.space);
   const summary = useMemo(() => subSpaceSummary(subs), [subs]);
   const source = useFleetState((s) => s.mirrors[space.space]?.space?.source);
   const badge = useMemo(() => sourceBadge(source), [source]);
@@ -406,6 +411,33 @@ function AccountLine({ onPress }: { onPress: () => void }) {
   );
 }
 
+/**
+ * A row that collapses (height) and fades as it leaves the list (archived);
+ * with Reduce Motion on it just goes.
+ */
+function CollapsingRow({ children }: { children: ReactNode }) {
+  const reduce = useReducedMotion();
+  return (
+    <Animated.View
+      style={{ overflow: 'hidden' }}
+      exiting={reduce ? undefined : collapseOut}
+    >
+      {children}
+    </Animated.View>
+  );
+}
+
+const collapseOut = (v: { currentHeight: number }) => {
+  'worklet';
+  return {
+    initialValues: { opacity: 1, height: v.currentHeight },
+    animations: {
+      opacity: withTiming(0, { duration: 160 }),
+      height: withTiming(0, { duration: 220 }),
+    },
+  };
+};
+
 export function DrawerContent({
   onNavigate,
   edges = ['top', 'bottom', 'left'],
@@ -418,7 +450,7 @@ export function DrawerContent({
   const path = usePathname();
   const { fleet } = useServices();
   const accountsSheet = useSheet('accounts');
-  const spaces = useFleetState((s) => s.spaces);
+  const spaces = useVisibleSpaces();
   const computerSpaces = useFleetState((s) => s.computerSpaces);
   const refreshing = useFleetState((s) => s.refreshing);
   const refreshError = useFleetState((s) => s.refreshError);
@@ -518,14 +550,16 @@ export function DrawerContent({
           }
           const href = spaceHref(item.space);
           return (
-            <SpaceItem
-              space={item}
-              active={path === href}
-              onPress={() => onNavigate(href)}
-              onMenu={(id) =>
-                void runSpaceMenuItem(id, item, { archive, compact })
-              }
-            />
+            <CollapsingRow>
+              <SpaceItem
+                space={item}
+                active={path === href}
+                onPress={() => onNavigate(href)}
+                onMenu={(id) =>
+                  void runSpaceMenuItem(id, item, { archive, compact })
+                }
+              />
+            </CollapsingRow>
           );
         }}
         ListEmptyComponent={

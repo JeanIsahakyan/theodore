@@ -79,7 +79,11 @@ import {
   isCloud,
 } from '../fleet/cloud';
 import { CloudMachinePicker } from '../fleet/CloudMachinePicker';
-import { sendToSpace, stopSpace } from './send';
+import { sendToSpace } from './send';
+import {
+  stopSpaceNow as stopSpace,
+  unarchiveSpaceNow,
+} from './optimisticActions';
 import type { VirtualChatControl } from './VirtualChat';
 import { canSendNow } from './queue';
 import { attachTerminalMention, stripTerminalMention } from './terminalMention';
@@ -209,11 +213,11 @@ async function openGroupedReview(store: Store, ui: Ui, space: Space) {
   ui.go({ name: 'review', pr: res.pr });
 }
 
-export function unarchive(space: Pick<Space, 'id'>): Promise<void> {
-  return api
-    .unarchiveSpace(space.id)
-    .then(() => {})
-    .catch(() => {});
+export function unarchive(
+  store: Store,
+  space: Pick<Space, 'id'>,
+): Promise<void> {
+  return unarchiveSpaceNow(store, space);
 }
 
 export const SpacePage = observer(function SpacePage({ id }: { id: string }) {
@@ -345,7 +349,7 @@ export const SpacePage = observer(function SpacePage({ id }: { id: string }) {
           return;
         case 'archive':
           if (!running && !archived)
-            archive(ui, space, subsGoingAlong(store, space));
+            archive(store, space, subsGoingAlong(store, space));
           return;
         default:
           return false;
@@ -540,12 +544,12 @@ const NoSpace = observer(function NoSpace({ id }: { id: string }) {
 
 /** Unarchive the space, then the sub-spaces that were archived under it,
  *  nearest first (a child needs its parent's worktree base). */
-export async function unarchiveWithSubs(
+export function unarchiveWithSubs(
+  store: Store,
   space: Pick<Space, 'id'>,
   subs: Pick<Space, 'id'>[],
 ): Promise<void> {
-  await unarchive(space);
-  for (const s of subs) await unarchive(s);
+  return unarchiveSpaceNow(store, space, subs);
 }
 
 const ArchivedBanner = observer(function ArchivedBanner({
@@ -579,7 +583,7 @@ const ArchivedBanner = observer(function ArchivedBanner({
           isPending={busy}
           onPress={() => {
             setBusy(true);
-            void unarchive(space).finally(() => setBusy(false));
+            void unarchive(store, space).finally(() => setBusy(false));
           }}
         >
           <ArrowUturnCcwLeft className="size-3.5" />
@@ -594,7 +598,9 @@ const ArchivedBanner = observer(function ArchivedBanner({
           isPending={busy}
           onPress={() => {
             setBusy(true);
-            void unarchiveWithSubs(space, subs).finally(() => setBusy(false));
+            void unarchiveWithSubs(store, space, subs).finally(() =>
+              setBusy(false),
+            );
           }}
         >
           <ArrowUturnCcwLeft className="size-3.5" />
@@ -627,7 +633,6 @@ const SpaceHeader = observer(function SpaceHeader({
   onToggleChanges: () => void;
 }) {
   const store = useRootStore();
-  const ui = useUi();
   const running = space.status === 'running';
   const archived = space.status === 'archived';
   const remote = remoteOf(space);
@@ -707,7 +712,7 @@ const SpaceHeader = observer(function SpaceHeader({
             isIconOnly
             className="space-archive shrink-0"
             isDisabled={running || archived}
-            onPress={() => archive(ui, space, subsGoingAlong(store, space))}
+            onPress={() => archive(store, space, subsGoingAlong(store, space))}
           >
             <Archive className="size-4" />
           </Button>

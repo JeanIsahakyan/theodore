@@ -72,6 +72,36 @@ pub const REPLAY_MEMORY_MS: u64 = 10 * 60 * 1000;
 pub const MAX_DEPTH: u32 = 2;
 /// Most spaces one space may start.
 pub const MAX_CHILDREN: u32 = 5;
+/// The name of the attachment of a `start_space` that carries the parent's
+/// state as a git bundle (docs/fleet.md "Sub-spaces on another device"): a
+/// host that knows it takes the bundle in and starts the space on it, never
+/// writes it to `.context/`. No protocol bump: it rides the attachments of
+/// protocol 8, and only a host of at least [`FORK_MIN_APP_VERSION`] reads it.
+pub const FORK_BUNDLE_NAME: &str = "theodore-fork.bundle";
+/// The `path` prefix of a `read_file` that asks for a space's work as a git
+/// bundle instead of a file: `@git-bundle/<from sha>` is `from..head` of the
+/// space the host hosts for the origin (docs/fleet.md "Merging a remote
+/// sub-space back"). An older host answers `fleet.invalid` (no such file).
+pub const BUNDLE_PATH_PREFIX: &str = "@git-bundle/";
+/// The first app version whose host takes a [`FORK_BUNDLE_NAME`]
+/// attachment and a [`BUNDLE_PATH_PREFIX`] read; an origin starts a forked
+/// space only on a host at least this new.
+pub const FORK_MIN_APP_VERSION: &str = "0.1.52";
+
+/// Whether `app_version` (`0.1.52`, `0.1.52-staging.3`) is at least
+/// `min`, comparing the numeric `major.minor.patch` parts only.
+pub fn app_version_at_least(app_version: &str, min: &str) -> bool {
+    fn parts(v: &str) -> [u64; 3] {
+        let core = v.trim().trim_start_matches('v');
+        let core = core.split(['-', '+']).next().unwrap_or(core);
+        let mut out = [0u64; 3];
+        for (slot, p) in out.iter_mut().zip(core.split('.')) {
+            *slot = p.parse().unwrap_or(0);
+        }
+        out
+    }
+    parts(app_version) >= parts(min)
+}
 /// Events a hosting device keeps per space for replay.
 pub const DEVICE_JOURNAL: usize = 2000;
 /// Events the cloud keeps per space for late subscribers.
