@@ -2401,6 +2401,11 @@ adds:
   checked out. Branches and tags the agent made and never pushed are local to
   the cache: once `HEAD` leaves them, the next refresh may prune them (their
   commits stay reachable through the checkpoint refs). Push what must live.
+- Ship and Push read the remote branch's tip with a fetch into
+  `refs/theodore/remote/<b>`, never into `refs/heads/<b>`: the space's own
+  branch (or one the agent switched to) is checked out in a worktree, and git
+  refuses to fetch into a checked-out branch. The local mirror refresh skips
+  checked-out branches the same way.
 
 **`ship` stays, as the Ship button's own action.** The UI's Ship menu (Open PR,
 Push, Merge, Merge locally, Keep as branch) is a user action and is unchanged:

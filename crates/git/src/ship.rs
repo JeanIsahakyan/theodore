@@ -53,6 +53,14 @@ async fn is_ancestor(repo: &Path, askpass: &Path, ancestor: &Sha, of: &Sha) -> G
     }
 }
 
+/// Where the fetched tip of `refs/heads/<b>` is kept: outside `refs/heads`.
+fn remote_tip_ref(full: &str) -> String {
+    format!(
+        "refs/theodore/remote/{}",
+        full.strip_prefix("refs/heads/").unwrap_or(full)
+    )
+}
+
 pub(crate) fn stderr_of(out: &RawOutput) -> String {
     String::from_utf8_lossy(&out.stderr).trim().to_string()
 }
@@ -320,14 +328,22 @@ impl GitCli {
         else {
             return Ok(None);
         };
-        // Same mapping as the cache's own refresh (`+refs/heads/*`), so the
-        // tip's objects are here and nothing new is invented.
-        let refspec = format!("+{full}:{full}");
+        // Into a ref of Theodore's own, never `refs/heads/*`: the branch may
+        // be checked out in a space's worktree (the agent switched to it, or
+        // the space's own branch), and git refuses to fetch into one. The
+        // ref keeps the tip's objects from being collected.
+        let refspec = format!("+{full}:{}", remote_tip_ref(&full));
         let _repo = crate::locks::lock(repo).await;
         GitProc {
             cwd: repo,
             askpass: &askpass,
-            args: &["fetch", "--no-tags", remote, &refspec],
+            args: &[
+                "fetch",
+                "--no-tags",
+                "--no-write-fetch-head",
+                remote,
+                &refspec,
+            ],
             token: token.as_deref(),
             stdin: None,
         }

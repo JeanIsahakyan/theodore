@@ -243,7 +243,7 @@ impl GitCli {
 
     /// `^refs/heads/<b>` for every branch some worktree of the cache `dir`
     /// has checked out (negative refspecs). Best effort: none on failure.
-    async fn checked_out_branches(&self, dir: &Path, askpass: &Path) -> Vec<String> {
+    pub(crate) async fn checked_out_branches(&self, dir: &Path, askpass: &Path) -> Vec<String> {
         let listed = GitProc {
             cwd: dir,
             askpass,
