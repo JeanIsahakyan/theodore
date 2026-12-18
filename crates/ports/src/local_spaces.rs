@@ -59,6 +59,9 @@ pub struct LocalSpaceItem {
     pub relation: Option<String>,
     /// A mirror of a space running on another device.
     pub remote: bool,
+    /// The device it runs on, as pinned here (a remote sub-space).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub device: Option<String>,
     /// Shipped or merged.
     pub done: bool,
     pub updated_at: i64,
@@ -156,6 +159,11 @@ pub struct LocalSpaceStart {
     pub model: Option<String>,
     pub effort: Option<String>,
     pub name: Option<String>,
+    /// Another device of the user's, trusted here, to run it on (its id or
+    /// pinned name, as `fleet_devices` lists them): a sub-space there,
+    /// forked from this space's state (docs/spaces.md "Sub-spaces on other
+    /// devices"). `None`: this computer.
+    pub device: Option<String>,
 }
 
 /// One answer of `space_answer`, per question in order.

@@ -72,6 +72,7 @@ pub mod space_pr;
 pub mod space_questions;
 pub mod space_queue;
 pub mod space_redact;
+pub(crate) mod space_remote;
 pub mod space_restart;
 pub mod space_secrets;
 pub mod space_setup_assist;

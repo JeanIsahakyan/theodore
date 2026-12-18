@@ -103,7 +103,7 @@ fn upload_refusal(e: &BlobStoreError) -> Refusal {
 
 impl Core {
     /// The blob routes: the link's cloud and a current access token.
-    async fn fleet_blob_access(&self) -> Result<BlobAccess, Refusal> {
+    pub(crate) async fn fleet_blob_access(&self) -> Result<BlobAccess, Refusal> {
         let cloud_url = self
             .fleet()
             .link
@@ -186,6 +186,29 @@ impl Core {
             }
         }
         Ok(out)
+    }
+
+    /// Deletes fetched blobs from the cloud (best effort: nobody reads them
+    /// again).
+    pub(crate) async fn fleet_drop_blobs(&self, ids: &[String]) {
+        if let Ok(access) = self.fleet_blob_access().await {
+            for id in ids {
+                if let Err(e) = self.0.deps.fleet.delete_blob(&access, id).await {
+                    tracing::debug!(error.code = e.code(), "a fetched blob wasn't deleted");
+                }
+            }
+        }
+    }
+
+    /// One blob a reply named (`read_file`), fetched and opened with this
+    /// device's key; its sha-256, tags and size checked.
+    pub(crate) async fn fleet_fetch_blob(&self, r: &BlobRef) -> Result<Vec<u8>, Refusal> {
+        let access = self.fleet_blob_access().await?;
+        let key = self
+            .fleet_key()
+            .await
+            .map_err(|e| refuse(codes::INTERNAL, e.to_string()))?;
+        self.fleet_fetch_one(&access, key.seed(), r).await
     }
 
     async fn fleet_fetch_one(
@@ -395,6 +418,11 @@ impl Core {
                 "this space has no worktree on this device",
             ));
         }
+        // Not a file: the space's work as a git bundle (a sub-space merged
+        // back, docs/fleet.md "Merging a remote sub-space back").
+        if let Some(from) = path.strip_prefix(theodore_fleet_protocol::BUNDLE_PATH_PREFIX) {
+            return self.fleet_read_bundle(space, origin_key, from).await;
+        }
         let worktree = PathBuf::from(&space.worktree);
         let limit = max_bytes.min(MAX_READ_FILE_BYTES);
         let rel = path.to_string();
@@ -453,7 +481,7 @@ impl Core {
 
     /// Seals `bytes` for `recipient_key` and uploads every chunk; a failed
     /// chunk takes the whole blob down.
-    async fn fleet_upload(
+    pub(crate) async fn fleet_upload(
         &self,
         recipient_key: &str,
         name: &str,

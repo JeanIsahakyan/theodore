@@ -155,6 +155,21 @@ fn started_by(mem: &FleetMem, space: &str, caller: &str) -> bool {
     false
 }
 
+/// A device and project a start names, resolved (`Core::fleet_tool_target`).
+pub(crate) struct ToolTarget {
+    pub device_id: String,
+    pub project_id: String,
+    /// Spaces the caller started on other devices already.
+    pub children: usize,
+    pub offered: Vec<theodore_fleet_protocol::FleetAgentInfo>,
+    /// The host's Theodore version, as the cloud lists it.
+    pub app_version: String,
+    /// Its name as pinned here.
+    pub name: String,
+    /// Its key as pinned here.
+    pub public_key: String,
+}
+
 impl Core {
     /// The fleet tools are listed: the fleet is on and connected.
     pub fn fleet_tools_available(&self) -> bool {
@@ -225,29 +240,23 @@ impl Core {
             .collect())
     }
 
-    /// `fleet_start_space` from the agent of `caller` (a local space id),
-    /// whose turn runs in `turn`.
-    pub async fn fleet_tool_start(
+    /// The device and project a start on another device names, as the
+    /// agent may use them: a device pinned here (by id or a pinned name no
+    /// other has), a project of its by id (or, with `by_name`, by the
+    /// local project's name when its id isn't there), and how many spaces
+    /// `caller` has started already.
+    pub(crate) async fn fleet_tool_target(
         &self,
         caller: &str,
-        turn: SpaceMode,
         device: &str,
         project: &str,
-        goal: &str,
-        mode: &str,
-    ) -> Result<FleetToolSpace, SpaceToolError> {
-        self.fleet_tools_check()?;
-        self.fleet_tools_steer(caller, turn).await?;
-        let mode = parse_mode(mode)?;
-        if rank(mode) > rank(turn) {
-            return Err(refused(format!(
-                "{} is above this turn's mode ({}): a space starts others at most in its own",
-                mode_word(mode),
-                mode_word(turn)
-            )));
-        }
+        by_name: Option<&str>,
+    ) -> Result<ToolTarget, SpaceToolError> {
+        let project_ok = |id: &str, name: &str| {
+            id == project || (project.is_empty() && by_name.is_some_and(|n| n == name))
+        };
         let s = self.fleet_settings().await;
-        let (device_id, project_id, children, offered) = {
+        let found = {
             let mem = self.fleet();
             let me = mem.device_id.clone();
             let candidates: Vec<(&DeviceSummary, &TrustedDevice)> = mem
@@ -287,7 +296,7 @@ impl Core {
                 .info
                 .projects
                 .iter()
-                .find(|p| p.id == project && safe_project_id(&p.id))
+                .find(|p| project_ok(&p.id, &p.name) && safe_project_id(&p.id))
                 .ok_or_else(|| {
                     refused(format!(
                         "{} has no project {project:?}; fleet_devices lists their ids",
@@ -299,13 +308,49 @@ impl Core {
                 .values()
                 .filter(|o| o.started_by.as_deref() == Some(caller))
                 .count();
-            (
-                d.device_id.clone(),
-                p.id.clone(),
+            ToolTarget {
+                device_id: d.device_id.clone(),
+                project_id: p.id.clone(),
                 children,
-                d.info.agents.clone(),
-            )
+                offered: d.info.agents.clone(),
+                app_version: d.info.app_version.clone(),
+                name: pin.name.clone(),
+                public_key: pin.public_key.clone(),
+            }
         };
+        Ok(found)
+    }
+
+    /// `fleet_start_space` from the agent of `caller` (a local space id),
+    /// whose turn runs in `turn`.
+    pub async fn fleet_tool_start(
+        &self,
+        caller: &str,
+        turn: SpaceMode,
+        device: &str,
+        project: &str,
+        goal: &str,
+        mode: &str,
+    ) -> Result<FleetToolSpace, SpaceToolError> {
+        self.fleet_tools_check()?;
+        self.fleet_tools_steer(caller, turn).await?;
+        let mode = parse_mode(mode)?;
+        if rank(mode) > rank(turn) {
+            return Err(refused(format!(
+                "{} is above this turn's mode ({}): a space starts others at most in its own",
+                mode_word(mode),
+                mode_word(turn)
+            )));
+        }
+        let ToolTarget {
+            device_id,
+            project_id,
+            children,
+            offered,
+            ..
+        } = self
+            .fleet_tool_target(caller, device, project, None)
+            .await?;
         if children >= MAX_CHILDREN as usize {
             return Err(refused(format!(
                 "a space starts at most {MAX_CHILDREN} others"
@@ -329,6 +374,7 @@ impl Core {
                     model,
                     effort,
                     machine: None,
+                    ..Default::default()
                 }
             }
             Err(_) => RemotePick::default(),
