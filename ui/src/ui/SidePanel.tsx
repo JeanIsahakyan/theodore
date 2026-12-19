@@ -203,13 +203,16 @@ const LineAskBubble = observer(function LineAskBubble({
   return (
     <>
       {!asked && (
-        <UserBubble text={a.question} refs={<Ref a={a.anchor} pr={a.pr} />} />
+        <UserBubble
+          text={a.question}
+          refs={<Refs as={[a.anchor, ...(a.also ?? [])]} pr={a.pr} />}
+        />
       )}
       <ChatLive
         run={a.message ? askRunId(a.message) : null}
         agent={a.agent}
         tagged={tagged}
-        badges={<Ref a={a.anchor} pr={a.pr} />}
+        badges={<Refs as={[a.anchor, ...(a.also ?? [])]} pr={a.pr} />}
         className="line-ask"
         data={{ 'data-line-ask': askKey }}
         onRetry={() => {
@@ -221,16 +224,28 @@ const LineAskBubble = observer(function LineAskBubble({
   );
 });
 
-/** `name.ts:12` (or `:10-14` for a range): the file name, not the path —
- *  the chip shares narrow rows; the full path is in the tooltip. */
+/** `name.ts:L12 (new)` (or `:L10–L14 (new)` for a range): the file name,
+ *  not the path — the chip shares narrow rows; the full path is in the
+ *  tooltip. A range from one side to the other reads `old L3–new L5`. */
 function refLabel(a: Anchor): string {
-  return `${a.path.slice(a.path.lastIndexOf('/') + 1)}:${lineRange(a)}`;
+  return `${a.path.slice(a.path.lastIndexOf('/') + 1)}:${lineRange(a)} (${sideLabel(a)})`;
 }
 
+const sideLabel = (a: Anchor): string =>
+  a.start_side != null && a.start_side !== a.side
+    ? `${a.start_side}→${a.side}`
+    : a.side;
+
 const lineRange = (a: Anchor): string =>
-  a.start_line != null && a.start_line !== a.line
-    ? `${a.start_line}-${a.line}`
-    : `${a.line}`;
+  a.start_line != null &&
+  (a.start_line !== a.line || (a.start_side ?? a.side) !== a.side)
+    ? `L${a.start_line}–L${a.line}`
+    : `L${a.line}`;
+
+const NO_REFS: readonly Anchor[] = [];
+
+const refKey = (a: Anchor): string =>
+  `${a.path}:${a.start_side ?? a.side}${a.start_line ?? a.line}-${a.side}${a.line}`;
 
 /** Lines of a snippet shown before "+N more"; the AI gets them all. */
 const SNIPPET_LINES = 8;
@@ -267,6 +282,17 @@ const LineSnippet = observer(function LineSnippet({
   );
 });
 
+/** Several anchors as chips, side by side. */
+function Refs({ as, pr }: { as: readonly Anchor[]; pr: PrId }) {
+  return (
+    <>
+      {as.map((a, i) => (
+        <Ref key={i} a={a} pr={pr} />
+      ))}
+    </>
+  );
+}
+
 /** An anchor as a file:line chip. With `pr` (the chat's chips) a click
  *  shows the line in the diff; elsewhere it only orients. With `onRemove`
  *  it has a ×. Capped to its container's width — a long path truncates
@@ -297,7 +323,6 @@ function Ref({
     <>
       <FileCode className="size-3.5 shrink-0" />
       <span className="min-w-0 truncate">{label}</span>
-      {a.side === 'old' && <span className="shrink-0 opacity-70">old</span>}
     </>
   );
   return (
@@ -308,7 +333,7 @@ function Ref({
         title={
           hover.active
             ? undefined
-            : `${a.path}:${lineRange(a)}${a.side === 'old' ? ' (old side)' : ''}`
+            : `${a.path}:${lineRange(a)} (${sideLabel(a)})`
         }
       >
         {pr ? (
@@ -1160,7 +1185,8 @@ const AiComposer = observer(function AiComposer({
   const { pending, answered, lineAsks } = pendingView(store, pr);
   // The diff line the next question is about (a line's AI button), and its
   // ask for the caret.
-  const lineRef = store.ephemeral.lineRefs.get(pr) ?? null;
+  const lineRefs = store.ephemeral.lineRefs.get(pr) ?? NO_REFS;
+  const lineRef = lineRefs[0] ?? null;
   const composerFocus =
     store.ephemeral.composerFocus?.pr === pr
       ? store.ephemeral.composerFocus.seq
@@ -1233,15 +1259,17 @@ const AiComposer = observer(function AiComposer({
         skills.find((s) => s.id === name) ?? matchSkills(skills, t)?.[0];
       void runSkill(store, pr, skill?.id ?? name, chatAgent ? [chatAgent] : []);
     } else if (lineRef) {
-      // About a line: its own status on the line, its own bubble here.
+      // About lines: its own status on the first, its own bubble here.
+      const also = lineRefs.slice(1);
       if (lineAskRunning(store, pr, lineRef)) {
         // One question per line at a time: show the running one, keep this.
-        void askAboutLine(store, { pr, anchor: lineRef, question: t });
+        void askAboutLine(store, { pr, anchor: lineRef, also, question: t });
         return;
       }
       void askAboutLine(store, {
         pr,
         anchor: lineRef,
+        also,
         question: t,
         picked: chatAgent,
         attachments: files.ids.length ? files.ids : null,
@@ -1274,7 +1302,7 @@ const AiComposer = observer(function AiComposer({
         label="Ask the agent"
         placeholder={
           lineRef
-            ? `Ask about ${refLabel(lineRef)}`
+            ? `Ask about ${refLabel(lineRef)}${lineRefs.length > 1 ? ` and ${lineRefs.length - 1} more` : ''}`
             : 'Ask about the code, or / to run a skill'
         }
         requireText
@@ -1300,21 +1328,31 @@ const AiComposer = observer(function AiComposer({
         strip={
           lineRef && (
             <div className="line-ref flex w-full flex-col gap-1 px-3 pb-1">
-              <Ref
-                a={lineRef}
-                pr={pr}
-                onRemove={() => {
-                  store.ephemeral.clearLineRef(pr);
-                  inputRef.current?.focus();
-                }}
-              />
-              <LineSnippet pr={pr} a={lineRef} />
+              {lineRefs.map((a) => (
+                <div
+                  key={refKey(a)}
+                  className="flex w-full flex-col gap-1"
+                  data-ref={refKey(a)}
+                >
+                  <Ref
+                    a={a}
+                    pr={pr}
+                    onRemove={() => {
+                      store.ephemeral.removeLineRef(pr, a);
+                      inputRef.current?.focus();
+                    }}
+                  />
+                  <LineSnippet pr={pr} a={a} />
+                </div>
+              ))}
             </div>
           )
         }
         // Backspace in an empty box takes the line chip back out.
         onEmptyBackspace={
-          lineRef ? () => store.ephemeral.clearLineRef(pr) : undefined
+          lineRef
+            ? () => store.ephemeral.removeLineRef(pr, lineRefs.at(-1)!)
+            : undefined
         }
         chips={<AgentChip value={chatAgent} onChange={onAgent} />}
       />

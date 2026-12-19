@@ -286,7 +286,9 @@ describe('Stop with several runs going', () => {
     const asked = [
       ...m.host.querySelectorAll('.chat-log [data-variant="user"]'),
     ].find((el) => el.textContent?.includes('what does this do?'));
-    expect(asked?.querySelector('.ref')?.textContent).toContain('a.ts:3');
+    expect(asked?.querySelector('.ref')?.textContent).toContain(
+      'a.ts:L3 (new)',
+    );
     await act(async () => composerButton('Stop')!.click());
     await settle();
     expect(transport.calls.find((c) => c.cmd === 'cancel_run')).toMatchObject({

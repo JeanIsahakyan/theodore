@@ -337,22 +337,116 @@ export function lineAskRunning(
 
 /** A line's AI button: nothing is asked yet. The AI panel opens with the
  *  line as a chip in its composer, the caret in the box — the question is
- *  the user's to type. Another line replaces the chip; the same line only
- *  refocuses. A line whose question still runs brings that one into view
- *  instead, as asking again would. */
+ *  the user's to type. Another line is attached next to it (several ranges
+ *  go with one question); the same line only refocuses. A line whose
+ *  question still runs brings that one into view instead, as asking again
+ *  would.
+ *
+ *  `extend` (shift-click): the range from where the last plain click was
+ *  to this line replaces the newest chip — on the same file and side only.
+ *  Across files or sides there is no range: the line starts a new one. */
 export function referenceLine(
   store: RootStore,
   pr: PrId,
   anchor: Anchor,
+  { extend = false }: { extend?: boolean } = {},
 ): void {
   store.ui.toggleAside(true);
-  if (lineAskRunning(store, pr, anchor)) {
+  if (!extend && lineAskRunning(store, pr, anchor)) {
     const key = lineAskKey(pr, anchor.path, anchor.side, anchor.line);
     store.ephemeral.focusAsk(pr, store.ephemeral.lineAsks.get(key)!.message);
     return;
   }
-  store.ephemeral.setLineRef(pr, anchor);
+  const pivot = store.ephemeral.rangePivots.get(pr);
+  if (
+    extend &&
+    pivot &&
+    pivot.path === anchor.path &&
+    pivot.side === anchor.side &&
+    (store.ephemeral.lineRefs.get(pr)?.length ?? 0) > 0
+  ) {
+    store.ephemeral.replaceLastLineRef(pr, rangeAnchor(anchor, pivot.line));
+  } else {
+    store.ephemeral.addLineRef(pr, anchor);
+    store.ephemeral.rangePivots.set(pr, {
+      path: anchor.path,
+      side: anchor.side,
+      line: anchor.line,
+    });
+  }
   store.ephemeral.focusComposer(pr);
+}
+
+/** `anchor`'s line and `from` as one range on `anchor`'s side. */
+export function rangeAnchor(anchor: Anchor, from: number): Anchor {
+  const lo = Math.min(from, anchor.line);
+  const hi = Math.max(from, anchor.line);
+  return {
+    ...anchor,
+    line: hi,
+    start_line: lo === hi ? null : lo,
+    start_side: lo === hi ? null : anchor.side,
+  };
+}
+
+/** Moves the end of the range being picked to `anchor` (a drag along the
+ *  gutter, Shift+↑/↓). The caret stays where it is (`focusComposer` is the
+ *  caller's, once the drag ends). With no range started on this file and side, the
+ *  range starts at `from` (where the drag began). */
+export function dragLineRange(
+  store: RootStore,
+  pr: PrId,
+  from: Anchor,
+  to: Anchor,
+): void {
+  if (from.path !== to.path || from.side !== to.side) return;
+  store.ui.toggleAside(true);
+  const range = rangeAnchor(to, from.line);
+  const pivot = store.ephemeral.rangePivots.get(pr);
+  if (
+    pivot &&
+    pivot.path === from.path &&
+    pivot.side === from.side &&
+    pivot.line === from.line &&
+    (store.ephemeral.lineRefs.get(pr)?.length ?? 0) > 0
+  ) {
+    store.ephemeral.replaceLastLineRef(pr, range);
+  } else {
+    store.ephemeral.addLineRef(pr, range);
+    store.ephemeral.rangePivots.set(pr, {
+      path: from.path,
+      side: from.side,
+      line: from.line,
+    });
+  }
+}
+
+/** Shift+↑/↓ on the line `cur`, moving to `next`: the newest range grows or
+ *  shrinks when `cur` is one of its ends (the other end stays), else a new
+ *  range starts at `cur`. */
+export function extendLineRange(
+  store: RootStore,
+  pr: PrId,
+  cur: Anchor,
+  next: Anchor,
+): void {
+  store.ui.toggleAside(true);
+  const last = store.ephemeral.lineRefs.get(pr)?.at(-1);
+  // The newest range, when it is on this file and side only.
+  const mine =
+    last &&
+    last.path === cur.path &&
+    last.side === cur.side &&
+    (last.start_side ?? last.side) === last.side
+      ? last
+      : null;
+  const lo = mine ? (mine.start_line ?? mine.line) : cur.line;
+  const grow = mine != null && (cur.line === mine.line || cur.line === lo);
+  // The end that isn't the focused one stays.
+  const pivot = grow && cur.line === lo ? mine.line : grow ? lo : cur.line;
+  const range = rangeAnchor(next, pivot);
+  if (grow) store.ephemeral.replaceLastLineRef(pr, range);
+  else store.ephemeral.addLineRef(pr, range);
 }
 
 /** A file:line chip: the diff shows that line. In the narrow layout the
@@ -371,12 +465,15 @@ export async function askAboutLine(
   {
     pr,
     anchor,
+    also = [],
     question,
     picked = null,
     attachments = null,
   }: {
     pr: PrId;
     anchor: Anchor;
+    /** More ranges asked about together with `anchor`. */
+    also?: Anchor[];
     question: string;
     /** The composer's agent; `null`: core's default. */
     picked?: AgentId | null;
@@ -393,6 +490,7 @@ export async function askAboutLine(
   store.ephemeral.setLineAsk(key, {
     pr,
     anchor,
+    also,
     question,
     agent: picked ?? chatAgentGuess(store),
     picked,
@@ -414,6 +512,7 @@ export async function askAboutLine(
       pr,
       question,
       about: anchor,
+      ...(also.length ? { also } : {}),
       group: null,
       agent: picked,
       ...(attachments?.length ? { attachments } : {}),

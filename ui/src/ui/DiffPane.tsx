@@ -84,7 +84,7 @@ import {
   setFileViewed,
 } from '../actions';
 import { useRootStore, useUi } from '../stores/context';
-import { hunkAnchor } from './diffSelection';
+import { hunkAnchor, refLines } from './diffSelection';
 import { lineAskKey, type LineAsk } from '../stores/EphemeralStore';
 import type { ModelRows } from '../sync/types';
 import { Btn, Spinner } from './bits';
@@ -111,6 +111,7 @@ import { nextReviewableGroup } from './review/groups';
 import { diffFiles, isCollapsed, showsOnlyOutliers } from './review/hunks';
 import { InterdiffPanel } from './review/InterdiffPanel';
 import { useWhitespace } from './review/useWhitespace';
+import { useRangePick } from './useRangePick';
 import { hiddenWhitespaceCount, hideWhitespace } from './review/whitespace';
 import { interdiffByHunk, interdiffView } from './review/interdiff';
 import { SymbolPeek, type SymbolPeekTarget } from './SymbolPeek';
@@ -408,6 +409,8 @@ export const DiffPane = observer(function DiffPane({
     }),
     [setComposer, diffPaths, findHunk, askAi, fileItems],
   );
+  // Ranges of lines for the AI panel: a drag along the gutter, Shift+↑/↓.
+  const rangePick = useRangePick(pr, rev.head, askAi);
   const baselineGone = useRef(onBaselineGone);
   baselineGone.current = onBaselineGone;
   const [interdiffEntries, setInterdiffEntries] = useState<
@@ -597,6 +600,8 @@ export const DiffPane = observer(function DiffPane({
         onScroll={(e) => ui.setReviewScroll(pr, e.currentTarget.scrollTop)}
         // `pt-5`: a file header's `-top-5` pins it past this padding.
         className="diff min-w-0 overflow-auto bg-background px-6 pb-20 pt-5"
+        onMouseDown={rangePick.onMouseDown}
+        onKeyDown={rangePick.onKeyDown}
       >
         <CodeHoverHost pr={pr} rev={rev.head} root={mainRef} />
         {splitDowngraded && (
@@ -1407,6 +1412,10 @@ function FileBlockInner({
 }) {
   countRender('FileBlock');
   const store = useRootStore();
+  // Lines in a range the AI panel's question is about: one set per file,
+  // so only this file's hunks re-render when a range changes.
+  const refs = store.ephemeral.lineRefs.get(pr);
+  const selected = useMemo(() => refLines(file, refs), [file, refs]);
   // Which hunks' preceding gap is fully revealed (#52) — just enough lifted
   // from `ContextGap` for `HunkComponent` to drop its now-redundant header
   // hint; the reveal mechanics themselves stay local to `ContextGap`.
@@ -1821,6 +1830,7 @@ function FileBlockInner({
                   setFocusHunk={setFocusHunk}
                   composer={slices.composer}
                   peek={slices.peek}
+                  selected={selected}
                   actions={actions}
                   gapFullyRevealed={!!gapFullyRevealed[h.id]}
                 />
@@ -1861,6 +1871,9 @@ interface HunkProps {
   composer: ComposerState | null;
   /** Only set when the symbol peek is on one of this hunk's lines. */
   peek: SymbolPeekTarget | null;
+  /** The lines of this file in a range attached to the AI panel's
+   *  question (highlighted); `null` when none is. */
+  selected: ReadonlySet<DiffLine> | null;
   actions: LineActions;
   /** The gap just above this hunk (if any) is fully revealed, so its own
    *  header hint (#52) would just repeat what's now visible above it. */
@@ -1877,6 +1890,7 @@ const BARE_SLICE = {
   composer: null,
   composerCode: '',
   peek: null,
+  selected: false,
 };
 
 /** The head-side code a suggestion on the composer's line or range would
@@ -1901,7 +1915,7 @@ function suggestionCode(lines: readonly DiffLine[], c: ComposerState): string {
  *  the per-line indexes — the hunk observes them, the line just renders. */
 function lineSlice(
   store: ReturnType<typeof useRootStore>,
-  { pr, path, h, composer, peek, actions }: HunkProps,
+  { pr, path, h, composer, peek, selected, actions }: HunkProps,
   l: DiffLine,
 ) {
   const a = anchorSide(l);
@@ -1925,6 +1939,7 @@ function lineSlice(
         ? store.ephemeral.lineAskAt(pr, path, a.side, a.line)
         : undefined,
     composer: composerHere,
+    selected: selected?.has(l) ?? false,
     composerCode: composerHere ? suggestionCode(h.lines, composerHere) : '',
     peek:
       peek &&
@@ -2226,6 +2241,8 @@ interface LineProps {
   composerCode: string;
   /** Only set when the symbol peek is pinned to this very line. */
   peek: SymbolPeekTarget | null;
+  /** The line is in a range attached to the AI panel's question. */
+  selected: boolean;
   actions: LineActions;
 }
 
@@ -2248,6 +2265,7 @@ const Line = memo(function Line(props: LineProps) {
     composer,
     composerCode,
     peek,
+    selected,
     actions,
   } = props;
   const store = useRootStore();
@@ -2258,7 +2276,8 @@ const Line = memo(function Line(props: LineProps) {
   return (
     <>
       <div
-        className={`ln t-${l.kind}${lineAsk?.status === 'asking' ? ' ln-asking' : ''}`}
+        className={`ln t-${l.kind}${lineAsk?.status === 'asking' ? ' ln-asking' : ''}${selected ? ' ln-ref' : ''}`}
+        tabIndex={actions.askAi ? -1 : undefined}
         // For the hover (`CodeHoverHost`): head-side lines only.
         data-path={l.new_no != null ? path : undefined}
         data-line={l.new_no ?? undefined}
@@ -2349,7 +2368,9 @@ const Line = memo(function Line(props: LineProps) {
                   size="sm"
                   aria-label="ask AI about this line"
                   className="h-5 min-w-5 w-5 rounded-xl text-xs"
-                  onPress={() => referenceLine(store, pr, anchor)}
+                  onPress={(e) =>
+                    referenceLine(store, pr, anchor, { extend: e.shiftKey })
+                  }
                 >
                   <Sparkles className="size-3" />
                 </Button>

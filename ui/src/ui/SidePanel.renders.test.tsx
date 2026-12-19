@@ -124,7 +124,7 @@ describe('a long thread', () => {
   it('keeps its chips: a reply shows where it points, and a click jumps', async () => {
     await open(3);
     const chip = m!.host.querySelector('[data-msg="a2"] .ref-jump');
-    expect(chip?.textContent).toContain('a.ts:3');
+    expect(chip?.textContent).toContain('a.ts:L3 (new)');
   });
 });
 

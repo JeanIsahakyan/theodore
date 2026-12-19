@@ -121,7 +121,12 @@ impl Core {
             pr: req.pr.clone(),
             author: Author::Me,
             text: req.question.clone(),
-            refs: req.about.clone().into_iter().collect(),
+            refs: req
+                .about
+                .iter()
+                .chain(req.also.iter().flatten())
+                .cloned()
+                .collect(),
             at: now,
             failed: None,
             from_tasks: vec![],
@@ -198,8 +203,14 @@ impl Core {
         });
         // The PR, the selected lines and the group go with the question
         // (issue #309): the anchor alone is only the message's chip.
+        let about: Vec<_> = req
+            .about
+            .iter()
+            .chain(req.also.iter().flatten())
+            .cloned()
+            .collect();
         let context = self
-            .ask_context(&req.pr, req.about.as_ref(), req.group.as_deref())
+            .ask_context(&req.pr, &about, req.group.as_deref())
             .await;
         let prompt = ask_prompt(&req.question, &context);
         let core = self.clone();
