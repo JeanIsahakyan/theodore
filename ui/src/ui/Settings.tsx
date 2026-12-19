@@ -85,7 +85,7 @@ import { isHostOn, isLinearOn } from './settings/labs';
 import { LabsPage } from './settings/LabsPage';
 import { SpacesSettingsPage } from './settings/SpacesSettingsPage';
 import { pauseWarning, runningAgents } from './shell/islandUpdate';
-import { HINTS_KEY, hintsShown } from './commands';
+import { HINTS_KEY, NOTICES_KEY, hintsShown, noticesMode } from './commands';
 
 const AGENTS: AgentId[] = ['claude', 'codex', 'gemini'];
 export const AI_KEYS = [
@@ -882,6 +882,49 @@ const AgentModelRow = observer(function AgentModelRow({
   );
 });
 
+/** Appearance → "Show notifications": the pill in the bottom-left corner
+ *  stays out of sight until you hover it, or is always shown. */
+const NotificationsSetting = observer(function NotificationsSetting() {
+  const store = useRootStore();
+  const mode = noticesMode(store);
+  return (
+    <section className="flex flex-col gap-2">
+      <Typography.Heading level={6}>Notifications</Typography.Heading>
+      <Card
+        variant="secondary"
+        className="notices-setting flex flex-row items-center gap-3 p-4"
+      >
+        <span className="flex flex-1 flex-col">
+          <span className="text-sm">Show notifications</span>
+          <span className="text-xs text-muted">
+            On hover keeps a small dot in the bottom-left corner until you point
+            at it.
+          </span>
+        </span>
+        <ToggleButtonGroup
+          size="sm"
+          selectionMode="single"
+          disallowEmptySelection
+          aria-label="Show notifications"
+          selectedKeys={new Set([mode])}
+          onSelectionChange={(keys) => {
+            const v = [...keys][0];
+            if (v) setSetting(store, 'user', NOTICES_KEY, String(v));
+          }}
+        >
+          <ToggleButton id="hover" className="whitespace-nowrap">
+            On hover
+          </ToggleButton>
+          <ToggleButton id="always" className="whitespace-nowrap">
+            <ToggleButtonGroup.Separator />
+            Always
+          </ToggleButton>
+        </ToggleButtonGroup>
+      </Card>
+    </section>
+  );
+});
+
 /** Appearance → "Show keyboard hints": the key strip under each page, off
  *  by default; the sheet (⌘/) lists every shortcut either way. */
 const KeyboardHintsSetting = observer(function KeyboardHintsSetting() {
@@ -1205,6 +1248,7 @@ export const SettingsPage = observer(function SettingsPage({
               <Typography.Heading level={6}>Theme</Typography.Heading>
               <ThemePicker />
             </section>
+            <NotificationsSetting />
             <KeyboardHintsSetting />
           </>
         ) : page === 'agents' ? (
