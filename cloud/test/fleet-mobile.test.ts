@@ -3,7 +3,11 @@
 // the one-shot HTTP request.
 import { describe, expect, it } from 'vitest';
 import type { Delegation, RemoteAsk, SignedEnvelope } from '../src/gen/fleet';
-import { PUSH_PER_MINUTE, REQUEST_WINDOW_MS } from '../src/fleet/limits';
+import {
+  PUSH_PER_MINUTE,
+  RATE_BURST,
+  REQUEST_WINDOW_MS,
+} from '../src/fleet/limits';
 import {
   Harness,
   info,
@@ -237,6 +241,21 @@ describe('push tokens', () => {
     );
     expect(errors(phone)).toEqual(Array(4).fill('fleet.bad_message'));
     expect(tokens(h)).toEqual([{ device_id: phone.id, token: TOKEN }]);
+  });
+
+  it('a phone registering in a loop keeps its other messages', async () => {
+    const { h, phone } = await setup();
+    const push = { type: 'register_push', provider: 'expo' } as const;
+    for (let i = 0; i < RATE_BURST + 50; i++)
+      await phone.send({ ...push, token: TOKEN });
+    expect(errors(phone)).toEqual([]);
+    // Still answered, not dropped.
+    await phone.send({ type: 'subscribe', space: 'rs_none', since: 0 });
+    expect(errors(phone)).toEqual(['fleet.not_yours']);
+    expect(tokens(h)).toEqual([{ device_id: phone.id, token: TOKEN }]);
+    // Signing out still clears the token.
+    await phone.send({ ...push, token: '' });
+    expect(tokens(h)).toEqual([]);
   });
 
   it('is for phones only', async () => {

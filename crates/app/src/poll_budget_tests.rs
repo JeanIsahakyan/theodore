@@ -292,10 +292,12 @@ async fn the_inbox_waits_for_the_reset_after_a_limit() {
         .push_changed_since(Err(HostError::RateLimited { reset_at: reset }));
     let (core, _recv) = Core::start(f.deps());
     let calls = || f.host.changed_since_calls.load(Ordering::SeqCst);
-    inbox_until(&core, || {
-        calls() == 1 && core.0.host_health.lock().unwrap().1 == Some(reset)
-    })
-    .await;
+    // Not `host_health`: the start-up inbox refresh succeeds concurrently
+    // and may clear the reset there. The poller's own wait is what counts,
+    // and a finished pass after the one call means it has set it.
+    inbox_until(&core, || calls() == 1 && inbox_ticks(&core) > 0).await;
+    let asked = inbox_ticks(&core);
+    inbox_until(&core, || inbox_ticks(&core) > asked).await;
 
     for _ in 0..8 {
         advance_inbox(&core, &f, 30_000).await;

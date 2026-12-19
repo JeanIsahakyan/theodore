@@ -277,6 +277,7 @@ impl Core {
 
     /// Stops following `space`: its rows here go, the cloud stops sending.
     pub(crate) async fn fleet_forget_followed(&self, space: &str) -> AppResult<()> {
+        let _writing = self.0.fleet.follow_lock.lock().await;
         let store = self.0.deps.store.clone();
         let key = space_chat_key(space).0;
         let chat =
@@ -300,7 +301,6 @@ impl Core {
             data: None,
         });
         self.apply(actions).await?;
-        self.fleet().outbound.remove(space);
         let store = self.0.deps.store.clone();
         let key = follow_key(space);
         let forgot = forgot_key(space);
@@ -309,6 +309,7 @@ impl Core {
             store.kv_set(&key, &serde_json::Value::Null)
         })
         .await;
+        self.fleet().outbound.remove(space);
         self.fleet_send_msg(ClientMessage::Unsubscribe {
             space: space.to_string(),
         });

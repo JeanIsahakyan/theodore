@@ -2011,7 +2011,16 @@ impl Core {
 
     /// Sends event `seq` of hosted space `remote`, signed as its host.
     pub(super) async fn fleet_send_event(&self, remote: &str, seq: u64, event: RemoteSpaceEvent) {
-        let Some(me) = self.fleet().device_id.clone() else {
+        let me = {
+            let mem = self.fleet();
+            // Offline, the link drops it anyway; before the space's replay,
+            // the replay sends it, in order (`replay_pending`).
+            if !mem.connected || mem.replay_pending.contains(remote) {
+                return;
+            }
+            mem.device_id.clone()
+        };
+        let Some(me) = me else {
             return;
         };
         let key = match self.fleet_key().await {
@@ -2074,6 +2083,9 @@ impl Core {
                 tracing::debug!(%remote, "not replayed: the cloud doesn't know this hosted space");
                 continue;
             };
+            // Only this task journals events, so none can slip between the
+            // read below and the live ones that follow it.
+            self.fleet().replay_pending.remove(&remote);
             // Archived here, listed by the cloud (a hub reset made it again
             // from an older build's hello): nothing to replay, and a fresh
             // `stopped` once, so the cloud and its followers let it go.
@@ -2115,6 +2127,8 @@ impl Core {
                 .await;
             }
         }
+        #[cfg(test)]
+        self.0.fleet.replays.send_modify(|n| *n += 1);
     }
 }
 

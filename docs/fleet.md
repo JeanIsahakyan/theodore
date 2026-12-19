@@ -865,6 +865,10 @@ was down, refused while it was out of its quota); the whole journal goes
 again only to a cloud that lost its storage ("Hub reset"), and then no
 more than the cloud would keep.
 
+Until a space's replay has run, its new events are only journaled: the
+cloud drops any seq at or below `last_seq`, so a live one sent first would
+lose everything in between.
+
 | Space | Event |
 | --- | --- |
 | hosting starts | `started` |
