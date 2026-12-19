@@ -343,6 +343,9 @@ pub(crate) struct Claimed {
     /// From an `mcp` device, and it edits or runs: a person here says yes
     /// before it runs (`fleet_confirm_wait`).
     pub confirm: bool,
+    /// When the request reached this device: what its handling is timed
+    /// from (`fleet_run`'s `fleet request handled`).
+    pub received: std::time::Instant,
 }
 
 /// A request waiting for a person here (`FleetMem::confirms`).
@@ -383,6 +386,11 @@ pub(crate) enum LiveStep {
 
 #[derive(Default)]
 pub(crate) struct FleetMem {
+    /// `fleet.settings` as last read or saved: the request path reads them
+    /// three times, and each read is a trip through the one store
+    /// connection, which is busiest exactly when the machine is. Only
+    /// `fleet_save_settings` changes the stored value, and it replaces this.
+    pub settings: Option<FleetSettings>,
     pub link: Option<Link>,
     pub connected: bool,
     pub device_id: Option<String>,
@@ -550,6 +558,9 @@ impl Core {
     // ── settings ────────────────────────────────────────────────────────
 
     pub(crate) async fn fleet_settings(&self) -> FleetSettings {
+        if let Some(s) = self.fleet().settings.clone() {
+            return s;
+        }
         let store = self.0.deps.store.clone();
         let mut s: FleetSettings = tokio::task::spawn_blocking(move || store.kv_get(SETTINGS_KEY))
             .await
@@ -562,6 +573,7 @@ impl Core {
         for t in &mut s.trusted_devices {
             t.name = pin_name(&t.name);
         }
+        self.fleet().settings = Some(s.clone());
         s
     }
 
@@ -572,6 +584,7 @@ impl Core {
         tokio::task::spawn_blocking(move || store.kv_set(SETTINGS_KEY, &value))
             .await
             .map_err(AppError::join)??;
+        self.fleet().settings = Some(s.clone());
         Ok(())
     }
 

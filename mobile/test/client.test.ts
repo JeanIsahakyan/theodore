@@ -2320,6 +2320,45 @@ describe('any space on a host (sub-spaces)', () => {
     expect((await read).messages).toHaveLength(1);
   });
 
+  it('a slow read is asked once more, and the first answer still counts', async () => {
+    const { client, sock } = await connectedWithHost();
+    const read = client.readSpace(HOST, CHILD);
+    await waitFor(() => sock.of('request').length === 1, 'request');
+    const first = lastRequest(sock);
+    // Silent past the wait ─▶ the same read goes out a second time.
+    await waitFor(() => sock.of('request').length === 2, 'the retry', 600);
+    const second = open(
+      sock.of('request')[1]!.envelope,
+      myKey.publicKey,
+      'request',
+    ) as RemoteRequest;
+    expect(second.req_id).not.toBe(first.req_id);
+    expect(second.op).toEqual(first.op);
+    // The busy host answers the first one late: that settles the read.
+    sock.deliver({
+      type: 'reply',
+      envelope: await reply(first, { outcome: 'ok', value: readValue }),
+    });
+    expect((await read).messages).toHaveLength(1);
+    expect(sock.of('request')).toHaveLength(2);
+  });
+
+  it('a read nobody answers fails after one retry, saying it timed out', async () => {
+    const { client, sock } = await connectedWithHost();
+    const read = client.readSpace(HOST, CHILD);
+    await expect(read).rejects.toThrow(/didn't answer in time/);
+    expect(sock.of('request')).toHaveLength(2);
+  });
+
+  it('a send that times out is never sent again', async () => {
+    const { client, sock, space } = await runningSpace();
+    const before = sock.of('request').length;
+    await expect(client.send(space, 'hello')).rejects.toThrow(
+      /didn't answer in time/,
+    );
+    expect(sock.of('request').length).toBe(before + 1);
+  });
+
   it('reads a space by its local id with a signed read_space, shape-checked', async () => {
     const { client, sock } = await connectedWithHost();
     const read = client.readSpace(HOST, CHILD);
@@ -2404,7 +2443,8 @@ describe('any space on a host (sub-spaces)', () => {
     await expect(client.readSpace(HOST, 'not a space id')).rejects.toThrow(
       /not a space id/,
     );
-    expect(sock.of('request')).toHaveLength(3);
+    // (the silent read went out twice: one retry)
+    expect(sock.of('request')).toHaveLength(4);
     await expect(client.readSpace(OTHER, CHILD)).rejects.toThrow(
       /isn't trusted/,
     );

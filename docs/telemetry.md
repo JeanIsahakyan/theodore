@@ -216,6 +216,30 @@ While it lasts, the pollers make no host calls and the UI says when refreshing
 resumes (docs/plan.md §6.6.1). A quota that is merely low (< 10 % left) only
 slows background refresh and logs nothing.
 
+### The fleet host: why a phone timed out
+
+A computer that answers another device's request (docs/fleet.md "This
+device as the target") logs one line per request, after the reply is sent:
+
+| Event | Level | Fields |
+|---|---|---|
+| `fleet request handled` | info (local file) | `req_id`, `op`, `queued_ms` (request arrived → handler starts: the gate, the claim's round trip through the cloud, the store writes), `run_ms` (the handler), `total_ms`, `reply_bytes`, `code` (a refusal's) |
+| `a fleet request was slow or its reply is big` | warn, `error.code=fleet.slow_request` | the same; `total_ms ≥ 3000` or `reply_bytes ≥ 96 KiB` |
+
+Read it with the phone's and the cloud's side of the same request:
+
+```
+phone  fleet request failed  (op, ms≈15000, fleet.timeout)
+cloud  fleet request routed ─▶ fleet reply (ms) / fleet reply slow or undelivered
+host   fleet request handled (queued_ms ─ run_ms ─ reply_bytes)
+```
+
+`queued_ms` large ─▶ the machine was busy before the handler ran (store
+connection, blocking pool, CPU); `run_ms` large ─▶ the handler itself (a
+big list, git); `reply_bytes` near 128 KiB ─▶ a big space, already cut.
+A `list_spaces` or `read_space` still running after 10 s is answered
+`fleet.busy`, so the phone sees a refusal instead of a silence.
+
 ## What a flow logs
 
 Info for each state change (the local file), warn with `error.code` for each failure (also remote).
@@ -392,6 +416,9 @@ lists ids, kinds, codes and numbers, nothing a person wrote.
 | `fleet disconnected` | info | the same ids, `by` (`device` with its `close_code`; `cloud` with `code` and `close_code`), `phase` | yes |
 | `fleet device adopted` | info | the same ids, `previous` (earlier ids taken over), `spaces` (moved to the new id; docs/fleet.md "A device id changes") | yes |
 | `fleet request` | info | `op`, `via` (`ws`, `http`), `outcome` (`routed`, `refused`, `error`), `code`, `origin_kind`, `ms` | yes |
+| `fleet reply` | info | `user_id`, `op`, `ms` (routed → replied: what the target took), `outcome` (`ok`, `err`), `delivered`, `reply_bytes` | no |
+| `fleet reply slow or undelivered` | warn | the same, with `code`: `fleet.slow_reply` (the target took ≥ 5 s; the phone waits 15 s) or `fleet.reply_undelivered` (the origin was offline; kept for its next welcome) | yes |
+| `fleet reply not routed` | warn | `user_id`, `code` (`fleet.reply_unmatched`), `reason` (`no such request`: usually a reply after the request's 2 min window) | yes |
 | `push sent` | info | `provider` (`expo`), `kind` (`ask`, `finished`, `confirm`), `sent`, `ok`, `unregistered`, `failed` | yes |
 | `push failed` | warn / error | `provider`, `count`, `status` or the exception | yes |
 | `telemetry relayed` | info | `service`, `records`, `dropped`, `signed_in`, `forwarded` | yes |

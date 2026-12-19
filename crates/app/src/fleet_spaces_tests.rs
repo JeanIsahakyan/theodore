@@ -1076,6 +1076,72 @@ async fn list_spaces_lists_top_level_spaces_paged_and_read_space_names_the_sub_s
     assert_eq!(err_code(bad), codes::INVALID);
 }
 
+/// A chat of `n` message pairs, each reply `chars` long, stored as a long
+/// space's would be.
+fn long_chat(f: &Fixtures, space: &str, n: usize, chars: usize) {
+    use theodore_ports::{NewAction, SyncActionCode};
+    let pr = crate::usecases::spaces::space_chat_key(space).0;
+    let actions = (0..n * 2)
+        .map(|i| NewAction {
+            model: models::CHAT_MESSAGE.into(),
+            model_id: format!("long-{i}"),
+            action: SyncActionCode::I,
+            data: Some(serde_json::json!({
+                "id": format!("long-{i}"),
+                "pr": pr,
+                "author": if i % 2 == 0 { serde_json::json!({"kind": "me"}) }
+                          else { serde_json::json!({"kind": "agent", "agent": "claude"}) },
+                "text": format!("{i}: {}", "word ".repeat(chars / 5)),
+                "refs": [],
+                "at": 2_000_000 + i as i64,
+            })),
+        })
+        .collect();
+    f.store.apply(actions).unwrap();
+}
+
+/// A space with 600 turns (1 200 messages of ~6 KB) reads as its latest
+/// messages only, in a reply that stays under the value cap: the phone's
+/// 15 s wait is never spent on the size of the chat.
+#[tokio::test]
+async fn read_space_of_a_600_turn_space_replies_with_the_latest_messages_within_the_cap() {
+    use theodore_fleet_protocol::REPLY_VALUE_MAX_BYTES;
+    let f = fixtures();
+    let h = host(&f, DeviceKind::Desktop, SpaceMode::Edit).await;
+    let big = own_space(&f, &h, "A long conversation", SpaceMode::Edit).await;
+    long_chat(&f, &big.id, 600, 6_000);
+    let started = std::time::Instant::now();
+    let read = ok_value(
+        run(
+            &f,
+            &h.key,
+            RemoteOp::ReadSpace {
+                space: big.id.clone(),
+                messages: Some(50),
+            },
+        )
+        .await,
+    );
+    let took = started.elapsed();
+    let messages = read["messages"].as_array().unwrap();
+    // The reply is cut to fit (oldest messages first), never the newest.
+    assert!(
+        !messages.is_empty() && messages.len() <= 50,
+        "{}",
+        messages.len()
+    );
+    // The newest ones, oldest first.
+    assert!(
+        messages.last().unwrap()["text"]
+            .as_str()
+            .unwrap()
+            .starts_with("1199: ")
+    );
+    let bytes = serde_json::to_string(&read).unwrap().len();
+    assert!(bytes < REPLY_VALUE_MAX_BYTES, "{bytes} bytes");
+    assert!(took < std::time::Duration::from_secs(5), "{took:?}");
+}
+
 #[tokio::test]
 async fn list_spaces_names_the_fleet_id_of_a_space_hosted_here() {
     let f = fixtures();

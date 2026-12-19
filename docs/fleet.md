@@ -633,6 +633,32 @@ request ─▶ the gate above (pin, target_key, fresh, accept_remote, claim)
      the last spaces or files, then the longest texts cut first)
 ```
 
+**A busy computer.** The phone waits 15 s for a reply. The host works on
+a machine that may be at load 40 (builds in many spaces), where each request
+passes the gate, a claim round trip and a few store writes before its
+handler runs, all behind one store connection. What keeps that inside the
+wait, and what says so when it isn't:
+
+```
+phone ─ read_space / list_spaces ─▶ 15 s, nothing ─▶ asks once more, takes
+                                                      whichever reply lands
+                                                      first (30 s in all)
+                                   ─▶ still nothing ─▶ "<computer> is slow to
+                                                       respond" (the cloud
+                                                       says offline ─▶
+                                                       "Can't reach")
+host  settings read once, kept in memory (no store trip per check)
+      list_spaces / read_space: ≤ 10 s, then `fleet.busy` (a refusal the
+        phone shows), not silence; the diff stat of a read ≤ 4 s, else omitted
+      each request logs queued_ms / run_ms / reply_bytes (docs/telemetry.md
+        "The fleet host: why a phone timed out"); warn past 3 s or 96 KiB
+cloud logs how long each target took to reply and a reply it couldn't deliver
+```
+
+Only `read_space` and `list_spaces` are asked again: a send, stop or answer
+is never sent twice. The protocol is unchanged: `fleet.busy` is an existing
+code, and an older phone shows it as a refusal.
+
 | Op | Counts as | Does | Value |
 | --- | --- | --- | --- |
 | `list_spaces {project?, cursor?, limit?}` | Ask | one page of the top-level spaces here not archived nor done, newest first ("Listing a computer, paged") | `{note, spaces, truncated, next_cursor?}`: compact rows; a space hosted here for the fleet also carries its `fleet_space` (`rs_` id) |

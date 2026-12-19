@@ -62,6 +62,40 @@ use crate::usecases::spaces::space_chat_key;
 /// A refusal: code and words for the origin.
 pub(crate) type Refusal = (&'static str, String);
 
+/// A `list_spaces` or `read_space` still running after this is answered
+/// `fleet.busy` (the phone waits 15 s, then asks once more).
+const READ_DEADLINE: std::time::Duration = std::time::Duration::from_secs(10);
+/// A request handled slower than this (arrival to handler done) is logged
+/// as a warning.
+const SLOW_REQUEST_MS: u64 = 3_000;
+/// A reply bigger than this is logged as a warning (a frame is capped at
+/// `MAX_FRAME_BYTES`, a value at `REPLY_VALUE_MAX_BYTES`).
+const BIG_REPLY_BYTES: usize = 96 * 1024;
+
+/// `work`, or `fleet.busy` once `deadline` passes: the asker is still
+/// waiting then, and a refusal it can show beats a silence it can't tell
+/// from an offline computer.
+async fn bounded_read<T>(
+    deadline: std::time::Duration,
+    work: impl std::future::Future<Output = Result<T, Refusal>>,
+) -> Result<T, Refusal> {
+    match tokio::time::timeout(deadline, work).await {
+        Ok(outcome) => outcome,
+        Err(_) => Err(refuse(
+            codes::BUSY,
+            "this computer is too busy to read that right now: try again in a moment",
+        )),
+    }
+}
+
+/// The wire name of an op (`read_space`), for logs.
+fn op_name(op: &RemoteOp) -> String {
+    serde_json::to_value(op)
+        .ok()
+        .and_then(|v| v.get("op").and_then(Value::as_str).map(str::to_string))
+        .unwrap_or_else(|| "unknown".into())
+}
+
 fn refuse(code: &'static str, message: impl Into<String>) -> Refusal {
     (code, message.into())
 }
@@ -386,6 +420,7 @@ impl Core {
 
     /// A request from the cloud: through the gate, then claimed.
     pub(crate) async fn fleet_on_request(&self, envelope: SignedEnvelope) {
+        let received = std::time::Instant::now();
         let peeked = match envelope.peek() {
             Ok(r) => r,
             Err(e) => {
@@ -393,7 +428,7 @@ impl Core {
                 return;
             }
         };
-        match self.fleet_gate(&envelope, &peeked).await {
+        match self.fleet_gate(&envelope, &peeked, received).await {
             Ok(claimed) => {
                 let req_id = claimed.req.req_id.clone();
                 let generation = {
@@ -419,6 +454,7 @@ impl Core {
         &self,
         envelope: &SignedEnvelope,
         peeked: &RemoteRequest,
+        received: std::time::Instant,
     ) -> Result<Claimed, Refusal> {
         let me = self.fleet().device_id.clone();
         if me.as_deref() != Some(peeked.target_device.as_str()) {
@@ -541,6 +577,7 @@ impl Core {
             key: pinned.public_key.clone(),
             mode,
             confirm,
+            received,
         })
     }
 
@@ -1032,13 +1069,70 @@ impl Core {
             person,
         };
         let req = c.req;
+        // Time from the request's arrival to the handler: the gate, the
+        // claim's round trip and the store writes before it.
+        let queued_ms = c.received.elapsed().as_millis() as u64;
+        let ran = std::time::Instant::now();
         let outcome = match checked {
             Err(refusal) => Err(refusal),
-            Ok(()) => self.fleet_run_op(&req, c.mode, from).await,
+            Ok(()) => self.fleet_run_op_bounded(&req, c.mode, from).await,
         };
+        let run_ms = ran.elapsed().as_millis() as u64;
         // A start's slot goes either way: hosted now, or not at all.
         self.fleet().release(req.op.space(), &req.req_id);
+        self.fleet_log_handled(&req, queued_ms, run_ms, &outcome);
         self.fleet_reply(req, outcome).await;
+    }
+
+    /// `fleet_run_op`, but a read that outlasts [`READ_DEADLINE`] on a
+    /// machine too busy to serve it is answered `fleet.busy` while the
+    /// asker still waits, instead of in silence after it gave up.
+    async fn fleet_run_op_bounded(
+        &self,
+        req: &RemoteRequest,
+        mode: Option<FleetMode>,
+        from: RemoteQueued,
+    ) -> Result<serde_json::Value, Refusal> {
+        let read = matches!(
+            req.op,
+            RemoteOp::ListSpaces { .. } | RemoteOp::ReadSpace { .. }
+        );
+        if !read {
+            return self.fleet_run_op(req, mode, from).await;
+        }
+        bounded_read(READ_DEADLINE, self.fleet_run_op(req, mode, from)).await
+    }
+
+    /// One line per handled request (docs/telemetry.md "Fleet host"): how
+    /// long it sat before the handler, how long the handler took, how big
+    /// the reply is. A warning past [`SLOW_REQUEST_MS`] or
+    /// [`BIG_REPLY_BYTES`]: those are the requests a phone times out on.
+    fn fleet_log_handled(
+        &self,
+        req: &RemoteRequest,
+        queued_ms: u64,
+        run_ms: u64,
+        outcome: &Result<serde_json::Value, Refusal>,
+    ) {
+        let op = op_name(&req.op);
+        let reply_bytes = match outcome {
+            Ok(v) => serde_json::to_string(v).map_or(0, |t| t.len()),
+            Err((_, m)) => m.len(),
+        };
+        let total_ms = queued_ms + run_ms;
+        let code = outcome.as_ref().err().map(|(c, _)| *c).unwrap_or("");
+        if total_ms >= SLOW_REQUEST_MS || reply_bytes >= BIG_REPLY_BYTES {
+            tracing::warn!(
+                req_id = %req.req_id, op = %op, queued_ms, run_ms, total_ms, reply_bytes, code,
+                error.code = "fleet.slow_request",
+                "a fleet request was slow or its reply is big"
+            );
+        } else {
+            tracing::info!(
+                req_id = %req.req_id, op = %op, queued_ms, run_ms, total_ms, reply_bytes, code,
+                "fleet request handled"
+            );
+        }
     }
 
     async fn fleet_run_op(
@@ -2094,5 +2188,24 @@ mod replay_tests {
         );
         // A short journal goes whole.
         assert_eq!(replay_set(events[..20].to_vec()).len(), 20);
+    }
+
+    #[tokio::test]
+    async fn a_slow_read_is_answered_busy_and_a_quick_one_passes() {
+        use std::time::Duration;
+        let slow = bounded_read(Duration::from_millis(20), async {
+            tokio::time::sleep(Duration::from_secs(30)).await;
+            Ok::<_, Refusal>(1)
+        })
+        .await;
+        assert_eq!(slow.unwrap_err().0, codes::BUSY);
+        let quick = bounded_read(Duration::from_secs(5), async { Ok::<_, Refusal>(2) }).await;
+        assert_eq!(quick.unwrap(), 2);
+        // A refusal of the read itself is passed on, not turned into busy.
+        let refused = bounded_read(Duration::from_secs(5), async {
+            Err::<u8, _>(refuse(codes::INVALID, "x"))
+        })
+        .await;
+        assert_eq!(refused.unwrap_err().0, codes::INVALID);
     }
 }

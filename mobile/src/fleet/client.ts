@@ -1768,7 +1768,8 @@ export function createFleetClient(
         // Each computer within its own bound: one whose request never
         // settles (a sign or a send that hangs) can't hold this listing,
         // nor every one after it (`listing` is shared).
-        const hostBound = t.replyWaitMs + 1_000;
+        // (a slow list is asked once more: two waits)
+        const hostBound = 2 * t.replyWaitMs + 1_000;
         await Promise.all(
           online.map(async (d) => {
             try {
@@ -2278,9 +2279,34 @@ export function createFleetClient(
       );
     });
 
+  /** Reads that change nothing: asked once more when the first is slow. */
+  const idempotent = (op: RemoteOp): boolean =>
+    op.op === 'read_space' || op.op === 'list_spaces';
+
   const steerOn = async (host: string, op: RemoteOp): Promise<unknown> => {
-    const { answer, reqId } = await request(host, op, false);
-    const a = await within(answer, t.replyWaitMs, reqId);
+    const first = await request(host, op, false);
+    let a = await within(first.answer, t.replyWaitMs, first.reqId);
+    if (a.kind === 'timeout' && idempotent(op)) {
+      // A busy computer answers late, not never: ask once more and take
+      // whichever reply lands first, the first's included (it stays
+      // pending). Nothing is sent again while the link is down.
+      let second: { answer: Promise<Answer>; reqId: string } | null = null;
+      try {
+        second = await request(host, op, false);
+      } catch {
+        second = null;
+      }
+      log.info('fleet read retried', {
+        op: op.op,
+        target_device: host,
+        first_op_id: first.reqId,
+        op_id: second?.reqId ?? null,
+      });
+      const either = second
+        ? Promise.race([first.answer, second.answer])
+        : first.answer;
+      a = await within(either, t.replyWaitMs, second?.reqId ?? first.reqId);
+    }
     const err = answerError(a);
     if (err) throw err;
     return a.kind === 'ok' ? a.value : null;
