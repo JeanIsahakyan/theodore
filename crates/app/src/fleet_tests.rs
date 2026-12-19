@@ -557,14 +557,15 @@ async fn a_run_request_is_refused_as_a_replay_after_it_ran() {
     wait_until("the reply", || reply_of(&f, &id).is_some()).await;
     let before = f.fleet.sent().len();
     deliver(&f, env);
-    wait_until("a second reply", || f.fleet.sent().len() > before).await;
-    let again = f.fleet.sent()[before..]
-        .iter()
-        .find_map(|m| match m {
+    // The reply itself: the first run's space events are still going out.
+    let second = || {
+        f.fleet.sent()[before..].iter().find_map(|m| match m {
             m @ ClientMessage::Reply { .. } => opened_reply(&f, m).map(|b| b.outcome),
             _ => None,
         })
-        .unwrap();
+    };
+    wait_until("a second reply", || second().is_some()).await;
+    let again = second().unwrap();
     assert!(
         matches!(&again, ReplyOutcome::Err { code, .. } if code == codes::STALE_REQUEST),
         "{again:?}"
@@ -718,6 +719,7 @@ async fn a_started_space_is_mapped_and_its_events_journaled_in_order() {
         retry_in_ms: 500,
     });
     wait_until("disconnected", || !core.fleet_tools_available()).await;
+    let replays = *core.0.fleet.replays.borrow();
     let before = f.fleet.sent().len();
     f.fleet.push(FleetInbound::Connected {
         device_id: ME.into(),
@@ -741,10 +743,7 @@ async fn a_started_space_is_mapped_and_its_events_journaled_in_order() {
             .map(|(s, _)| s)
             .collect()
     };
-    wait_until("the replay", || {
-        replayed().last().is_some() && replayed().last() == expected().last()
-    })
-    .await;
+    replay_over(&core, replays + 1).await;
     assert_eq!(replayed(), expected());
 
     // A cloud that forgot the space (reset, pruned): nothing replayed,
@@ -760,8 +759,7 @@ async fn a_started_space_is_mapped_and_its_events_journaled_in_order() {
         generation: GENERATION + 2,
         resume: BTreeMap::new(),
     });
-    wait_until("connected again", || core.fleet_tools_available()).await;
-    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    replay_over(&core, replays + 2).await;
     assert!(
         f.fleet.sent()[before..]
             .iter()
@@ -3747,6 +3745,15 @@ async fn mirrored_space(f: &Fixtures, reply: &str) -> (Core, Receivers, String) 
     })
     .await;
     (core, recv, local)
+}
+
+/// Waits until `n` replays after a welcome are over.
+async fn replay_over(core: &Core, n: u64) {
+    let mut rx = core.0.fleet.replays.subscribe();
+    tokio::time::timeout(WAIT, rx.wait_for(|done| *done >= n))
+        .await
+        .expect("the replay never ran")
+        .unwrap();
 }
 
 /// Waits until the observer handled every sync frame published so far;
