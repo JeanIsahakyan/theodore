@@ -402,6 +402,8 @@ interface Link {
   welcomed: boolean;
   handshake: ReturnType<typeof setTimeout> | null;
   ping: ReturnType<typeof setInterval> | null;
+  /** The push token registered on this link; `null`: none yet. */
+  pushed: string | null;
   /** Frames are handled one at a time, in order (handlers await storage). */
   inbox: Promise<void>;
   /** The computers' spaces were asked for on this link (its first devices list). */
@@ -940,6 +942,18 @@ export function createFleetClient(
     }
   };
 
+  /**
+   * Registers this phone's push token, once per link: the same token again
+   * says nothing new, and a caller that loops must not use up the link's
+   * rate (the cloud drops what is over it, requests included).
+   */
+  const sendPush = (token: string) => {
+    const l = link;
+    if (!l || l.pushed === token) return;
+    if (sendMsg({ type: 'register_push', provider: 'expo', token }))
+      l.pushed = token;
+  };
+
   const clearLinkTimers = (l: Link) => {
     if (l.handshake) clearTimeout(l.handshake);
     if (l.ping) clearInterval(l.ping);
@@ -1189,6 +1203,7 @@ export function createFleetClient(
         welcomed: false,
         handshake: null,
         ping: null,
+        pushed: null,
         inbox: Promise.resolve(),
         listed: false,
       };
@@ -1408,8 +1423,7 @@ export function createFleetClient(
         l.token = latest;
         sendMsg({ type: 'reauth', access_token: latest });
       }
-      if (push)
-        sendMsg({ type: 'register_push', provider: 'expo', token: push.token });
+      if (push) sendPush(push.token);
       for (const [space, x] of tracked) {
         if (x.subscribed)
           sendMsg({ type: 'subscribe', space, since: x.lastSeq });
@@ -2765,14 +2779,13 @@ export function createFleetClient(
 
     async registerPush(token) {
       push = { token: token ?? '' };
-      sendMsg({ type: 'register_push', provider: 'expo', token: push.token });
+      sendPush(push.token);
     },
 
     async dropPushHere() {
       // The token itself stays: the next link (another account or org)
       // registers it again at its welcome.
-      if (push?.token)
-        sendMsg({ type: 'register_push', provider: 'expo', token: '' });
+      if (push?.token) sendPush('');
     },
 
     async forgetSaved(scopes) {
@@ -3027,8 +3040,7 @@ export function createFleetClient(
       // saved set stays for the same account's next sign-in; it goes when
       // the account leaves this device (`forgetSaved`, the accounts
       // client's `onRemoved`).
-      if (push?.token)
-        sendMsg({ type: 'register_push', provider: 'expo', token: '' });
+      if (push?.token) sendPush('');
       push = null;
       epoch++;
       closeLink();

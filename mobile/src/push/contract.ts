@@ -227,3 +227,13 @@ export function showInForeground(
     d.space === activeSpace
   );
 }
+
+/** `true` when a value differs from the one before it (the first always). */
+export function onceEach<T>(): (value: T) => boolean {
+  let last: { value: T } | null = null;
+  return (value) => {
+    if (last && last.value === value) return false;
+    last = { value };
+    return true;
+  };
+}

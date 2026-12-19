@@ -577,6 +577,10 @@ describe('connect', () => {
       provider: 'expo',
       token: 'ExponentPushToken[x]',
     });
+    // The same token again says nothing new.
+    for (let i = 0; i < 5; i++)
+      await client.registerPush('ExponentPushToken[x]');
+    expect(s.of('register_push')).toHaveLength(1);
     await client.registerPush(null);
     expect(s.of('register_push')[1]!.token).toBe('');
   });
