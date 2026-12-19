@@ -883,6 +883,14 @@ where the update prompt used to be — the update is one of its items. There
 is no other toast or snackbar; callers use
 `store.notify({ kind, space?, title, detail?, action? })`.
 
+By default the pill stays out of sight (Settings → Appearance → "Show
+notifications": on hover, or always). Collapsed, only an 8 px dot sits in the
+bottom-left corner (none with nothing to show). Pointing at the dot or the
+48 px corner brings the pill, which leaves 600 ms after the pointer does;
+Enter / Space on the dot opens it, Esc closes. A new notice pulses the dot
+(not with reduced motion); an update, or an error with an action, shows the
+pill for 4 s.
+
 ```text
 card                                floats over the page, no layout shift
            ╭──────────────────────────────────────────╮
