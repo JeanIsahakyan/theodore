@@ -100,12 +100,12 @@ describe('referencing a diff line in the AI composer', () => {
     expect(chip()).toBeNull();
     // A deleted line: old side.
     await act(async () => lineAi(1).click());
-    expect(chip()?.textContent).toContain('file0.ts:2old');
+    expect(chip()?.textContent).toContain('file0.ts:L2 (old)');
     expect(chip()?.querySelector('.ref')?.getAttribute('title')).toBe(
-      'src/mod0/file0.ts:2 (old side)',
+      'src/mod0/file0.ts:L2 (old)',
     );
     expect(document.activeElement).toBe(box());
-    expect(box().placeholder).toBe('Ask about file0.ts:2');
+    expect(box().placeholder).toBe('Ask about file0.ts:L2 (old)');
     expect(asks()).toHaveLength(0);
     // A question is required.
     expect(sendBtn().disabled).toBe(true);
@@ -113,7 +113,7 @@ describe('referencing a diff line in the AI composer', () => {
 
   it('sends the typed question with the line as `about`, then clears the chip', async () => {
     await act(async () => lineAi(3).click());
-    const anchor = store.ephemeral.lineRefs.get(PR)!;
+    const anchor = store.ephemeral.lineRefs.get(PR)![0]!;
     await type('why compute twice?');
     await key('Enter');
     expect(asks()).toHaveLength(1);
@@ -149,21 +149,18 @@ describe('referencing a diff line in the AI composer', () => {
     expect(chip()).toBeNull();
   });
 
-  it('another line replaces the chip, keeping the text', async () => {
+  it('another line is attached next to the chip, keeping the text', async () => {
     await act(async () => lineAi(2).click());
     await type('why?');
     await act(async () => lineAi(4).click());
-    expect(host.querySelectorAll('.chat-input .line-ref .ref')).toHaveLength(1);
-    expect(store.ephemeral.lineRefs.get(PR)?.line).toBe(
-      Number(chip()!.textContent!.match(/:(\d+)/)![1]),
-    );
-    expect(chip()?.textContent).not.toContain('file0.ts:2');
+    expect(host.querySelectorAll('.chat-input .line-ref .ref')).toHaveLength(2);
+    expect(store.ephemeral.lineRefs.get(PR)).toHaveLength(2);
     expect(box().value).toBe('why?');
   });
 
   it('quotes the referenced lines under the chip: what the AI gets (#309)', async () => {
     await act(async () => lineAi(3).click());
-    const a = store.ephemeral.lineRefs.get(PR)!;
+    const a = store.ephemeral.lineRefs.get(PR)![0]!;
     const line = revision().files[0]!.hunks[0]!.lines.find(
       (l) => l.new_no === a.line && l.kind !== 'del',
     )!;
@@ -176,7 +173,7 @@ describe('referencing a diff line in the AI composer', () => {
 
   it('clicking the chip asks the diff for that line', async () => {
     await act(async () => lineAi(2).click());
-    const anchor = store.ephemeral.lineRefs.get(PR)!;
+    const anchor = store.ephemeral.lineRefs.get(PR)![0]!;
     await act(async () =>
       chip()!.querySelector<HTMLButtonElement>('.ref-jump')!.click(),
     );

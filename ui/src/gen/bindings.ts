@@ -811,6 +811,8 @@ export type AskRequest = {
 	pr: PrId,
 	question: string,
 	about: Anchor | null,
+	/**  More ranges of diff lines the question is about, after `about`. */
+	also?: Anchor[] | null,
 	group: string | null,
 	agent: AgentId | null,
 	/**  `save_attachment` ids sent with the question. */

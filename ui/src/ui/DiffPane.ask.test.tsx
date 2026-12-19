@@ -33,7 +33,7 @@ describe('asking about a diff line', () => {
   /** The AI button, then the composer's send with `question`. */
   const askLine = async (i: number, question = 'what is v2?') => {
     await act(async () => askButtons()[i]!.click());
-    const anchor = view.store.ephemeral.lineRefs.get(PR)!;
+    const anchor = view.store.ephemeral.lineRefs.get(PR)![0]!;
     await act(async () => {
       void askAboutLine(view.store, { pr: PR, anchor, question });
     });
@@ -41,7 +41,7 @@ describe('asking about a diff line', () => {
 
   it('the AI button references the line and asks nothing', async () => {
     await act(async () => askButtons()[2]!.click());
-    expect(view.store.ephemeral.lineRefs.get(PR)).toMatchObject({
+    expect(view.store.ephemeral.lineRefs.get(PR)![0]).toMatchObject({
       path: 'src/mod0/file0.ts',
       side: 'new',
     });
@@ -54,7 +54,7 @@ describe('asking about a diff line', () => {
   it('shows "Asking claude…" under the line at once', async () => {
     expect(hunk().querySelector('.line-ask')).toBeNull();
     await act(async () => askButtons()[2]!.click());
-    const anchor = view.store.ephemeral.lineRefs.get(PR)!;
+    const anchor = view.store.ephemeral.lineRefs.get(PR)![0]!;
     renderCounts.reset();
     await act(async () => {
       void askAboutLine(view.store, { pr: PR, anchor, question: 'why?' });

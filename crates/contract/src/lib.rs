@@ -266,6 +266,9 @@ pub struct AskRequest {
     pub pr: PrId,
     pub question: String,
     pub about: Option<Anchor>,
+    /// More ranges of diff lines the question is about, after `about`.
+    #[serde(default)]
+    pub also: Option<Vec<Anchor>>,
     pub group: Option<String>,
     pub agent: Option<AgentId>,
     /// `save_attachment` ids sent with the question.

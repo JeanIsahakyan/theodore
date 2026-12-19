@@ -1221,6 +1221,14 @@ spawn (cwd = worktree) ─▶ stream ─▶ Done
   (`@@` between) and start on the old side. Lines outside the hunks come from
   the head checkout; past 400 lines the rest is cut with a note. The composer
   quotes the same lines under the line chip, so you see what the AI gets.
+- Ranges (issue #384): in every diff view the AI button, then shift-click
+  another line, or a drag along the line-number gutter, or Shift+↑/↓ on a
+  focused line, picks a range on one file and one side (never across; the
+  other side starts a range of its own). The range is highlighted and the chip
+  reads `file.ts:L356–L372 (new)`. Several ranges can be attached; they go as
+  `about` + `also` and share the 400-line budget. A range over a collapsed gap
+  has the diff's lines only (`@@` marks the gap); lines hidden as
+  whitespace-only are in it, as it is the real range.
 
   ```
   line / range / hunk / selection ─▶ Anchor ─▶ ask {question, about}

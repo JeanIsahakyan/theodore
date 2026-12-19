@@ -70,6 +70,9 @@ export function levelNotice(level: ToastLevel): {
 export interface LineAsk {
   pr: PrId;
   anchor: Anchor;
+  /** More ranges asked about with it (`ask`'s `also`); the line's chip and
+   *  key are the first's. */
+  also?: Anchor[];
   question: string;
   /** Who is (likely) answering: the `agents.chat` guess until the reply
    *  lands, then the reply's author. */
@@ -120,6 +123,15 @@ export interface PrSignal {
 export interface LineJump extends PrSignal {
   anchor: Anchor;
 }
+
+/** The same lines of the same file. */
+export const sameAnchor = (a: Anchor, b: Anchor): boolean =>
+  a.path === b.path &&
+  a.rev === b.rev &&
+  a.side === b.side &&
+  a.line === b.line &&
+  (a.start_line ?? a.line) === (b.start_line ?? b.line) &&
+  (a.start_side ?? a.side) === (b.start_side ?? b.side);
 
 export const lineAskKey = (
   pr: PrId,
@@ -285,13 +297,21 @@ export class EphemeralStore {
     {},
     { deep: false },
   );
-  /** The diff line the PR chat's next question is about, per PR: a line's
-   *  AI button sets it, the composer shows it as a chip and sends it as
-   *  the question's `about`. One per PR — `ask` takes one anchor. */
-  readonly lineRefs: ObservableMap<PrId, Anchor> = observable.map(
+  /** The diff lines the PR chat's next question is about, per PR, in the
+   *  order attached: a line's AI button (or a drag, a shift-click) adds
+   *  one, the composer shows each as a chip and sends them as the
+   *  question's `about` and `also`. Immutable arrays, replaced on change. */
+  readonly lineRefs: ObservableMap<PrId, readonly Anchor[]> = observable.map(
     {},
     { deep: false },
   );
+  /** Where the range being picked started (the last plain click or drag
+   *  start): a shift-click extends from here, on the same file and side
+   *  only. Read at click time, nothing renders from it. */
+  readonly rangePivots = new Map<
+    PrId,
+    { path: string; side: Anchor['side']; line: number }
+  >();
   /** The PR chat's composer should take the caret (a line was just
    *  referenced); the composer clears it once it has. */
   composerFocus: PrSignal | null = null;
@@ -399,17 +419,42 @@ export class EphemeralStore {
     });
   }
 
-  /** Makes `anchor` the PR chat's reference, replacing any other. */
-  setLineRef(pr: PrId, anchor: Anchor): void {
+  /** Attaches `anchor` to the PR chat's next question, after the others;
+   *  one already attached is left as it is. */
+  addLineRef(pr: PrId, anchor: Anchor): void {
     runInAction(() => {
-      this.lineRefs.set(pr, anchor);
+      const cur = this.lineRefs.get(pr) ?? [];
+      if (cur.some((a) => sameAnchor(a, anchor))) return;
+      this.lineRefs.set(pr, [...cur, anchor]);
     });
   }
 
+  /** Replaces the newest reference — the range being picked grows or
+   *  shrinks under a shift-click, a drag or Shift+arrow. */
+  replaceLastLineRef(pr: PrId, anchor: Anchor): void {
+    runInAction(() => {
+      const cur = this.lineRefs.get(pr) ?? [];
+      const rest = cur.slice(0, -1).filter((a) => !sameAnchor(a, anchor));
+      this.lineRefs.set(pr, [...rest, anchor]);
+    });
+  }
+
+  removeLineRef(pr: PrId, anchor: Anchor): void {
+    runInAction(() => {
+      const left = (this.lineRefs.get(pr) ?? []).filter(
+        (a) => !sameAnchor(a, anchor),
+      );
+      if (left.length) this.lineRefs.set(pr, left);
+      else this.lineRefs.delete(pr);
+    });
+  }
+
+  /** Drops every attached range. */
   clearLineRef(pr: PrId): void {
     runInAction(() => {
       this.lineRefs.delete(pr);
     });
+    this.rangePivots.delete(pr);
   }
 
   /** Asks the PR chat's composer to take the caret. */
