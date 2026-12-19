@@ -89,6 +89,8 @@ pub const DEFAULT_MAX_CHILDREN: u32 = 5;
 pub const ASK_TIMEOUT_KEY: &str = "spaces.ask_timeout_secs";
 
 /// Per message `space_read` returns.
+/// How long a space read waits for its diff summary (git).
+const DIFF_STAT_DEADLINE: std::time::Duration = std::time::Duration::from_secs(4);
 const MESSAGE_CHARS: usize = 4_000;
 /// Of the running turn's text.
 const LIVE_CHARS: usize = 4_000;
@@ -731,7 +733,12 @@ impl Core {
         let diff = if row.remote.is_some() {
             None
         } else {
-            self.diff_stat(&row).await
+            // Git under a loaded machine can take far longer than the reader
+            // waits: no diff then, not a late read.
+            tokio::time::timeout(DIFF_STAT_DEADLINE, self.diff_stat(&row))
+                .await
+                .ok()
+                .flatten()
         };
         let (progress, progress_note) = match &row.progress {
             Some(p) => (

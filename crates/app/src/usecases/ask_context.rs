@@ -5,10 +5,13 @@
 //! so "what does this do?" reached it with no idea what "this" was.
 //!
 //! ```text
-//! AskRequest { question, about, group }
+//! AskRequest { question, about, also, group }
 //!      │
 //!      ├─ about ─▶ selection(): the anchored lines of the revision's diff,
-//!      │           in diff order, across hunks, both sides (`-`/`+`/` `)
+//!      │  + also   in diff order, across hunks, both sides (`-`/`+`/` `).
+//!      │           Several ranges share one budget of MAX_SELECTION_LINES;
+//!      │           a gap between hunks (collapsed in the UI) is not in the
+//!      │           diff, so a range over it has a `@@` header there
 //!      ├─ group ─▶ its title, why and files
 //!      └─ PR    ─▶ title + description (capped)
 //!                  │
@@ -48,11 +51,12 @@ pub struct Selection {
 pub struct AskContext {
     pub title: Option<String>,
     pub body: Option<String>,
-    pub selection: Option<Selection>,
-    /// The anchor when its lines weren't found in the diff (outside every
+    /// One per attached range, in the order attached.
+    pub selections: Vec<Selection>,
+    /// The anchors whose lines weren't found in the diff (outside every
     /// hunk, or a revision no longer loaded): still named, so the agent
     /// can open the file.
-    pub location: Option<String>,
+    pub locations: Vec<String>,
     pub group: Option<String>,
 }
 
@@ -112,7 +116,12 @@ pub fn anchor_label(a: &Anchor) -> String {
 /// one side and end on the other, and may span hunks: everything between
 /// its two ends in the file's diff is in it, with a `@@` header where a new
 /// hunk starts. `None` when either end isn't a line of the diff.
+#[cfg(test)]
 pub fn selection(rev: &Revision, a: &Anchor) -> Option<Selection> {
+    selection_capped(rev, a, MAX_SELECTION_LINES)
+}
+
+fn selection_capped(rev: &Revision, a: &Anchor, max: usize) -> Option<Selection> {
     let file = rev.files.iter().find(|f| f.path == a.path)?;
     let flat: Vec<(usize, &DiffLine)> = file
         .hunks
@@ -130,7 +139,7 @@ pub fn selection(rev: &Revision, a: &Anchor) -> Option<Selection> {
     let mut out = String::new();
     let mut last_hunk = None;
     let total = to - from + 1;
-    for (h, l) in flat[from..=to].iter().take(MAX_SELECTION_LINES) {
+    for (h, l) in flat[from..=to].iter().take(max) {
         if last_hunk.is_some_and(|p| p != *h) {
             out.push_str(&hunk_header(&file.hunks[*h]));
             out.push('\n');
@@ -145,7 +154,7 @@ pub fn selection(rev: &Revision, a: &Anchor) -> Option<Selection> {
         range: range_label(a),
         side: side_label(a),
         diff: out.trim_end_matches('\n').to_string(),
-        cut: total.saturating_sub(MAX_SELECTION_LINES),
+        cut: total.saturating_sub(max),
     })
 }
 
@@ -230,7 +239,7 @@ pub fn ask_prompt(question: &str, ctx: &AskContext) -> String {
     if let Some(g) = &ctx.group {
         parts.push(format!("Asked about the group {g}"));
     }
-    if let Some(s) = &ctx.selection {
+    for s in &ctx.selections {
         let fence = fence_for(&s.diff);
         let mut block = format!(
             "The question is about these lines the user selected in the diff — \
@@ -244,7 +253,8 @@ pub fn ask_prompt(question: &str, ctx: &AskContext) -> String {
             ));
         }
         parts.push(block);
-    } else if let Some(loc) = &ctx.location {
+    }
+    for loc in &ctx.locations {
         parts.push(format!(
             "The question is about {loc} (outside the diff's hunks; read the file there)."
         ));
@@ -263,7 +273,7 @@ impl Core {
     pub(crate) async fn ask_context(
         &self,
         pr: &theodore_domain::PrId,
-        about: Option<&Anchor>,
+        about: &[Anchor],
         group: Option<&str>,
     ) -> AskContext {
         let mut ctx = AskContext::default();
@@ -272,7 +282,10 @@ impl Core {
             ctx.title = Some(s.detail.summary.title.clone());
             ctx.body = Some(s.detail.body.clone());
         }
-        if let Some(a) = about {
+        // All the ranges share one budget of lines; one that finds the
+        // budget spent is named, not quoted.
+        let mut budget = MAX_SELECTION_LINES;
+        for a in about {
             // The revision the anchor was made on, else the current one.
             let rev = self
                 .0
@@ -282,12 +295,19 @@ impl Core {
                 .get(&(pr.clone(), a.rev.clone()))
                 .map(|e| e.revision.clone())
                 .or_else(|| snap.as_ref().map(|s| s.revision.clone()));
-            ctx.selection = rev.as_deref().and_then(|r| selection(r, a));
-            if ctx.selection.is_none() {
-                ctx.selection = snap.as_ref().and_then(|s| file_selection(&s.worktree, a));
-            }
-            if ctx.selection.is_none() {
-                ctx.location = Some(anchor_label(a));
+            let found = rev
+                .as_deref()
+                .and_then(|r| selection_capped(r, a, budget))
+                .or_else(|| {
+                    snap.as_ref()
+                        .and_then(|s| file_selection(&s.worktree, a, budget))
+                });
+            match found {
+                Some(sel) => {
+                    budget = budget.saturating_sub(sel.diff.lines().count());
+                    ctx.selections.push(sel);
+                }
+                None => ctx.locations.push(anchor_label(a)),
             }
         }
         if let (Some(id), Some(s)) = (group, &snap)
@@ -301,7 +321,7 @@ impl Core {
 
 /// New-side lines outside the diff's hunks (an expanded gap): read from
 /// the head checkout. Old-side lines outside the diff aren't on disk.
-fn file_selection(worktree: &Path, a: &Anchor) -> Option<Selection> {
+fn file_selection(worktree: &Path, a: &Anchor, max: usize) -> Option<Selection> {
     if a.side != Side::New || a.start_side.is_some_and(|s| s != Side::New) {
         return None;
     }
@@ -325,7 +345,7 @@ fn file_selection(worktree: &Path, a: &Anchor) -> Option<Selection> {
     let total = end - start + 1;
     let diff = lines[start - 1..end]
         .iter()
-        .take(MAX_SELECTION_LINES)
+        .take(max)
         .map(|l| format!(" {l}"))
         .collect::<Vec<_>>()
         .join("\n");
@@ -334,7 +354,7 @@ fn file_selection(worktree: &Path, a: &Anchor) -> Option<Selection> {
         range: range_label(a),
         side: "new",
         diff,
-        cut: total.saturating_sub(MAX_SELECTION_LINES),
+        cut: total.saturating_sub(max),
     })
 }
 
@@ -474,7 +494,9 @@ mod tests {
         let ctx = AskContext {
             title: Some("Add tail".into()),
             body: Some("Adds Z.\nAlso renames y.".into()),
-            selection: selection(&rev(), &anchor(Side::New, 22, Some((Side::New, 21)))),
+            selections: selection(&rev(), &anchor(Side::New, 22, Some((Side::New, 21))))
+                .into_iter()
+                .collect(),
             ..Default::default()
         };
         let p = ask_prompt("why Z?", &ctx);
@@ -493,13 +515,13 @@ mod tests {
     #[test]
     fn code_with_a_fence_gets_a_longer_one() {
         let ctx = AskContext {
-            selection: Some(Selection {
+            selections: vec![Selection {
                 path: "a.md".into(),
                 range: "L1".into(),
                 side: "new",
                 diff: "+```rust".into(),
                 cut: 0,
-            }),
+            }],
             ..Default::default()
         };
         assert!(ask_prompt("q", &ctx).contains("````diff\n+```rust\n````"));
@@ -521,7 +543,7 @@ mod tests {
         let p = ask_prompt(
             "q",
             &AskContext {
-                selection: Some(s),
+                selections: vec![s],
                 ..Default::default()
             },
         );
@@ -533,12 +555,19 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(dir.path().join("src")).unwrap();
         std::fs::write(dir.path().join("src/lib.rs"), "one\ntwo\nthree\nfour\n").unwrap();
-        let s = file_selection(dir.path(), &anchor(Side::New, 3, Some((Side::New, 2)))).unwrap();
+        let s = file_selection(
+            dir.path(),
+            &anchor(Side::New, 3, Some((Side::New, 2))),
+            MAX_SELECTION_LINES,
+        )
+        .unwrap();
         assert_eq!(s.diff, " two\n three");
         let mut escape = anchor(Side::New, 1, None);
         escape.path = "../etc/passwd".into();
-        assert!(file_selection(dir.path(), &escape).is_none());
-        assert!(file_selection(dir.path(), &anchor(Side::Old, 1, None)).is_none());
+        assert!(file_selection(dir.path(), &escape, MAX_SELECTION_LINES).is_none());
+        assert!(
+            file_selection(dir.path(), &anchor(Side::Old, 1, None), MAX_SELECTION_LINES).is_none()
+        );
     }
 
     #[test]
@@ -553,5 +582,29 @@ mod tests {
         );
         assert!(p.contains("… (cut)"));
         assert!(p.len() < MAX_BODY_CHARS + 200);
+    }
+
+    #[test]
+    fn several_ranges_are_all_in_the_prompt() {
+        let r = rev();
+        let ctx = AskContext {
+            selections: vec![
+                selection(&r, &anchor(Side::New, 3, Some((Side::New, 1)))).unwrap(),
+                selection(&r, &anchor(Side::New, 22, Some((Side::New, 21)))).unwrap(),
+            ],
+            ..Default::default()
+        };
+        let p = ask_prompt("q", &ctx);
+        assert!(p.contains("src/lib.rs:L1-L3 (new side)"), "{p}");
+        assert!(p.contains("```diff\n a\n-b\n+B\n c\n```"), "{p}");
+        assert!(p.contains("src/lib.rs:L21-L22 (new side)"), "{p}");
+        assert!(p.contains("```diff\n+Y\n+Z\n```"), "{p}");
+    }
+
+    #[test]
+    fn a_smaller_budget_cuts_a_range_earlier() {
+        let s = selection_capped(&rev(), &anchor(Side::New, 3, Some((Side::New, 1))), 2).unwrap();
+        assert_eq!(s.diff, " a\n-b");
+        assert_eq!(s.cut, 2);
     }
 }

@@ -3,7 +3,13 @@
  *  selection made with the mouse in the diff. Core puts the same lines in
  *  the agent's prompt (`crates/app/src/usecases/ask_context.rs`); the
  *  composer shows them as a quoted snippet so you see what the AI gets. */
-import type { Anchor, DiffLine, Hunk, Revision } from '../gen/contract';
+import type {
+  Anchor,
+  DiffLine,
+  FileDiff,
+  Hunk,
+  Revision,
+} from '../gen/contract';
 
 type Side = Anchor['side'];
 
@@ -15,7 +21,15 @@ const lineNo = (l: DiffLine, side: Side) =>
  *  isn't a line of the diff. */
 export function selectedLines(rev: Revision, a: Anchor): DiffLine[] | null {
   const file = rev.files.find((f) => f.path === a.path);
-  if (!file) return null;
+  return file ? selectedLinesIn(file, a) : null;
+}
+
+/** `selectedLines` in one file's diff. A range over a gap between hunks
+ *  holds the diff's lines only — core adds a `@@` header there, and the
+ *  lines the gap hides aren't in it. Lines hidden as whitespace-only are
+ *  in it: the range is the real one, not what the view shows. */
+export function selectedLinesIn(file: FileDiff, a: Anchor): DiffLine[] | null {
+  if (file.path !== a.path) return null;
   const flat = file.hunks.flatMap((h) => h.lines);
   const startSide = a.start_side ?? a.side;
   const startNo = a.start_line ?? a.line;
@@ -59,7 +73,7 @@ export function hunkAnchor(
 
 /** The anchor of a diff line element (`data-file`, `data-old`, `data-new`
  *  on `.ln`): a deleted line is on the old side, any other on the new. */
-function elementEnd(
+export function elementEnd(
   el: Element | null,
 ): { path: string; side: Side; no: number } | null {
   const ln = el?.closest<HTMLElement>('.ln[data-file]');
@@ -114,4 +128,17 @@ export function snippetText(lines: readonly DiffLine[]): string {
         `${l.kind === 'add' ? '+' : l.kind === 'del' ? '-' : ' '}${l.text}`,
     )
     .join('\n');
+}
+
+/** The lines of `file` inside any of the ranges attached to the AI panel's
+ *  question, to highlight; `null` when none is. */
+export function refLines(
+  file: FileDiff,
+  refs: readonly Anchor[] | undefined,
+): ReadonlySet<DiffLine> | null {
+  let out: Set<DiffLine> | null = null;
+  for (const a of refs ?? []) {
+    for (const l of selectedLinesIn(file, a) ?? []) (out ??= new Set()).add(l);
+  }
+  return out;
 }

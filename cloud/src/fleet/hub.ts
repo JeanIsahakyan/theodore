@@ -113,6 +113,7 @@ import {
   MIRROR_KEPT,
   NONCE_BYTES,
   PENDING_TTL_MS,
+  SLOW_REPLY_MS,
   PROTOCOL_VERSION,
   PUSH_ACTIONS,
   PUSH_BODY_CHARS,
@@ -2279,6 +2280,13 @@ export class Hub {
       envelope.device_id !== r.state.device ||
       body.target_device !== r.state.device
     ) {
+      // Most often a reply after the request's window: the origin has
+      // long timed out and sees nothing of it.
+      this.log.warn('fleet reply not routed', {
+        user_id: r.state.user,
+        code: 'fleet.reply_unmatched',
+        reason: p ? 'not that request’s target' : 'no such request',
+      });
       return this.error(r.conn, codes.NOT_YOURS, 'no such request here');
     }
     if (body.origin_device !== p.origin_device) {
@@ -2321,10 +2329,31 @@ export class Hub {
         this.store.run('DELETE FROM asks WHERE ask_id = ?', a.ask_id);
       }
     }
-    this.deliver(p.user_id, p.origin_device, p.req_id, {
+    const delivered = this.deliver(p.user_id, p.origin_device, p.req_id, {
       type: 'reply',
       envelope: forwardOf(envelope),
     });
+    // How long the target took (the request waits here from its routing to
+    // its reply), and whether the origin was there to get it: a phone that
+    // gave up at 15 s shows up as `ms` past it, one that dropped off as
+    // `delivered: false` (kept for its next welcome).
+    const ms = this.env.now() - p.created_ms;
+    const attrs = {
+      user_id: p.user_id,
+      op: p.op,
+      ms,
+      outcome: ok ? 'ok' : 'err',
+      delivered,
+      reply_bytes: envelope.body.length,
+    };
+    if (ms >= SLOW_REPLY_MS || !delivered) {
+      this.log.warn('fleet reply slow or undelivered', {
+        ...attrs,
+        code: delivered ? 'fleet.slow_reply' : 'fleet.reply_undelivered',
+      });
+    } else {
+      this.log.info('fleet reply', attrs);
+    }
     // An archived cloud space: its container stops for good (the
     // checkpoint ref stays; unarchive wakes it from there).
     if (r.state.shard !== undefined && ok && p.op === 'archive_space') {
@@ -2404,11 +2433,11 @@ export class Hub {
     origin: string,
     reqId: string,
     msg: Extract<ServerMessage, { type: 'reply' | 'refused' }>,
-  ) {
+  ): boolean {
     const to = this.readyDevice(user, origin);
     if (to) {
       this.send(to.conn, msg);
-      return;
+      return true;
     }
     this.store.run(
       `INSERT OR REPLACE INTO replies (req_id, origin_device, message, created_ms)
@@ -2418,6 +2447,7 @@ export class Hub {
       JSON.stringify(msg),
       this.env.now(),
     );
+    return false;
   }
 
   // ── events ─────────────────────────────────────────────────────────────

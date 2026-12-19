@@ -148,22 +148,22 @@ describe('referenceLine', () => {
   it('puts the line in the composer and asks nothing', () => {
     const store = new RootStore();
     referenceLine(store, PR, anchor);
-    expect(store.ephemeral.lineRefs.get(PR)).toEqual(anchor);
+    expect(store.ephemeral.lineRefs.get(PR)).toEqual([anchor]);
     expect(store.ui.asideShown).toBe(true);
     expect(store.ephemeral.composerFocus?.pr).toBe(PR);
     expect(store.ephemeral.lineAsks.size).toBe(0);
     expect(transport.calls.filter((c) => c.cmd === 'ask')).toHaveLength(0);
   });
 
-  it('another line replaces it; the same line only refocuses', () => {
+  it('another line is attached after it; the same line only refocuses', () => {
     const store = new RootStore();
     referenceLine(store, PR, anchor);
     referenceLine(store, PR, other);
-    expect(store.ephemeral.lineRefs.get(PR)).toEqual(other);
+    expect(store.ephemeral.lineRefs.get(PR)).toEqual([anchor, other]);
     const seq = store.ephemeral.composerFocus!.seq;
     store.ephemeral.consumeComposerFocus(seq);
     referenceLine(store, PR, other);
-    expect(store.ephemeral.lineRefs.get(PR)).toEqual(other);
+    expect(store.ephemeral.lineRefs.get(PR)).toEqual([anchor, other]);
     expect(store.ephemeral.composerFocus!.seq).toBeGreaterThan(seq);
   });
 

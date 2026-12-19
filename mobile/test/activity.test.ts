@@ -520,13 +520,19 @@ describe('the sub-space screen', () => {
     expect(subSpaceSendable('unknown')).toBe(false);
   });
 
-  it("says Can't reach the host when it is offline or silent, else the refusal", () => {
+  it("says Can't reach only when the host is offline, slow when it is just silent, else the refusal", () => {
     expect(readErrorText('mac-A', 'refused by the cloud: fleet.offline')).toBe(
       "Can't reach mac-A",
     );
     expect(
       readErrorText('mac-A', "the other device didn't answer in time"),
-    ).toBe("Can't reach mac-A");
+    ).toBe('mac-A is slow to respond. Try again in a moment.');
+    expect(
+      readErrorText(
+        'mac-A',
+        'the other device refused: fleet.busy: this computer is too busy',
+      ),
+    ).toBe('mac-A is slow to respond. Try again in a moment.');
     expect(readErrorText('mac-A', 'not connected to the fleet')).toBe(
       "Can't reach mac-A",
     );

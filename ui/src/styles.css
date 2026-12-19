@@ -992,6 +992,21 @@ body.cmd .lines .src span:hover {
   border-radius: 9999px;
 }
 
+/* A line in a range attached to the AI panel's question (issue #384). */
+.ln.ln-ref {
+  background: color-mix(in oklab, var(--accent) 14%, transparent);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.ln[tabindex]:focus {
+  outline: none;
+}
+.ln[tabindex]:focus-visible {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.ln:has(> .no:hover) > .no {
+  cursor: ns-resize;
+}
+
 /* A line someone just asked the agent about, while the answer runs. */
 .ln.ln-asking {
   box-shadow: inset 3px 0 0 var(--accent);

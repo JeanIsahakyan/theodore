@@ -96,10 +96,14 @@ export function loadingText(hostName: string, connected: boolean): string {
     : 'Connecting to the Theodore cloud…';
 }
 
-/** "Can't reach mac-A" for a host offline, else the refusal as `errorText`
- *  says it. */
+/** "Can't reach mac-A" only for a host the cloud says is offline (or a link
+ *  that is down); a host that is online but didn't answer in time is busy:
+ *  "mac-A is slow to respond", and a retry may well work. Else the refusal
+ *  as `errorText` says it. */
 export function readErrorText(hostName: string, text: string): string {
-  return /fleet\.offline|not connected|in time/.test(text)
-    ? `Can't reach ${hostName}`
-    : text;
+  if (/fleet\.offline|not connected/.test(text))
+    return `Can't reach ${hostName}`;
+  if (/in time/.test(text) || /fleet\.busy/.test(text))
+    return `${hostName} is slow to respond. Try again in a moment.`;
+  return text;
 }
