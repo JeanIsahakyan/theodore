@@ -920,6 +920,7 @@ impl Core {
 
     /// A verified event of a space this device follows.
     async fn fleet_apply_event(&self, space: &str, seq: u64, event: RemoteSpaceEvent) {
+        let _writing = self.0.fleet.follow_lock.lock().await;
         if let RemoteSpaceEvent::Mirror { model, id, data } = event {
             // Mirrored rows rebuild the space itself (`fleet_follow`); they
             // aren't history lines.

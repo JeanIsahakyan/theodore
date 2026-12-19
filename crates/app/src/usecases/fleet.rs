@@ -422,6 +422,11 @@ pub(crate) struct FleetMem {
     /// Delegates a revocation went to on this connection: one each, so a
     /// cloud that keeps listing one can't make this device loop.
     pub revoked: HashSet<String>,
+    /// Hosted spaces the welcome listed whose replay hasn't run yet. Their
+    /// live events stay in the journal until it does: the cloud drops any
+    /// seq at or below the last it has, so one sent ahead of the replay
+    /// would lose everything in between.
+    pub replay_pending: HashSet<String>,
     /// Installed agents and their models, with when they were detected
     /// (`fleet_agents`).
     pub agent_catalog: Option<(i64, crate::usecases::fleet_agents::Catalog)>,
@@ -460,10 +465,16 @@ impl FleetMem {
 #[derive(Default)]
 pub struct FleetState {
     pub(crate) mem: std::sync::Mutex<FleetMem>,
+    /// Test hook: replays after a welcome that finished.
+    #[cfg(test)]
+    pub(crate) replays: tokio::sync::watch::Sender<u64>,
     key: tokio::sync::OnceCell<Arc<DeviceKey>>,
     machine_name: tokio::sync::OnceCell<String>,
     /// One reconcile at a time.
     reconcile_lock: tokio::sync::Mutex<()>,
+    /// One writer of a followed space's rows at a time: an event still
+    /// being applied must not bring back a space just forgotten.
+    pub(crate) follow_lock: tokio::sync::Mutex<()>,
     /// Read-modify-write of the settings.
     pub(crate) settings_lock: tokio::sync::Mutex<()>,
     pub(crate) hosted_loaded: tokio::sync::OnceCell<()>,
@@ -1498,6 +1509,7 @@ impl Core {
                 {
                     let mut mem = self.fleet();
                     mem.connected = true;
+                    mem.replay_pending = resume.keys().cloned().collect();
                     mem.device_id = Some(device_id.clone());
                     mem.generation = conn_generation;
                     mem.error = None;

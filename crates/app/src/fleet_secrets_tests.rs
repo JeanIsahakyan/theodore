@@ -3,8 +3,6 @@
 //! request, so the cloud relays ciphertext only; the host opens it and
 //! stores it like a desktop entry. A child of `fleet_tests`, for its harness.
 
-use std::time::Duration;
-
 use theodore_contract::{FleetStartRequest, SpaceMode, SpaceSecretAnswer};
 use theodore_fleet_protocol::{
     DeviceKey, ProjectRef, RemoteAsk, RemoteOp, RemoteQuestion, ReplyOutcome, SealedSecret,
@@ -13,8 +11,8 @@ use theodore_fleet_protocol::{
 use theodore_ports::{FleetInbound, Secrets, Store, project_secret_key};
 
 use super::{
-    ME, TARGET, asks, connect, deliver, eventually, local_of, my_key, now, refusal, requests, run,
-    sealed, signed_ask, signed_reply, space, start, start_op, summary, target, trust, wait_until,
+    ME, TARGET, asks, connect, deliver, local_of, my_key, now, refusal, requests, run, sealed,
+    signed_ask, signed_reply, space, start, start_op, summary, target, trust, wait_until,
 };
 use crate::testkit::fixtures;
 
@@ -249,15 +247,7 @@ async fn a_follower_seals_for_the_hosts_key_and_keeps_nothing() {
             }],
         },
     )));
-    eventually("the ask is here", || async {
-        core.fleet_spaces()
-            .await
-            .unwrap()
-            .iter()
-            .any(|s| s.space == started.space)
-    })
-    .await;
-    tokio::time::sleep(Duration::from_millis(50)).await;
+    wait_until("the ask is here", || core.fleet().asks.contains_key("q9")).await;
 
     let answering = tokio::spawn({
         let (core, space) = (core.clone(), started.space.clone());
@@ -271,17 +261,13 @@ async fn a_follower_seals_for_the_hosts_key_and_keeps_nothing() {
             .await
         }
     });
-    let mut env = None;
-    for _ in 0..400 {
-        env = requests(&f)
+    let sent_request = || {
+        requests(&f)
             .into_iter()
-            .find(|e| e.body.contains("answer_secret"));
-        if env.is_some() {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    }
-    let env = env.expect("an answer_secret request");
+            .find(|e| e.body.contains("answer_secret"))
+    };
+    wait_until("an answer_secret request", || sent_request().is_some()).await;
+    let env = sent_request().unwrap();
     // The relay's whole view of it: signed JSON, no plaintext.
     assert!(!env.body.contains(VALUE));
     let sent = serde_json::to_string(&f.fleet.sent()).unwrap();
@@ -343,17 +329,13 @@ async fn a_follower_seals_for_the_hosts_key_and_keeps_nothing() {
         let (core, space) = (core.clone(), started.space.clone());
         async move { core.fleet_put_secret(&space, "GITHUB_TOKEN", VALUE).await }
     });
-    let mut env = None;
-    for _ in 0..400 {
-        env = requests(&f)
+    let sent_request = || {
+        requests(&f)
             .into_iter()
-            .find(|e| e.body.contains("put_secret"));
-        if env.is_some() {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    }
-    let env = env.expect("a put_secret request");
+            .find(|e| e.body.contains("put_secret"))
+    };
+    wait_until("a put_secret request", || sent_request().is_some()).await;
+    let env = sent_request().unwrap();
     assert!(!env.body.contains(VALUE));
     let put = env.open(&f.fleet.connect(0).public_key).unwrap();
     let RemoteOp::PutSecret {
