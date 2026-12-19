@@ -573,7 +573,8 @@ impl Core {
         for t in &mut s.trusted_devices {
             t.name = pin_name(&t.name);
         }
-        self.fleet().settings = Some(s.clone());
+        // Never over a save that landed while this read was in flight.
+        self.fleet().settings.get_or_insert_with(|| s.clone());
         s
     }
 
