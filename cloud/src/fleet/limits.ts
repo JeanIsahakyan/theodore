@@ -76,6 +76,9 @@ export const GRACE_MS = 10_000;
  * one from the MCP device, REQUEST_WINDOW_MS (the host may ask a person).
  */
 export const PENDING_TTL_MS = 2 * 60_000;
+/** A target that takes longer than this to reply is logged as a warning
+ *  (`fleet.slow_reply`): the phone waits 15 s. */
+export const SLOW_REPLY_MS = 5_000;
 /** An unanswered question goes to every device after this. */
 export const ESCALATE_MS = 20_000;
 /** A focused, unlocked device with input this recent is where you are. */

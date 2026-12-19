@@ -398,7 +398,8 @@ describe('refresh and the computers’ own spaces', () => {
     await t.client.refreshSpaces();
     // The reply never comes: it times out, the list stays empty.
     expect(state().computerSpaces).toEqual([]);
-    expect(sock.of('request')).toHaveLength(1);
+    // (asked once more after the wait)
+    expect(sock.of('request')).toHaveLength(2);
   });
 
   it('dedupes by the fleet id the computer names, and lists top-level spaces only', async () => {
