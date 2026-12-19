@@ -8,8 +8,13 @@ import { FakeTransport } from '../../test/fakeTransport';
 import {
   AVOID_GAP,
   HOVER_CLOSE_MS,
+  EXIT_MS,
+  FLASH_MS,
   HOVER_OPEN_MS,
+  HOT_ZONE,
   Island,
+  PULSE_MS,
+  REVEAL_CLOSE_MS,
   liftOver,
 } from './Island';
 import {
@@ -19,6 +24,7 @@ import {
   waitingText,
 } from './islandUpdate';
 import type { Space } from '../../gen/contract';
+import { NOTICES_KEY } from '../commands';
 
 // Node's fs, typed here: the ui's tsconfig has no node types.
 const fs = (await import('node' + ':fs')) as {
@@ -53,6 +59,12 @@ const space = (over: Partial<Space>): Space => ({
 let m: Mounted | null = null;
 let transport: FakeTransport;
 let store: RootStore;
+const setMode = (value: 'hover' | 'always') =>
+  store.sync.pool.put('setting', `user:${NOTICES_KEY}`, {
+    key: NOTICES_KEY,
+    scope: 'user',
+    value,
+  });
 
 beforeEach(() => {
   transport = new FakeTransport();
@@ -60,6 +72,8 @@ beforeEach(() => {
   // Busy: `install_update` answers without restarting.
   transport.onCall('install_update', () => null);
   store = new RootStore();
+  // The older suites test the pill itself: it stays shown.
+  setMode('always');
   store.ephemeral.setAppInfo({
     version: '0.1.6',
     commit: 'abc',
@@ -486,5 +500,156 @@ describe('one bottom pill', () => {
         vh,
       ),
     ).toBe(0);
+  });
+});
+
+describe('hidden until you hover', () => {
+  const mountIsland = async () => {
+    m = await mount(
+      <RootStoreProvider store={store}>
+        <Island />
+      </RootStoreProvider>,
+    );
+  };
+  const dot = () => m!.host.querySelector<HTMLButtonElement>('.island-dot');
+  const card = () => m!.host.querySelector('.island-card');
+  const advance = (ms: number) =>
+    act(async () => {
+      vi.advanceTimersByTime(ms);
+    });
+  const mouse = (el: Element, type: 'mouseover' | 'mouseout') =>
+    act(async () => {
+      el.dispatchEvent(
+        new MouseEvent(type, {
+          bubbles: true,
+          relatedTarget: type === 'mouseout' ? document.body : null,
+        }),
+      );
+    });
+  const move = (x: number, y: number) =>
+    act(async () => {
+      document.dispatchEvent(
+        new MouseEvent('mousemove', { clientX: x, clientY: y }),
+      );
+    });
+  const notice = () =>
+    act(async () => {
+      store.notify({ kind: 'done', space: 'a', title: 'A · replied' });
+    });
+  beforeEach(() => {
+    setMode('hover');
+    setUpdate(store, false);
+    vi.useFakeTimers();
+  });
+
+  it('shows nothing with no notices and no update', async () => {
+    await mountIsland();
+    expect(dot()).toBeNull();
+    expect(card()).toBeNull();
+  });
+
+  it('shows only a dot once there is something, no pill', async () => {
+    await mountIsland();
+    await notice();
+    expect(dot()).not.toBeNull();
+    await advance(FLASH_MS);
+    await advance(EXIT_MS);
+    expect(card()).toBeNull();
+    expect(m!.host.textContent).not.toContain('replied');
+  });
+
+  it('hover brings the pill, leaving takes it away after a delay', async () => {
+    await mountIsland();
+    await notice();
+    await advance(FLASH_MS);
+    await advance(EXIT_MS);
+    await mouse(dot()!, 'mouseover');
+    expect(card()?.textContent).toContain('A · replied');
+    const root = m!.host.querySelector('.island')!;
+    await mouse(root, 'mouseout');
+    await advance(REVEAL_CLOSE_MS - 50);
+    expect(card()).not.toBeNull();
+    await advance(50);
+    await advance(EXIT_MS);
+    expect(card()).toBeNull();
+  });
+
+  it('the bottom-left hot zone brings it too', async () => {
+    await mountIsland();
+    await notice();
+    await advance(FLASH_MS);
+    await advance(EXIT_MS);
+    await move(HOT_ZONE + 20, window.innerHeight - 5);
+    expect(card()).toBeNull();
+    await move(HOT_ZONE - 10, window.innerHeight - 10);
+    expect(card()).not.toBeNull();
+    await move(300, 100);
+    await advance(REVEAL_CLOSE_MS);
+    await advance(EXIT_MS);
+    expect(card()).toBeNull();
+  });
+
+  it('keyboard: the dot is focusable, Enter opens, Esc closes', async () => {
+    await mountIsland();
+    await notice();
+    await advance(FLASH_MS);
+    await advance(EXIT_MS);
+    expect(dot()!.tabIndex).toBe(0);
+    await click(dot());
+    expect(card()).not.toBeNull();
+    await act(async () => {
+      dot()!.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+      );
+    });
+    await advance(EXIT_MS);
+    expect(card()).toBeNull();
+  });
+
+  it('a new notification pulses the dot, then settles', async () => {
+    await mountIsland();
+    await notice();
+    expect(dot()!.hasAttribute('data-pulse')).toBe(true);
+    await advance(PULSE_MS);
+    expect(dot()!.hasAttribute('data-pulse')).toBe(false);
+  });
+
+  it('an update or an error that needs action shows the pill for a few seconds', async () => {
+    await mountIsland();
+    await act(async () => {
+      store.notify({
+        kind: 'error',
+        title: 'Signed out',
+        action: { label: 'Sign in', onAction: () => {} },
+      });
+    });
+    expect(card()?.textContent).toContain('Signed out');
+    await advance(FLASH_MS);
+    await advance(EXIT_MS);
+    expect(card()).toBeNull();
+    await act(async () => {
+      store.island.clear();
+    });
+    await act(async () => {
+      store.ephemeral.setUpdate({
+        version: '0.1.7',
+        notes: '',
+        downloaded: true,
+      });
+    });
+    expect(card()?.textContent).toContain('0.1.7');
+    await advance(FLASH_MS);
+    await advance(EXIT_MS);
+    expect(card()).toBeNull();
+  });
+
+  it('"always" keeps the pill shown and has no dot', async () => {
+    setMode('always');
+    await mountIsland();
+    await notice();
+    await advance(FLASH_MS);
+    await advance(EXIT_MS);
+    expect(card()?.textContent).toContain('A · replied');
+    expect(dot()).toBeNull();
   });
 });

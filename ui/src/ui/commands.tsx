@@ -296,6 +296,17 @@ export function hintsShown(store: RootStore): boolean {
   return store.models.settings.get(`user:${HINTS_KEY}`)?.value === true;
 }
 
+/** The setting behind the notification pill (user scope): `hover` (unset)
+ *  keeps it out of sight until the pointer comes, `always` keeps it shown. */
+export const NOTICES_KEY = 'ui.notifications';
+export type NoticesMode = 'hover' | 'always';
+
+export function noticesMode(store: RootStore): NoticesMode {
+  return store.models.settings.get(`user:${NOTICES_KEY}`)?.value === 'always'
+    ? 'always'
+    : 'hover';
+}
+
 /** One keycap per key of a chord ("⌘ click" stays one). */
 export function Keys({ keys }: { keys: string }) {
   return (
