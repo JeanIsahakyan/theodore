@@ -7,6 +7,7 @@ import {
   MAX_BODY,
   askPresentation,
   classifyResponse,
+  onceEach,
   parsePushData,
   responseKey,
   showInForeground,
@@ -209,5 +210,18 @@ describe('confirm pushes (Claude via cloud)', () => {
   it('is always bannered in the foreground', () => {
     expect(showInForeground(confirm, '')).toBe(true);
     expect(showInForeground(confirm, null)).toBe(true);
+  });
+});
+
+describe('onceEach', () => {
+  it('passes a rotated token on, never the same one again', () => {
+    const rotated = onceEach<string>();
+    expect(['a', 'a', 'b', 'b', 'a'].map(rotated)).toEqual([
+      true,
+      false,
+      true,
+      false,
+      true,
+    ]);
   });
 });

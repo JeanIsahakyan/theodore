@@ -25,6 +25,7 @@ import {
   CATEGORY_TEXT,
   HOME_PATH,
   classifyResponse,
+  onceEach,
   optionAction,
   optionCategory,
   responseKey,
@@ -135,14 +136,22 @@ export async function getNotificationsEnabled(): Promise<boolean> {
 }
 
 let tokenSub: { remove(): void } | null = null;
+/** The client the token listener registers with: the latest one. */
+let tokenFleet: FleetClient | null = null;
 
 /**
  * This device's Expo push token, asking for permission first. `null` (never
  * throws) on web, on simulators/emulators (no push token there), when the
  * user turned notifications off, when permission is denied, when the build
  * has no EAS `projectId`, or when the token request fails (offline).
+ *
+ * Without `native`, the system is asked for the native token, which makes
+ * every `addPushTokenListener` listener fire: a listener must pass the
+ * token it was given, or it calls itself forever.
  */
-export async function getPushToken(): Promise<string | null> {
+export async function getPushToken(
+  native?: Notifications.DevicePushToken,
+): Promise<string | null> {
   if (Platform.OS === 'web' || !Device.isDevice) return null;
   if (!(await getNotificationsEnabled())) return null;
   try {
@@ -164,7 +173,12 @@ export async function getPushToken(): Promise<string | null> {
       track('push_registered', { outcome: 'skipped', reason: 'no_project' });
       return null;
     }
-    return (await Notifications.getExpoPushTokenAsync({ projectId })).data;
+    return (
+      await Notifications.getExpoPushTokenAsync({
+        projectId,
+        ...(native ? { devicePushToken: native } : {}),
+      })
+    ).data;
   } catch (e) {
     console.warn('push: no token', e);
     return null;
@@ -176,16 +190,23 @@ export async function getPushToken(): Promise<string | null> {
  * org. A no-op when there is none (see `getPushToken`); offline, it runs
  * again at the next start.
  */
-export async function registerForPush(fleet: FleetClient): Promise<void> {
-  const token = await getPushToken();
+export async function registerForPush(
+  fleet: FleetClient,
+  native?: Notifications.DevicePushToken,
+): Promise<void> {
+  tokenFleet = fleet;
+  const token = await getPushToken(native);
   if (!token) return;
   try {
     await fleet.registerPush(token);
     track('push_registered', { outcome: 'ok' });
     log.info('push token registered');
     // The native token rotating means the Expo token may change: register again.
-    tokenSub ??= Notifications.addPushTokenListener(() => {
-      void registerForPush(fleet);
+    // It also fires, with the same token, each time anyone asks for it.
+    const rotated = onceEach<string>();
+    tokenSub ??= Notifications.addPushTokenListener((next) => {
+      if (tokenFleet && rotated(String(next.data)))
+        void registerForPush(tokenFleet, next);
     });
   } catch (e) {
     console.warn('push: registration failed', e);

@@ -153,6 +153,13 @@ export const RATE_BURST = 500;
 export const DRAFT_RATE_PER_SECOND = 2;
 export const DRAFT_RATE_BURST = 60;
 /**
+ * `register_push` with a token, per connection, apart from the rate above:
+ * phones up to 0.1.57 can register the same token in an endless loop, which
+ * must not use up what their requests need.
+ */
+export const PUSH_RATE_PER_SECOND = 1;
+export const PUSH_RATE_BURST = 20;
+/**
  * The alarm drops old drafts and those past the per-user cap at most this
  * often (a scan of the table; nothing on the put path).
  */

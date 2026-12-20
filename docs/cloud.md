@@ -1374,6 +1374,7 @@ Limits:
 | stored event bytes per user (body length; a `started` body twice: ring and kept copy) | 128 MiB | the oldest events of finished (stopped/failed) spaces go, oldest space first, then their mirrors; none left: `error{fleet.busy}`, the event not stored (the host keeps it in its journal and resumes from `last_seq`) |
 | a `mirror`'s `id` | 256 chars | `fleet.invalid` |
 | a draft record (envelope JSON) | 48 KiB | `error{fleet.too_large}`, not stored |
+| `register_push` with a token, per connection (apart from the rate above) | 1/s, burst 20 | frame dropped, no error |
 | drafts per connection (`draft_put`, `drafts_sync`) | 2/s, burst 60 | `error{fleet.rate_limited}` |
 | drafts per user | 500, 30 days | the oldest dropped by the alarm (hourly) |
 | hello after connect | 10 s | `fleet.bad_message`, close 1008 |

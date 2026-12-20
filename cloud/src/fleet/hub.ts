@@ -118,6 +118,8 @@ import {
   PUSH_ACTIONS,
   PUSH_BODY_CHARS,
   PUSH_PER_MINUTE,
+  PUSH_RATE_BURST,
+  PUSH_RATE_PER_SECOND,
   RATE_BURST,
   RATE_PER_SECOND,
   REAUTH_LEEWAY_MS,
@@ -330,6 +332,16 @@ interface Ready {
 
 type Of<T extends ClientMessage['type']> = Extract<ClientMessage, { type: T }>;
 
+/**
+ * A `register_push` frame that carries a token, told before it is parsed
+ * (the phone writes `type` first). One that clears the token (sign-out)
+ * isn't: it must not be lost behind a loop.
+ */
+const isPushToken = (data: string | ArrayBuffer): boolean =>
+  typeof data === 'string' &&
+  data.startsWith('{"type":"register_push"') &&
+  !data.includes('"token":""');
+
 export class Hub {
   readonly store: Store;
   /** The users' cloud devices (protocol 15; off unless configured). */
@@ -347,6 +359,11 @@ export class Hub {
   >();
   /** Per connection: its `draft_put` / `drafts_sync` bucket. */
   private draftBuckets = new Map<string, { tokens: number; at: number }>();
+  /** Per connection: its `register_push` bucket (`allowPush`). */
+  private pushBuckets = new Map<
+    string,
+    { tokens: number; at: number; logged: boolean }
+  >();
   /**
    * Per connection, the spaces it subscribed to since its hello. `subs`
    * rows outlive a connection (a reconnect writes none); a connection
@@ -466,7 +483,9 @@ export class Hub {
         }
       });
     }
-    if (!this.allow(conn, st.id)) return Promise.resolve();
+    if (isPushToken(data)) {
+      if (!this.allowPush(conn, st.id)) return Promise.resolve();
+    } else if (!this.allow(conn, st.id)) return Promise.resolve();
     return this.run(async () => {
       if (!conn.open) return;
       const s = conn.state();
@@ -561,6 +580,7 @@ export class Hub {
       if (!s) return; // never opened: nothing of it anywhere
       this.buckets.delete(s.id);
       this.draftBuckets.delete(s.id);
+      this.pushBuckets.delete(s.id);
       this.live.delete(s.id);
       // `closed`: replaced, or failed (cleaned up then: logged there).
       if (s.phase !== 'closed') {
@@ -727,6 +747,7 @@ export class Hub {
       if (s) {
         this.buckets.delete(s.id);
         this.draftBuckets.delete(s.id);
+        this.pushBuckets.delete(s.id);
         this.live.delete(s.id);
         // `closed`: its close handler then cleans nothing up (no `gone`).
         s.phase = 'closed';
@@ -3411,6 +3432,13 @@ export class Hub {
       );
       return;
     }
+    // Registered already: nothing to write.
+    const kept = this.store.one<{ user_id: string; token: string }>(
+      'SELECT user_id, token FROM push_tokens WHERE device_id = ? AND provider = ?',
+      r.state.device,
+      msg.provider,
+    );
+    if (kept?.token === msg.token && kept.user_id === r.state.user) return;
     // One phone, one row: a token another device (an old install, another
     // account) still holds would push this phone someone else's questions.
     this.store.run(
@@ -4165,6 +4193,38 @@ export class Hub {
       void this.run(() =>
         this.error(conn, codes.RATE_LIMITED, 'too many messages'),
       );
+    }
+    return false;
+  }
+
+  /**
+   * The connection's `register_push` bucket. Over it the frame is dropped
+   * without an error: a looping phone repeats the same token anyway, and
+   * the rest of its frames keep their own rate.
+   */
+  private allowPush(conn: Conn, id: string): boolean {
+    const now = this.env.now();
+    const b = this.pushBuckets.get(id) ?? {
+      tokens: PUSH_RATE_BURST,
+      at: now,
+      logged: false,
+    };
+    b.tokens = Math.min(
+      PUSH_RATE_BURST,
+      b.tokens + ((now - b.at) / 1000) * PUSH_RATE_PER_SECOND,
+    );
+    b.at = now;
+    this.pushBuckets.set(id, b);
+    if (b.tokens >= 1) {
+      b.tokens -= 1;
+      return true;
+    }
+    if (!b.logged) {
+      b.logged = true;
+      this.log.info('rate limited', {
+        bucket: 'register_push',
+        ...this.connAttrs(stateOf(conn)),
+      });
     }
     return false;
   }
