@@ -32,7 +32,7 @@ use crate::usecases::fleet_confirm::needs_person;
 use crate::usecases::fleet_host::{Refusal, app_refusal};
 use crate::usecases::space_hosted_turn::lower_mode;
 use crate::usecases::space_limits::notice_text;
-use crate::usecases::spaces::space_chat_key;
+use crate::usecases::spaces::{clean_client_id, space_chat_key};
 
 /// Messages other devices may have waiting in one space's queue.
 pub(crate) const REMOTE_QUEUE_MAX: usize = 5;
@@ -100,13 +100,53 @@ impl Core {
 
     /// Refused before the claim when `space` runs and its queue already
     /// holds [`REMOTE_QUEUE_MAX`] messages from other devices.
-    pub(crate) async fn fleet_check_queue(&self, row: &Space) -> Result<(), Refusal> {
+    /// One already taken (`client_id`) passes: it is told so, not queued.
+    pub(crate) async fn fleet_check_queue(
+        &self,
+        row: &Space,
+        client_id: Option<&str>,
+    ) -> Result<(), Refusal> {
         if row.status == SpaceStatus::Running
             && self.fleet_remote_queued(&row.id).await >= REMOTE_QUEUE_MAX
+            && self.fleet_known_send(&row.id, client_id).await.is_none()
         {
             return Err(busy());
         }
         Ok(())
+    }
+
+    /// What became of the message its sender calls `client_id`, when
+    /// `space` already has it: the answer its first send got (or lost), so
+    /// a sender that heard nothing may send it again and it runs once.
+    pub(crate) async fn fleet_known_send(
+        &self,
+        space: &str,
+        client_id: Option<&str>,
+    ) -> Option<Value> {
+        let client_id = clean_client_id(client_id)?;
+        let store = self.0.deps.store.clone();
+        let key = space_chat_key(space).0;
+        let rows =
+            tokio::task::spawn_blocking(move || store.query(models::CHAT_MESSAGE, "pr", &key))
+                .await
+                .ok()?
+                .ok()?;
+        let messages: Vec<ChatMessage> = rows
+            .into_iter()
+            .filter_map(|r| serde_json::from_value(r.data).ok())
+            .collect();
+        let known = messages
+            .iter()
+            .find(|m| m.client_id.as_ref() == Some(&client_id))?;
+        tracing::info!(%space, message = %known.id, "a message sent again is here already");
+        let Some(place) = &known.queued else {
+            return Some(serde_json::json!({ "message": known.id }));
+        };
+        let position = messages
+            .iter()
+            .filter(|m| m.queued.as_ref().is_some_and(|q| q.seq <= place.seq))
+            .count();
+        Some(serde_json::json!({ "message": known.id, "queued": true, "position": position }))
     }
 
     /// A claimed send from another device: its turn now, or, while the
@@ -127,6 +167,14 @@ impl Core {
             .map_err(app_refusal)?;
         let _queue = self.space_queue_lock(&req.space).await;
         let row = self.space_row(&req.space).await.map_err(app_refusal)?;
+        // Again under the lock: its first send may have been on its way.
+        if let Some(known) = self
+            .fleet_known_send(&row.id, req.client_id.as_deref())
+            .await
+        {
+            self.fleet_remove_context_files(&row, &files).await;
+            return Ok(known);
+        }
         let running = row.status == SpaceStatus::Running;
         if running && self.fleet_remote_queued(&row.id).await >= REMOTE_QUEUE_MAX {
             self.fleet_remove_context_files(&row, &files).await;

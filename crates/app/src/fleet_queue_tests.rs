@@ -149,6 +149,75 @@ async fn a_send_while_the_space_runs_is_queued_then_runs_after_the_turn_in_order
     assert!(dropped(&f, &local).is_empty());
 }
 
+/// `send` / `send_to` under the sender's own message id.
+fn with_id(op: RemoteOp, id: &str) -> RemoteOp {
+    match op {
+        RemoteOp::Send {
+            space,
+            text,
+            mode,
+            agent,
+            model,
+            effort,
+            attachments,
+            ..
+        } => RemoteOp::Send {
+            space,
+            text,
+            mode,
+            agent,
+            model,
+            effort,
+            attachments,
+            client_id: Some(id.into()),
+        },
+        other => other,
+    }
+}
+
+#[tokio::test]
+async fn a_message_sent_again_under_its_id_is_taken_once() {
+    let f = fixtures();
+    let (core, _recv, local, origin) = hosted(&f).await;
+
+    // It starts the turn; sent again (its answer was lost) it is neither
+    // queued nor run twice.
+    let go = f.agents.pause_next_run();
+    let v = ok_value(run(&f, &origin, with_id(send("rs_1", "first"), "send_1")).await);
+    let again = ok_value(run(&f, &origin, with_id(send("rs_1", "first"), "send_1")).await);
+    assert_eq!(v, again);
+    assert!(again.get("queued").is_none());
+    assert!(core.queued_messages(&local).await.unwrap().is_empty());
+
+    // Queued ones: told their place again, even with the queue full.
+    for i in 1..=REMOTE_QUEUE_MAX {
+        let op = with_id(send("rs_1", &format!("m{i}")), &format!("q{i}"));
+        let v = ok_value(run(&f, &origin, op).await);
+        assert_eq!(v["position"], json!(i));
+    }
+    let v = ok_value(run(&f, &origin, with_id(send("rs_1", "m2"), "q2")).await);
+    assert_eq!((&v["queued"], &v["position"]), (&json!(true), &json!(2)));
+    // By a space's local id (`send_to`) as well.
+    let to = RemoteOp::SendTo {
+        space: local.clone(),
+        message: "m3".into(),
+        attachments: vec![],
+        client_id: Some("q3".into()),
+    };
+    assert_eq!(ok_value(run(&f, &origin, to).await)["position"], json!(3));
+    assert_eq!(
+        core.queued_messages(&local).await.unwrap().len(),
+        REMOTE_QUEUE_MAX
+    );
+    let firsts = chat(&f, &local)
+        .iter()
+        .filter(|m| m.text == "first")
+        .count();
+    assert_eq!(firsts, 1);
+    core.space_stop(&local).await.unwrap();
+    drop(go);
+}
+
 #[tokio::test]
 async fn past_the_cap_of_queued_remote_sends_it_is_busy() {
     let f = fixtures();

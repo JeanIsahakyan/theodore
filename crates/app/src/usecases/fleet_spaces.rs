@@ -191,7 +191,12 @@ impl Core {
                 }
                 Ok(Some(FleetMode::Ask))
             }
-            RemoteOp::SendTo { space, message, .. } => {
+            RemoteOp::SendTo {
+                space,
+                message,
+                client_id,
+                ..
+            } => {
                 let row = self.fleet_reach(origin, space).await?;
                 if message.trim().is_empty() {
                     return Err(refuse(codes::INVALID, "empty message"));
@@ -201,7 +206,7 @@ impl Core {
                     .validate_blobs()
                     .map_err(|e| crate::usecases::fleet_files::blob_refusal(&e))?;
                 // Queued while it runs, as a send to a hosted space.
-                self.fleet_check_queue(&row).await?;
+                self.fleet_check_queue(&row, client_id.as_deref()).await?;
                 // Its own mode, never changed: what the cap and the yes
                 // are checked against.
                 let m = fleet_mode(row.mode);
@@ -364,8 +369,12 @@ impl Core {
                 space,
                 message,
                 attachments,
+                client_id,
             } => {
                 let row = self.fleet_reach(origin, &space).await?;
+                if let Some(known) = self.fleet_known_send(&row.id, client_id.as_deref()).await {
+                    return Ok(known);
+                }
                 // Allowed (and maybe said yes to) in the mode it had then.
                 if mode.is_some_and(|m| fleet_mode(row.mode) > m) {
                     return Err(refuse(
@@ -381,7 +390,7 @@ impl Core {
                 };
                 self.fleet_send_or_queue(
                     SpaceSendRequest {
-                        client_id: None,
+                        client_id,
                         space: row.id,
                         text: message,
                         agent: None,

@@ -732,8 +732,18 @@ fn ops_on_any_space_are_tagged_and_on_no_cloud_space() {
                 space: "a1".into(),
                 message: "go".into(),
                 attachments: vec![],
+                client_id: None,
             },
-            serde_json::json!({"op": "send_to", "space": "a1", "message": "go", "attachments": []}),
+            serde_json::json!({"op": "send_to", "space": "a1", "message": "go", "attachments": [], "client_id": null}),
+        ),
+        (
+            RemoteOp::SendTo {
+                space: "a1".into(),
+                message: "go".into(),
+                attachments: vec![],
+                client_id: Some("send_1".into()),
+            },
+            serde_json::json!({"op": "send_to", "space": "a1", "message": "go", "attachments": [], "client_id": "send_1"}),
         ),
         (
             RemoteOp::AnswerSpace {

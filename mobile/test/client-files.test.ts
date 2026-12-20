@@ -256,6 +256,7 @@ describe('attachments (phone ─▶ computer)', () => {
       space: 'a1b2c3d4e5f6',
       message: 'for the child',
       attachments: [b],
+      client_id: null,
     });
   });
 

@@ -571,7 +571,9 @@ pub enum RemoteOp {
         attachments: Vec<BlobRef>,
         /// The sender's id for the message (protocol-compatible: an older
         /// host ignores it): kept on the host's row and mirrored back, so
-        /// the sender replaces its optimistic copy by this id.
+        /// the sender replaces its optimistic copy by this id. The host
+        /// takes one id once: sent again (no answer came), it is told what
+        /// became of the first.
         #[serde(default)]
         client_id: Option<String>,
     },
@@ -667,6 +669,9 @@ pub enum RemoteOp {
         /// (protocol 8).
         #[serde(default)]
         attachments: Vec<BlobRef>,
+        /// As `Send`'s: an older host ignores it.
+        #[serde(default)]
+        client_id: Option<String>,
     },
     /// Answers question set `ask` waiting in `space`, as `Answer` does.
     AnswerSpace {
