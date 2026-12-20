@@ -887,6 +887,13 @@ send ─▶ the field cleared, your bubble at once        Sending…  ╭ and th
   │                                    a long press on it: Send now · Remove
   │                                    (queued_message; a refusal shows over
   │                                    the composer)
+  ├─ no answer in 15 s             ─▶ "Waiting for your computer…" (Edit takes it
+  │     (a host from 0.1.59)           back), sent again under the same id after
+  │                                    15, 30, 60, 60… s and at once on a new
+  │                                    link, up to 10 min; the host takes an id
+  │                                    once. The space's next message waits for
+  │                                    it. An older host gets it one time, then
+  │                                    "Not sent"
   ├─ refused (fleet.busy: the queue holds 5 from other devices, …)
   │                                 ─▶ Not sent · <why>  ╭ and the tests ╮
   │                                                          (Retry) (Edit)

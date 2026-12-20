@@ -2433,12 +2433,104 @@ describe('any space on a host (sub-spaces)', () => {
     expect(sock.of('request')).toHaveLength(2);
   });
 
-  it('a send that times out is never sent again', async () => {
+  describe('a message with an id, to a host that takes one once', () => {
+    const once = async () => {
+      const t = await runningSpace();
+      t.sock.deliver({
+        type: 'devices',
+        devices: [device(HOST, hostKey, { app_version: '0.1.59' })],
+      });
+      await sleep(20);
+      return t;
+    };
+    const sends = (s: Awaited<ReturnType<typeof once>>['sock']) =>
+      s
+        .of('request')
+        .map(
+          (r) => open(r.envelope, myKey.publicKey, 'request') as RemoteRequest,
+        )
+        .filter((r) => r.op.op === 'send');
+    const ok = { outcome: 'ok', value: { message: 'm1' } } as const;
+
+    it('is sent again until it answers, under the same id', async () => {
+      const { client, sock, space } = await once();
+      let waiting = 0;
+      const sending = client.send(space, 'hello', null, {}, [], 'send_1', {
+        onWaiting: () => (waiting += 1),
+      });
+      await waitFor(() => sends(sock).length === 2, 'sent again', 600);
+      const [a, b] = sends(sock);
+      expect(b!.req_id).not.toBe(a!.req_id);
+      expect(b!.op).toEqual(a!.op);
+      expect(waiting).toBe(1);
+      // The computer is away, says the cloud: not a refusal, tried again.
+      sock.deliver({
+        type: 'refused',
+        req_id: b!.req_id,
+        code: 'fleet.offline',
+        message: '',
+      });
+      // A late answer to the first settles it.
+      sock.deliver({ type: 'reply', envelope: await reply(a!, ok) });
+      expect((await sending).message).toBe('m1');
+    });
+
+    it('goes again at once on a new link', async () => {
+      const { hub, client, sock, space } = await once();
+      const sending = client.send(space, 'hello', null, {}, [], 'send_1');
+      await waitFor(() => sends(sock).length === 1, 'sent');
+      sock.onclose?.({ code: 1006 });
+      const s2 = await handshake(
+        hub,
+        [device(HOST, hostKey, { app_version: '0.1.59' })],
+        2,
+      );
+      await waitFor(() => sends(s2).length === 1, 'sent on the new link');
+      s2.deliver({ type: 'reply', envelope: await reply(sends(s2)[0]!, ok) });
+      expect((await sending).message).toBe('m1');
+    });
+
+    it('a refusal ends it, taking it back stops it, order holds', async () => {
+      const { client, sock, space } = await once();
+      const back = new AbortController();
+      const first = client.send(space, 'one', null, {}, [], 'send_1', {
+        signal: back.signal,
+      });
+      const second = client.send(space, 'two', null, {}, [], 'send_2');
+      await waitFor(() => sends(sock).length === 1, 'the first');
+      await sleep(30);
+      expect(sends(sock)).toHaveLength(1);
+      back.abort();
+      await expect(first).rejects.toThrow(/taken back/);
+      await waitFor(() => sends(sock).length === 2, 'the second');
+      const req = sends(sock)[1]!;
+      expect(req.op).toMatchObject({ text: 'two' });
+      sock.deliver({
+        type: 'reply',
+        envelope: await reply(req, {
+          outcome: 'err',
+          code: 'fleet.busy',
+          message: 'full',
+        }),
+      });
+      await expect(second).rejects.toThrow(/fleet.busy/);
+      expect(sends(sock)).toHaveLength(2);
+    });
+
+    it('gives up in the end, saying it timed out', async () => {
+      const { client, space } = await once();
+      await expect(
+        client.send(space, 'hello', null, {}, [], 'send_1'),
+      ).rejects.toThrow(/didn't answer in time/);
+    });
+  });
+
+  it('a send an older host leaves unanswered is never sent again', async () => {
     const { client, sock, space } = await runningSpace();
     const before = sock.of('request').length;
-    await expect(client.send(space, 'hello')).rejects.toThrow(
-      /didn't answer in time/,
-    );
+    await expect(
+      client.send(space, 'hello', null, {}, [], 'send_1'),
+    ).rejects.toThrow(/didn't answer in time/);
     expect(sock.of('request').length).toBe(before + 1);
   });
 
@@ -2585,6 +2677,7 @@ describe('any space on a host (sub-spaces)', () => {
       space: CHILD,
       message: 'go on',
       attachments: [],
+      client_id: null,
     });
     sock.deliver({
       type: 'reply',

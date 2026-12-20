@@ -36,6 +36,7 @@ fn send_files(space: &str, message: &str, attachments: Vec<BlobRef>) -> RemoteOp
         space: space.into(),
         message: message.into(),
         attachments,
+        client_id: None,
     }
 }
 

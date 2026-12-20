@@ -37,7 +37,9 @@
  *                              arrives; no rows mirrored ─▶ until a "Turn n" line
  *     ok {queued, position} ─▶ "Queued" until the mirrored queued row replaces it;
  *                              "· 1 queued" on the strip's first line meanwhile
- *     refused / silent      ─▶ "Not sent · why" with Retry and Edit (text back)
+ *     silent                ─▶ "Waiting for your computer…", sent again until
+ *                              it answers; Edit takes it back
+ *     refused               ─▶ "Not sent · why" with Retry and Edit (text back)
  * (■) Stop while running, beside Send ─▶ confirm() ─▶ fleet.stopSpace
  * Archive: the drawer row's long-press menu (docs/mobile.md "Archive"); here
  *     only from the "Merged #N" chip
@@ -127,6 +129,7 @@ import { spaceKey } from '../../../src/ui/archiveFlow';
 import { setSpaceMode, useCompose } from '../../../src/state/compose';
 import {
   addSend,
+  deliveryOf,
   dropSend,
   dropSends,
   restoreHome,
@@ -575,7 +578,7 @@ function LiveSpaceScreen({ id }: { id: string }) {
     progress: chat?.progress ?? null,
     liveSteps: chat?.live?.steps ?? EMPTY_STEPS,
     lastLog: chat ? null : (lines.at(-1)?.text ?? null),
-    queued: (chat ? chat.queued.length : 0) + queuedCount(shown, running),
+    queued: (chat ? chat.queued.length : 0) + queuedCount(shown),
   };
   const activity = useActivityStrip(stripProps);
 
@@ -634,8 +637,9 @@ function LiveSpaceScreen({ id }: { id: string }) {
     kind: 'send' | 'approve' = 'send',
   ) => {
     const row = () => pending.find((x) => x.key === key);
+    const delivery = deliveryOf(id, key);
     fleet
-      .send(id, t, mode, with_, attachments, key)
+      .send(id, t, mode, with_, attachments, key, delivery)
       .then((r) => {
         track('message_sent', {
           surface: 'space',
@@ -649,6 +653,8 @@ function LiveSpaceScreen({ id }: { id: string }) {
         sendSettled(id, key, r);
       })
       .catch((e: unknown) => {
+        // Its row arrived, or you took it back.
+        if (delivery.signal?.aborted) return;
         const code = refusalCode(e);
         track('message_sent', {
           surface: 'space',

@@ -184,6 +184,14 @@ export type LineKind =
   | 'question'
   | 'gap';
 
+/** A message sent until its host answers (docs/mobile.md "Optimistic sends"). */
+export interface Delivery {
+  /** Stops sending it: its row arrived, or you took it back. */
+  signal?: AbortSignal;
+  /** The host is slow to answer; it is still being sent. */
+  onWaiting?: () => void;
+}
+
 /** What the host did with a message: ran it, or queued it behind the
  *  running turn (`position` 1 runs next). */
 export interface SendResult {
@@ -365,8 +373,10 @@ export interface FleetClient {
     mode?: FleetMode | null,
     picks?: AgentPicks,
     attachments?: BlobRef[],
-    /** The message's own id, kept on the host's row and mirrored back. */
+    /** The message's own id, kept on the host's row and mirrored back. With
+     *  one it is sent again until the host answers (`Delivery`). */
     clientId?: string,
+    delivery?: Delivery,
   ): Promise<SendResult>;
   stopSpace(space: string): Promise<void>;
   /**
@@ -452,6 +462,8 @@ export interface FleetClient {
     space: string,
     text: string,
     attachments?: BlobRef[],
+    clientId?: string,
+    delivery?: Delivery,
   ): Promise<SendResult>;
   /**
    * Send now or Remove on a message waiting in that space's queue

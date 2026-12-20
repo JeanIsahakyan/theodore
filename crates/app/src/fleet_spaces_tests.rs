@@ -155,6 +155,7 @@ fn send_to(space: &str, message: &str) -> RemoteOp {
         space: space.into(),
         message: message.into(),
         attachments: vec![],
+        client_id: None,
     }
 }
 

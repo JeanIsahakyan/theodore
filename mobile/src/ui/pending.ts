@@ -10,8 +10,10 @@
  *                                    the same text, close in time) arrives,
  *                                    then dropped in favour of the row
  *   host: ok {queued, position}   ─▶ "Queued" (the mirrored queued row replaces it)
+ *   no answer yet                 ─▶ "Waiting for your computer… · Edit", sent
+ *                                    again until it answers
  *   refused                       ─▶ "Not sent · Retry · Edit", never lost
- *   no answer in time             ─▶ the same, but the host may have taken it:
+ *   no answer for 10 min          ─▶ the same, but the host may have taken it:
  *                                    its row, if it shows up, drops the bubble
  *   a host that mirrors no rows   ─▶ kept until a "Turn n: <text>" line past
  *                                    the send shows it was received
@@ -55,6 +57,9 @@ export interface PendingSend {
   /** Failed without the host's word (no answer in time): it may have
    *  reached the host all the same, so a row of it still stands for it. */
   unsure: boolean;
+  /** Sending, and the computer is slow to answer: it is sent again until
+   *  it does, and may be taken back. */
+  waiting: boolean;
   /** What a retry sends again. */
   mode: FleetMode | null;
   picks: AgentPicks;
@@ -135,6 +140,7 @@ export function newSend(input: NewSend): PendingSend {
     messageId: null,
     error: null,
     unsure: false,
+    waiting: false,
     mode: input.mode ?? null,
     picks: input.picks ?? {},
     afterSeq: input.afterSeq ?? 0,
@@ -153,6 +159,7 @@ export function settleSend(p: PendingSend, r: SendResult): PendingSend {
     messageId: r.message ?? p.messageId,
     error: null,
     unsure: false,
+    waiting: false,
   };
 }
 
@@ -163,8 +170,19 @@ export function failSend(
   error: string,
   unsure = false,
 ): PendingSend {
-  return { ...p, state: 'failed', position: null, error, unsure };
+  return {
+    ...p,
+    state: 'failed',
+    position: null,
+    error,
+    unsure,
+    waiting: false,
+  };
 }
+
+/** No answer yet: still sending, and said so. */
+export const waitSend = (p: PendingSend): PendingSend =>
+  p.state === 'sending' ? { ...p, waiting: true } : p;
 
 /** Retry: sent again, as new. */
 export function retrySend(p: PendingSend, at: number): PendingSend {
@@ -177,6 +195,7 @@ export function retrySend(p: PendingSend, at: number): PendingSend {
     messageId: null,
     error: null,
     unsure: false,
+    waiting: false,
   };
 }
 
@@ -277,7 +296,7 @@ export function unmatchedByLines(
 export function pendingLabel(p: PendingSend): string {
   switch (p.state) {
     case 'sending':
-      return 'Sending…';
+      return p.waiting ? 'Waiting for your computer…' : 'Sending…';
     case 'queued':
       return p.position !== null && p.position > 1
         ? `Queued · ${p.position} in line`
@@ -289,16 +308,10 @@ export function pendingLabel(p: PendingSend): string {
   }
 }
 
-/** How many of them wait in the space's queue: sent while it ran, or still
- *  without the host's word while it runs. */
-export function queuedCount(
-  pending: readonly PendingSend[],
-  running: boolean,
-): number {
-  return pending.filter(
-    (p) => p.state === 'queued' || (running && p.state === 'sending'),
-  ).length;
-}
+/** How many of them wait in the space's queue, by the host's word alone:
+ *  one still on its way may start the turn itself. */
+export const queuedCount = (pending: readonly PendingSend[]): number =>
+  pending.filter((p) => p.state === 'queued').length;
 
 /** Approve is in flight: its bubble is sending (the actions step aside). */
 export const approving = (pending: readonly PendingSend[]): boolean =>

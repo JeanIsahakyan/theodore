@@ -736,6 +736,7 @@ impl Core {
                 agent,
                 model,
                 effort,
+                client_id,
                 ..
             } => {
                 let local = self.fleet_hosted_local(space).ok_or_else(unknown)?;
@@ -745,7 +746,7 @@ impl Core {
                 let row = self.space_row(&local).await.map_err(app_refusal)?;
                 // Queued behind a running turn, up to a few from other
                 // devices (docs/fleet.md "Sends queue").
-                self.fleet_check_queue(&row).await?;
+                self.fleet_check_queue(&row, client_id.as_deref()).await?;
                 // Picks apply to the space's agent unless one is named.
                 check_pick(
                     &self.fleet_offer().await,
@@ -1160,6 +1161,9 @@ impl Core {
                 // this turn on; queued while the space runs.
                 Some(local) => {
                     let row = self.space_row(&local).await.map_err(app_refusal)?;
+                    if let Some(known) = self.fleet_known_send(&local, client_id.as_deref()).await {
+                        return Ok(known);
+                    }
                     // Its files first: none of the turn without all of them.
                     let files = self.fleet_receive_attachments(&row, &attachments).await?;
                     let from = RemoteQueued {

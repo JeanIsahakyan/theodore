@@ -589,6 +589,8 @@ send / send_to ─▶ the gate ─▶ claim ─▶ mcp, Edit / Run: a person's y
        idle    ─▶ its turn now                 ─▶ ok {message}
        running ─▶ < 5 from other devices queued ─▶ queued ─▶ ok {message, queued: true, position}
                └▶ 5 already                     ─▶ fleet.busy
+sent again under the same client_id (the sender heard nothing)
+  ─▶ taken once: the first one's answer again, nothing new runs or queues
 its turn comes (the turn before it ends — done, stopped or failed —, the
 app starts with it waiting, or Send now on a held one)
   ─▶ accept_remote, same pin, mode ≤ max_mode, send_to: the space's own
