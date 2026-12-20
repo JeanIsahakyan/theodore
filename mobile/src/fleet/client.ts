@@ -185,6 +185,7 @@ import {
   validDeviceId,
 } from './rules';
 import type {
+  Delivery,
   ComputerSpaceView,
   ConfirmView,
   FleetClient,
@@ -263,6 +264,8 @@ const liveLinks = (g.__theodoreFleetLinks ??= new Set<LiveProbe>());
 export interface FleetTiming {
   backoffBaseMs: number;
   backoffMaxMs: number;
+  /** A message with an id is sent again this long (`deliver`). */
+  deliverMs: number;
   /** Native ping frames. */
   pingEveryMs: number;
   /** From the dial to the welcome. */
@@ -288,6 +291,7 @@ export const DEFAULT_TIMING: FleetTiming = {
   pingEveryMs: 15_000,
   handshakeMs: 45_000,
   replyWaitMs: 15_000,
+  deliverMs: 10 * 60_000,
   startWaitMs: 30_000,
   pendingTtlMs: 150_000,
   readFileWaitMs: 120_000,
@@ -331,6 +335,15 @@ export interface FleetStore {
   setState: typeof useFleetState.setState;
   getState: () => FleetSnapshot;
 }
+
+/** The first Theodore that takes a message id once (`fleet_known_send`). */
+const ONCE_SINCE = [0, 1, 59] as const;
+
+/** Refusals that pass: the computer is away, or the request came late. */
+const RETRIED: ReadonlySet<string> = new Set([
+  'fleet.offline',
+  'fleet.stale_request',
+]);
 
 type Answer =
   | { kind: 'ok'; value: unknown }
@@ -2398,6 +2411,117 @@ export function createFleetClient(
   const steer = (space: string, op: RemoteOp): Promise<unknown> =>
     steerOn(hostOf(space), op);
 
+  /** `host` takes a message id once, so sending it again is safe. */
+  const takesOnce = (host: string): boolean => {
+    const v = devices.find((d) => d.device_id === host)?.info?.app_version;
+    const m = /^(\d+)\.(\d+)\.(\d+)/.exec(String(v ?? ''));
+    if (!m) return false;
+    const n = m.slice(1).map(Number);
+    for (let i = 0; i < 3; i++)
+      if (n[i] !== ONCE_SINCE[i]) return n[i]! > ONCE_SINCE[i]!;
+    return true;
+  };
+
+  /** Per space, the last message's delivery: the next waits for it, so
+   *  they arrive in the order you sent them. */
+  const deliveries = new Map<string, Promise<unknown>>();
+
+  /**
+   * A message, sent until `host` answers: again after each wait without a
+   * word, at once on a new link, under the same `clientId`, which the host
+   * takes once (`takesOnce`; an older one gets it a single time).
+   *
+   * ```text
+   * request ─▶ ok ─▶ done          refused ─▶ throws
+   *   ├─ silent, offline ─▶ again after 15, 30, 60, 60… s
+   *   ├─ new link        ─▶ again now
+   *   └─ 10 min          ─▶ throws "didn't answer in time"
+   * ```
+   */
+  const deliver = (
+    space: string,
+    host: string,
+    op: RemoteOp,
+    clientId: string | undefined,
+    { signal, onWaiting }: Delivery = {},
+  ): Promise<unknown> => {
+    if (!clientId || !takesOnce(host)) return steerOn(host, op);
+    const mine = epoch;
+    const until = deps.now() + t.deliverMs;
+    const silent = () => answerError({ kind: 'timeout' })!;
+    const check = () => {
+      if (signal?.aborted) throw new FleetError('taken back');
+      if (!wanted || superseded || epoch !== mine || deps.now() >= until)
+        throw silent();
+    };
+    const run = async () => {
+      const got: Answer[] = [];
+      let wake: (() => void) | null = null;
+      const onAbort = () => wake?.();
+      signal?.addEventListener('abort', onAbort);
+      try {
+        for (let n = 0; ; n++) {
+          check();
+          const sentOn = link?.welcomed ? link : null;
+          if (sentOn) {
+            try {
+              const r = await request(host, op, false);
+              void r.answer.then((a) => {
+                if (a.kind === 'timeout') return;
+                got.push(a);
+                wake?.();
+              });
+              if (n > 0)
+                log.info('message sent again', {
+                  op_id: r.reqId,
+                  op: op.op,
+                  attempt: n + 1,
+                });
+            } catch (e) {
+              // Refused here (not trusted, too large), not a link just lost.
+              if (link === sentOn) throw e;
+            }
+          } else void untilWelcomed(t.replyWaitMs);
+          const again = deps.now() + t.replyWaitMs * Math.min(4, 2 ** n);
+          while (deps.now() < again) {
+            const a = got.shift();
+            if (a) {
+              if (a.kind === 'ok') return a.value;
+              const err = answerError(a)!;
+              if (!RETRIED.has(err.code ?? '')) throw err;
+              // Away or late: the next round tries again.
+            }
+            check();
+            if (link?.welcomed && link !== sentOn) break;
+            await new Promise<void>((resolve) => {
+              const timer = setTimeout(resolve, again - deps.now());
+              wake = () => {
+                clearTimeout(timer);
+                resolve();
+              };
+              welcomeWaiters.push(wake);
+              if (got.length || signal?.aborted) wake();
+            });
+            wake = null;
+          }
+        }
+      } finally {
+        signal?.removeEventListener('abort', onAbort);
+      }
+    };
+    const slow = setTimeout(() => onWaiting?.(), t.replyWaitMs);
+    const before = deliveries.get(space) ?? Promise.resolve();
+    const mineRun = before
+      .catch(() => {})
+      .then(run)
+      .finally(() => {
+        clearTimeout(slow);
+        if (deliveries.get(space) === mineRun) deliveries.delete(space);
+      });
+    deliveries.set(space, mineRun);
+    return mineRun;
+  };
+
   /** A space's local id on a host (12 hex, or an `rs_` id), nothing else
    *  goes on the wire. */
   const localSpaceId = (space: string): string => {
@@ -2658,6 +2782,7 @@ export function createFleetClient(
       picks = {},
       attachments = [],
       clientId,
+      delivery,
     ) {
       if (!text.trim()) throw new FleetError('empty message');
       const files = checkedAttachments(attachments);
@@ -2669,7 +2794,7 @@ export function createFleetClient(
         publishSpaces();
       }
       try {
-        const value = await steer(space, {
+        const op: RemoteOp = {
           op: 'send',
           space,
           text,
@@ -2680,11 +2805,21 @@ export function createFleetClient(
           effort: picks.effort ?? null,
           attachments: files,
           client_id: clientId ?? null,
-        });
+        };
+        const value = await deliver(
+          space,
+          hostOf(space),
+          op,
+          clientId,
+          delivery,
+        );
         return sendResult(value);
       } catch (e) {
         if (x && before && x.view.status === 'running') {
-          x.view.status = before;
+          // The host's own row knows better (taken back as it arrived).
+          x.view.status = x.mirror.space
+            ? mirrorStatus(x.mirror.space)
+            : before;
           publishSpaces();
         }
         throw e;
@@ -2909,15 +3044,29 @@ export function createFleetClient(
       return read;
     },
 
-    async sendTo(hostDevice, space, text, attachments = []) {
+    async sendTo(
+      hostDevice,
+      space,
+      text,
+      attachments = [],
+      clientId,
+      delivery,
+    ) {
       const message = text.trim();
       if (!message) throw new FleetError('empty message');
-      const value = await steerOn(hostDevice, {
-        op: 'send_to',
-        space: localSpaceId(space),
-        message,
-        attachments: checkedAttachments(attachments),
-      });
+      const value = await deliver(
+        `${hostDevice}/${space}`,
+        hostDevice,
+        {
+          op: 'send_to',
+          space: localSpaceId(space),
+          message,
+          attachments: checkedAttachments(attachments),
+          client_id: clientId ?? null,
+        },
+        clientId,
+        delivery,
+      );
       return sendResult(value);
     },
 

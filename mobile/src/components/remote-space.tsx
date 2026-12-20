@@ -57,6 +57,7 @@ import { useGlassHeaderInset } from '../shell/glassHeader';
 import { useFleetState } from '../state/fleet';
 import {
   addSend,
+  deliveryOf,
   dropSend,
   dropSends,
   selectSends,
@@ -363,8 +364,9 @@ export function RemoteSpaceScreen({
   const dispatch = (key: string, t: string, attachments: BlobRef[] = []) => {
     if (!hostDevice) return;
     const row = () => pending.find((x) => x.key === key);
+    const delivery = deliveryOf(child, key);
     fleet
-      .sendTo(hostDevice, child, t, attachments)
+      .sendTo(hostDevice, child, t, attachments, key, delivery)
       .then((r) => {
         track('message_sent', {
           surface: 'sub_space',
@@ -379,6 +381,8 @@ export function RemoteSpaceScreen({
         void poll();
       })
       .catch((e: unknown) => {
+        // Its row arrived, or you took it back.
+        if (delivery.signal?.aborted) return;
         track('message_sent', {
           surface: 'sub_space',
           kind: 'send',

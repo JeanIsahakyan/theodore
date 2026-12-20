@@ -341,8 +341,8 @@ describe('what the strip and the plan actions read', () => {
       position: null,
     });
     const f = failSend(sent(), 'no');
-    expect(queuedCount([s, q, done, f], true)).toBe(2);
-    expect(queuedCount([s, q, done, f], false)).toBe(1);
+    // One still on its way isn't called queued: it may start the turn.
+    expect(queuedCount([s, q, done, f])).toBe(1);
   });
 
   it('Approve is busy while its bubble is sending', () => {

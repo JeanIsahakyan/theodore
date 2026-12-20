@@ -380,13 +380,14 @@ export function QueuedRow({
 /**
  * A message of yours the host hasn't shown yet (`src/ui/pending.ts`): the
  * bubble at once, "Sending…" over it, then "Queued" when the host queued
- * it; not sent ─▶ "Not sent · <why>" with Retry and Edit under it.
+ * it; no answer yet ─▶ "Waiting for your computer…" with Edit while it is
+ * sent again; not sent ─▶ "Not sent · <why>" with Retry and Edit under it.
  *
  * ```text
  *                              Sending…
  *                    ╭ and fix the tests ╮
  *
- *            Not sent · the other device didn't answer in time
+ *            Not sent · the space's queue already holds 5 messages
  *                    ╭ and fix the tests ╮
  *                           (Retry) (Edit)
  * ```
@@ -423,6 +424,10 @@ export function PendingRow({
       {failed ? (
         <View style={styles.planActions}>
           <Button label="Retry" variant="secondary" pill onPress={onRetry} />
+          <Button label="Edit" variant="plain" pill onPress={onEdit} />
+        </View>
+      ) : p.waiting ? (
+        <View style={styles.planActions}>
           <Button label="Edit" variant="plain" pill onPress={onEdit} />
         </View>
       ) : null}

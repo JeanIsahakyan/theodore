@@ -13,13 +13,14 @@
  * ```
  */
 import { create } from 'zustand';
-import type { SendResult } from '../fleet/types';
+import type { Delivery, SendResult } from '../fleet/types';
 import {
   PENDING_PREFIX,
   failSend,
   newSend,
   retrySend,
   settleSend,
+  waitSend,
   startLanded,
   startRefused,
   type NewSend,
@@ -47,6 +48,7 @@ export const usePending = create<PendingState>(() => initial);
 
 /** Back to nothing pending (tests, sign-out). */
 export function resetPending(): void {
+  for (const key of [...aborts.keys()]) stopSending(key);
   usePending.setState(initial, true);
 }
 
@@ -60,7 +62,25 @@ export const selectSends =
 let counter = 0;
 /** A local key, unique in this app run. */
 export const nextKey = (prefix: string): string =>
-  `${prefix}_${Date.now().toString(36)}_${(counter += 1)}`;
+  `${prefix}_${Date.now().toString(36)}_${(counter += 1)}_${Math.random().toString(36).slice(2, 8)}`;
+
+/** The sends still being delivered: aborted once nothing shows them. */
+const aborts = new Map<string, AbortController>();
+const stopSending = (key: string) => {
+  aborts.get(key)?.abort();
+  aborts.delete(key);
+};
+
+/** What the fleet client needs to deliver the bubble `key` of `space`. */
+export function deliveryOf(space: string, key: string): Delivery {
+  stopSending(key);
+  const c = new AbortController();
+  aborts.set(key, c);
+  return {
+    signal: c.signal,
+    onWaiting: () => updateSend(space, key, waitSend),
+  };
+}
 
 const updateSend = (
   space: string,
@@ -92,6 +112,7 @@ export function addSend(input: Omit<NewSend, 'key'>): string {
 
 /** The host's word on it. */
 export function sendSettled(space: string, key: string, r: SendResult): void {
+  aborts.delete(key);
   updateSend(space, key, (p) => settleSend(p, r));
 }
 
@@ -102,6 +123,7 @@ export function sendFailed(
   error: string,
   unsure = false,
 ): void {
+  aborts.delete(key);
   updateSend(space, key, (p) => failSend(p, error, unsure));
 }
 
@@ -114,6 +136,7 @@ export function sendRetried(space: string, key: string): PendingSend | null {
 
 /** Gone: its row arrived, or Edit took the text back. */
 export function dropSend(space: string, key: string): void {
+  stopSending(key);
   usePending.setState((s) => {
     const list = s.sends[space];
     if (!list?.some((p) => p.key === key)) return {};
@@ -129,6 +152,7 @@ export function dropSend(space: string, key: string): void {
 export function dropSends(space: string, keys: readonly string[]): void {
   if (!keys.length) return;
   const gone = new Set(keys);
+  for (const key of keys) stopSending(key);
   usePending.setState((s) => {
     const list = s.sends[space];
     if (!list?.some((p) => gone.has(p.key))) return {};

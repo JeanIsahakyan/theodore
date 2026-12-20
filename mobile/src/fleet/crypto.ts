@@ -196,6 +196,7 @@ function opInOrder(op: RemoteOp): RemoteOp {
         space: op.space,
         message: op.message,
         attachments: op.attachments ?? [],
+        client_id: op.client_id ?? null,
       };
     case 'answer_space':
       return {

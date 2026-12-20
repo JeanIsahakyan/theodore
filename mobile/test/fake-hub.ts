@@ -34,6 +34,7 @@ export const TIMING = {
   pingEveryMs: 1_000,
   handshakeMs: 1_000,
   replyWaitMs: 150,
+  deliverMs: 3_000,
   startWaitMs: 100,
   pendingTtlMs: 2_000,
   readFileWaitMs: 300,

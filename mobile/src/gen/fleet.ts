@@ -537,7 +537,9 @@ attachments?: BlobRef[];
 /**
  *  The sender's id for the message (protocol-compatible: an older
  *  host ignores it): kept on the host's row and mirrored back, so
- *  the sender replaces its optimistic copy by this id.
+ *  the sender replaces its optimistic copy by this id. The host
+ *  takes one id once: sent again (no answer came), it is told what
+ *  became of the first.
  */
 client_id?: string | null } | { op: "stop"; space: string } |
 /**
@@ -607,7 +609,9 @@ until_ms?: number | null } |
  *  Files for the space's `.context/`, encrypted for the target
  *  (protocol 8).
  */
-attachments?: BlobRef[] } |
+attachments?: BlobRef[];
+/**  As `Send`'s: an older host ignores it. */
+client_id?: string | null } |
 /**  Answers question set `ask` waiting in `space`, as `Answer` does. */
 { op: "answer_space"; space: string; ask: string; answers: string[][] } |
 /**
