@@ -1366,6 +1366,9 @@ limits".
 - Tables: models from §4 + `sync_log(id, model, model_id, action, data)` +
   `outbox(id, op, payload, attempts, status, last_error)` + the fleet's
   `fleet_spaces` and `fleet_events` (docs/fleet.md "App side").
+- One connection behind one lock, so nothing slow runs under it: a chat or a
+  PR's rows are read through `idx_models_pr`, JSON is parsed after the lock is
+  released, and a refresh that finds a PR unchanged writes nothing.
 - Keychain: one item for all Theodore secrets (one prompt). On macOS through
   `/usr/bin/security` so the prompt survives rebuilds; secret passed on stdin,
   not as an argument.

@@ -1898,6 +1898,56 @@ async fn refresh_inbox_links_stacked_prs_in_the_same_repo() {
     );
 }
 
+#[tokio::test]
+async fn a_refresh_writes_only_the_prs_that_changed() {
+    let f = fixtures();
+    let (core, _recv) = Core::start(f.deps());
+    f.startup_refresh_done().await;
+
+    let pr_ref = fixture_pr_ref();
+    let id = pr_ref.id().0;
+    let detail = testkit::sample_pr_detail(&pr_ref, &Sha("a".repeat(40)), &Sha("b".repeat(40)));
+    let row = |title: &str| {
+        let mut summary = detail.summary.clone();
+        summary.title = title.into();
+        NewAction {
+            model: models::PR.into(),
+            model_id: id.clone(),
+            action: SyncActionCode::U,
+            data: Some(serde_json::to_value(summary).unwrap()),
+        }
+    };
+    let stack = serde_json::json!({ "base_pr": 1, "children": [] });
+    core.apply(vec![row("one")]).await.unwrap();
+    core.apply(vec![NewAction {
+        model: models::PR.into(),
+        model_id: id.clone(),
+        action: SyncActionCode::C,
+        data: Some(serde_json::json!({ "stack": stack.clone(), "review_decision": null })),
+    }])
+    .await
+    .unwrap();
+
+    // The same words from the host: nothing written, the stack stays.
+    assert!(core.apply(vec![row("one")]).await.unwrap().is_empty());
+    // A changed one is written, with the stack it had.
+    assert_eq!(core.apply(vec![row("two")]).await.unwrap().len(), 1);
+    let stored = f.store.get(models::PR, &id).unwrap().unwrap().data;
+    assert_eq!(stored["title"], "two");
+    assert_eq!(stored["stack"], stack);
+
+    // Dropped and written in one batch: it is not what the store had.
+    let drop_row = NewAction {
+        model: models::PR.into(),
+        model_id: id.clone(),
+        action: SyncActionCode::D,
+        data: None,
+    };
+    let both = core.apply(vec![drop_row, row("two")]).await.unwrap();
+    assert_eq!(both.len(), 2);
+    assert!(f.store.get(models::PR, &id).unwrap().is_some());
+}
+
 // ── viewer / host_status / set_host_token ───────────────────────────────────
 
 #[tokio::test]

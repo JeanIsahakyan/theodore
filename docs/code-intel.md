@@ -477,6 +477,9 @@ new PR revision           ─▶ only changed blobs are parsed
   reported are hashed, added and indexed first (≤ 2 s), so a file written
   earlier in the same turn is found, by the syntax layer or the text search.
   At most 2000 such paths per question.
+- A read-only question is refused after 2 minutes, with the advice to search
+  the text (a machine out of memory once held one for 17). Edits have no such
+  limit: cutting one off could leave it half written.
 - Skipped: `.gitignore`d, `linguist-generated`, vendored, files over
   `code_intel.max_file_kb`. A larger limit, set while worktrees are open,
   retries the files skipped under the old one. An empty `find_symbol` says
