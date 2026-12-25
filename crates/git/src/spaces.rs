@@ -1,0 +1,288 @@
+//! Space worktrees (docs/spaces.md §6): one detached worktree per space
+//! under `<root>/spaces/<id>`, with its checkpoints on a private ref
+//! `refs/theodore/spaces/<id>` in the bare cache.
+//!
+//! Detached, not a branch: the cache force-fetches `refs/heads/*` with
+//! `--prune`, which would refuse to touch a branch checked out in a worktree
+//! and would delete one that was never pushed. Lives outside `<root>/wt`, so
+//! the PR worktree sweep (`gc_worktrees`) never sees it.
+
+use std::path::{Path, PathBuf};
+
+use theodore_domain::Sha;
+use theodore_ports::{GitError, GitResult, Worktree, space_ref};
+
+use crate::GitCli;
+use crate::process::GitProc;
+use crate::safety::END_OF_OPTIONS;
+use crate::space_guard::SpaceGit;
+
+/// A space id becomes a path component and part of a ref name: lowercase
+/// ascii letters, digits and `-` only, never leading with `-`.
+pub(crate) fn validate_space_id(id: &str) -> GitResult<()> {
+    let ok = !id.is_empty()
+        && id.len() <= 64
+        && !id.starts_with('-')
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
+    if ok {
+        Ok(())
+    } else {
+        Err(GitError::Parse(format!("bad space id {id:?}")))
+    }
+}
+
+impl GitCli {
+    pub(crate) fn spaces_root(&self) -> PathBuf {
+        self.root().join("spaces")
+    }
+
+    fn space_path(&self, id: &str) -> GitResult<PathBuf> {
+        validate_space_id(id)?;
+        Ok(self.spaces_root().join(id))
+    }
+
+    pub(crate) async fn space_worktree_op(
+        &self,
+        repo: &Path,
+        id: &str,
+        base: &Sha,
+    ) -> GitResult<Worktree> {
+        let askpass = self.ensure_askpass()?;
+        let path = self.space_path(id)?;
+        let refname = space_ref(id);
+        std::fs::create_dir_all(self.spaces_root())?;
+        // Worktree before repo, as everywhere (`locks`).
+        let _wt = crate::locks::lock(&path).await;
+
+        if std::fs::symlink_metadata(&path).is_ok() {
+            let git = self.space_git(&path, &askpass);
+            match git.verify_root().await {
+                Ok(()) => {
+                    let head = git.run_text(&["rev-parse", "--verify", "HEAD"]).await?;
+                    return Ok(Worktree {
+                        path,
+                        head: Sha::new(head.trim().to_string()),
+                    });
+                }
+                // Its `.git` is gone: whatever is there is kept, out of
+                // the way, and the worktree comes back from the ref.
+                Err(GitError::NotAWorktree(_)) => {
+                    self.move_aside(&path, id)?;
+                }
+                Err(e) => return Err(e),
+            }
+        }
+
+        let _repo = crate::locks::lock(repo).await;
+        // Resume from the last checkpoint when the space already has one
+        // (its worktree was archived or deleted by hand), else start at base.
+        let existing = GitProc {
+            cwd: repo,
+            askpass: &askpass,
+            args: &["rev-parse", "--verify", "--quiet", END_OF_OPTIONS, &refname],
+            token: None,
+            stdin: None,
+        }
+        .run_raw()
+        .await?;
+        let start = if existing.status == 0 {
+            String::from_utf8_lossy(&existing.stdout).trim().to_string()
+        } else {
+            base.as_str().to_string()
+        };
+
+        let path_str = path
+            .to_str()
+            .ok_or_else(|| GitError::Parse("non-utf8 space path".into()))?
+            .to_string();
+        let add = ["worktree", "add", "--detach", path_str.as_str(), &start];
+        let first = GitProc {
+            cwd: repo,
+            askpass: &askpass,
+            args: &add,
+            token: None,
+            stdin: None,
+        }
+        .run()
+        .await;
+        if first.is_err() {
+            // A stale administrative entry for a directory removed by hand.
+            let _ = GitProc {
+                cwd: repo,
+                askpass: &askpass,
+                args: &["worktree", "prune"],
+                token: None,
+                stdin: None,
+            }
+            .run()
+            .await;
+            GitProc {
+                cwd: repo,
+                askpass: &askpass,
+                args: &add,
+                token: None,
+                stdin: None,
+            }
+            .run()
+            .await?;
+        }
+        GitProc {
+            cwd: repo,
+            askpass: &askpass,
+            args: &["update-ref", &refname, &start],
+            token: None,
+            stdin: None,
+        }
+        .run()
+        .await?;
+        Ok(Worktree {
+            path,
+            head: Sha::new(start),
+        })
+    }
+
+    pub(crate) async fn worktree_busy_op(
+        &self,
+        worktree: &Path,
+    ) -> GitResult<Option<theodore_ports::WorktreeBusy>> {
+        let askpass = self.ensure_askpass()?;
+        let git = self.space_git(worktree, &askpass);
+        git.verify_root().await?;
+        git.busy().await
+    }
+
+    /// Moves a space directory that isn't its worktree any more to
+    /// `<root>/spaces/.moved-aside/<id>-<millis>`: never deleted, since
+    /// nothing proves it is Theodore's. Returns where it went.
+    fn move_aside(&self, path: &Path, id: &str) -> GitResult<PathBuf> {
+        let aside = self.spaces_root().join(".moved-aside");
+        std::fs::create_dir_all(&aside)?;
+        let millis = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis())
+            .unwrap_or_default();
+        let to = aside.join(format!("{id}-{millis}"));
+        std::fs::rename(path, &to)?;
+        tracing::warn!(
+            error.code = "space.worktree_moved_aside",
+            space = id,
+            to = %to.display(),
+            "space directory was not its git worktree; moved aside"
+        );
+        Ok(to)
+    }
+
+    pub(crate) async fn remove_space_worktree_op(&self, repo: &Path, id: &str) -> GitResult<()> {
+        let askpass = self.ensure_askpass()?;
+        let path = self.space_path(id)?;
+        if std::fs::symlink_metadata(&path).is_err() {
+            return Ok(());
+        }
+        let _wt = crate::locks::lock(&path).await;
+        let _repo = crate::locks::lock(repo).await;
+        match self.space_git(&path, &askpass).verify_root().await {
+            Ok(()) => {
+                if let Some(path_str) = path.to_str() {
+                    let _ = GitProc {
+                        cwd: repo,
+                        askpass: &askpass,
+                        args: &["worktree", "remove", "--force", path_str],
+                        token: None,
+                        stdin: None,
+                    }
+                    .run()
+                    .await;
+                }
+                // Verified ours above: what `worktree remove` left goes.
+                if path.exists() {
+                    std::fs::remove_dir_all(&path)?;
+                }
+            }
+            Err(GitError::NotAWorktree(_)) => {
+                self.move_aside(&path, id)?;
+            }
+            Err(e) => return Err(e),
+        }
+        let _ = GitProc {
+            cwd: repo,
+            askpass: &askpass,
+            args: &["worktree", "prune"],
+            token: None,
+            stdin: None,
+        }
+        .run()
+        .await;
+        Ok(())
+    }
+}
+
+/// `add -A`, a commit when anything is staged (with a merge in progress,
+/// its merge commit), and the space ref at `HEAD`: the checkpoint that
+/// completes an update from base (`space_update`), where `HEAD` itself
+/// must move. Every other checkpoint is a snapshot that leaves `HEAD`
+/// alone (`checkpoints`). The caller holds the worktree lock and has run
+/// `verify_root`.
+pub(crate) async fn snapshot(git: &SpaceGit<'_>, id: &str, message: &str) -> GitResult<Sha> {
+    // Everything but `.context/` (`checkpoints::UNSTAGE_CONTEXT`).
+    git.run(&crate::checkpoints::ADD_ALL).await?;
+    git.run(&crate::checkpoints::UNSTAGE_CONTEXT).await?;
+    // Exit 1 = something is staged.
+    let staged = git.run_raw(&["diff", "--cached", "--quiet"]).await?;
+    // A resolved merge may stage nothing new over `HEAD`: still a commit.
+    if staged.status == 1 || (staged.status == 0 && git.merging().await?) {
+        // Theodore's own snapshot: no user hooks or signing prompts on
+        // every agent turn, a fixed identity like other Theodore commits.
+        git.run(&[
+            "-c",
+            "user.name=Theodore",
+            "-c",
+            "user.email=theodore@localhost",
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            "core.hooksPath=/dev/null",
+            "commit",
+            "-q",
+            "--no-edit",
+            "-m",
+            message,
+        ])
+        .await?;
+    } else if staged.status != 0 {
+        return Err(GitError::Command {
+            args: "diff --cached --quiet".into(),
+            code: staged.status,
+            stderr: String::from_utf8_lossy(&staged.stderr).into_owned(),
+        });
+    }
+    let head = git.run_text(&["rev-parse", "--verify", "HEAD"]).await?;
+    let head = head.trim().to_string();
+    // Refs outside `refs/heads` and `refs/worktree` are shared by every
+    // worktree, so this lands in the bare cache.
+    let head = Sha::new(head);
+    git.run(&["update-ref", &space_ref(id), head.as_str()])
+        .await?;
+    git.run(&[
+        "update-ref",
+        &theodore_ports::space_checkpoint_ref(id, &head),
+        head.as_str(),
+    ])
+    .await?;
+    Ok(head)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn space_ids_are_safe_path_and_ref_components() {
+        assert!(validate_space_id("a1b2c3d4e5f6").is_ok());
+        assert!(validate_space_id("fix-login").is_ok());
+        for bad in ["", "-x", "../x", "a/b", "A", "a b", "a.lock"] {
+            assert!(validate_space_id(bad).is_err(), "{bad:?}");
+        }
+    }
+}

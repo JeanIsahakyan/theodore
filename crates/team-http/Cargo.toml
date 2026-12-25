@@ -1,0 +1,22 @@
+[package]
+name = "theodore-team-http"
+description = "The Team plan's cloud API (/v1/team/*) over HTTP: the TeamPort adapter."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+theodore-domain.workspace = true
+theodore-ports.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+async-trait.workspace = true
+url.workspace = true
+reqwest.workspace = true
+
+[dev-dependencies]
+tokio.workspace = true
+wiremock.workspace = true
+
+[lints]
+workspace = true

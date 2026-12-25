@@ -1,0 +1,90 @@
+/* Adapted from EvanBacon/chat-template (MIT) */
+/*
+ * Design tokens for Uniwind (Tailwind v4). The template's neutral palette,
+ * Theodore's accent as `primary` (#2F74C8 light / #6AA7EC dark). On
+ * Android 12+ the shell overwrites these with Material You roles at start
+ * (src/components/theme-vars.ts), like usePalette() does for the kit.
+ *
+ *   bg-background  text-foreground  bg-card  bg-muted  text-muted-foreground
+ *   border-border  bg-secondary  bg-accent (neutral highlight)  bg-sidebar
+ *   bg-primary  text-primary-foreground  text-success / warning / danger
+ */
+@import 'tailwindcss/theme.css' layer(theme);
+@import 'tailwindcss/preflight.css' layer(base);
+@import 'tailwindcss/utilities.css';
+
+@import 'uniwind';
+
+:root {
+  @variant light {
+    --app-background: #f6f5f2;
+    --app-foreground: #1a1917;
+    --app-card: #ffffff;
+    --app-user-bubble: #ecebe7;
+    --app-muted: #ecebe7;
+    --app-muted-foreground: #6b6862;
+    --app-border: #dcdad4;
+    --app-secondary: #f0efeb;
+    --app-accent: #e7e5e0;
+    --app-sidebar: #f1f0ec;
+    --app-primary: #2f74c8;
+    --app-primary-foreground: #ffffff;
+    --app-success: #2a7f57;
+    --app-warning: #a66a10;
+    --app-danger: #c23a30;
+  }
+
+  @variant dark {
+    --app-background: #121211;
+    --app-foreground: #ecebe5;
+    --app-card: #1b1b1a;
+    --app-user-bubble: #0c0c0b;
+    --app-muted: #272725;
+    --app-muted-foreground: #9a978f;
+    --app-border: #34332f;
+    --app-secondary: #222220;
+    --app-accent: #2d2d2a;
+    --app-sidebar: #0e0e0d;
+    --app-primary: #6aa7ec;
+    --app-primary-foreground: #0b0b0f;
+    --app-success: #5bbe92;
+    --app-warning: #e3b25a;
+    --app-danger: #f1786e;
+  }
+}
+
+@theme {
+  --color-background: var(--app-background);
+  --color-foreground: var(--app-foreground);
+  --color-card: var(--app-card);
+  --color-user-bubble: var(--app-user-bubble);
+  --color-muted: var(--app-muted);
+  --color-muted-foreground: var(--app-muted-foreground);
+  --color-border: var(--app-border);
+  --color-secondary: var(--app-secondary);
+  --color-accent: var(--app-accent);
+  --color-sidebar: var(--app-sidebar);
+  --color-primary: var(--app-primary);
+  --color-primary-foreground: var(--app-primary-foreground);
+  --color-success: var(--app-success);
+  --color-warning: var(--app-warning);
+  --color-danger: var(--app-danger);
+}
+
+@media android {
+  :root {
+    --font-mono: monospace;
+    --font-rounded: normal;
+    --font-serif: serif;
+    --font-sans: normal;
+  }
+}
+
+@media ios {
+  :root {
+    --font-mono: ui-monospace;
+    --font-serif: ui-serif;
+    --font-sans: system-ui;
+    --font-rounded: ui-rounded;
+  }
+}

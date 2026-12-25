@@ -1,0 +1,1132 @@
+@import 'tailwindcss';
+@import '@heroui/styles';
+@import '@fontsource-variable/geist';
+@import '@fontsource-variable/geist-mono';
+
+/* Only HeroUI's own tokens. One radius drives HeroUI's whole scale (sm…4xl). */
+/* The accent follows the build, in the logo's tile colours
+   (`ui/logoColors.ts`): builds told apart at a glance. Production keeps
+   HeroUI's blue; everything accent-derived (soft, hover, focus) follows. */
+:root[data-build='staging'] {
+  --accent: #de8435;
+}
+:root[data-build='nightly'] {
+  --accent: #8c56d2;
+}
+:root[data-build='dev'] {
+  --accent: #669980;
+}
+
+:root {
+  --radius: 0.25rem;
+  /* The window controls over the webview: their right and bottom edges. The
+     app sets both (apps/desktop/src/chrome.rs), 0 in full screen; these
+     defaults are for a browser. */
+  --controls-end: 78px;
+  --controls-bottom: 32px;
+  --font-sans: 'Geist Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'Geist Mono Variable', ui-monospace, Menlo, monospace;
+  /* One easing curve and three durations for the whole app: feedback is
+     fast, things that enter are a little slower, nothing overshoots. */
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --dur-fast: 120ms;
+  --dur-base: 180ms;
+  --dur-enter: 260ms;
+  --diff-add: color-mix(in oklab, var(--success) 9%, transparent);
+  --diff-del: color-mix(in oklab, var(--danger) 9%, transparent);
+  --tk-k: var(--accent);
+  --tk-s: color-mix(in oklab, var(--success) 75%, var(--foreground));
+  --tk-c: var(--muted);
+  --tk-n: color-mix(in oklab, var(--warning) 70%, var(--foreground));
+  --tk-t: color-mix(in oklab, var(--accent) 45%, var(--foreground));
+  --tk-f: var(--foreground);
+  --tk-d: var(--warning);
+  /* Shiki's css-variables theme, mapped onto the same token colors */
+  --shiki-foreground: var(--foreground);
+  --shiki-background: transparent;
+  --shiki-token-keyword: var(--tk-k);
+  --shiki-token-string: var(--tk-s);
+  --shiki-token-string-expression: var(--tk-s);
+  --shiki-token-comment: var(--tk-c);
+  --shiki-token-constant: var(--tk-n);
+  --shiki-token-function: var(--tk-t);
+  --shiki-token-parameter: var(--foreground);
+  --shiki-token-punctuation: color-mix(
+    in oklab,
+    var(--muted) 70%,
+    var(--foreground)
+  );
+  --shiki-token-link: var(--accent);
+  --diff-add-word: color-mix(in oklab, var(--success) 26%, transparent);
+  --diff-del-word: color-mix(in oklab, var(--danger) 24%, transparent);
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  /* The window never scrolls; panes scroll themselves. */
+  overflow: hidden;
+}
+body {
+  font-family: var(--font-sans);
+  font-feature-settings: 'ss01', 'tnum';
+  -webkit-font-smoothing: antialiased;
+}
+
+/* ── code / diff: domain-specific, kept as plain CSS ───────────── */
+.lines {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 20px;
+}
+.ln {
+  display: grid;
+  grid-template-columns: 44px 44px 20px minmax(0, 1fr) auto;
+  position: relative;
+}
+.ln:hover {
+  filter: brightness(0.97);
+}
+.dark .ln:hover {
+  filter: brightness(1.18);
+}
+.ln.t-add {
+  background: var(--diff-add);
+}
+.ln.t-del {
+  background: var(--diff-del);
+}
+.ln .no {
+  text-align: right;
+  padding-right: 8px;
+  color: var(--muted);
+  opacity: 0.7;
+  user-select: none;
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+.ln .mark {
+  text-align: center;
+  color: var(--muted);
+  user-select: none;
+  white-space: nowrap;
+}
+.ln .src {
+  /* Real code has long lines: wrap them instead of hiding the tail. */
+  white-space: pre-wrap;
+  /* Break at word boundaries; split a word only when it alone is too wide. */
+  overflow-wrap: anywhere;
+  tab-size: 4;
+}
+/* Always laid out (never `display: none`), so the row's last grid track
+   never resizes on hover — only visibility/opacity change, which don't
+   affect layout. `:focus-within` keeps the buttons reachable by keyboard
+   even before the pointer ever hovers the row. */
+.ln-act {
+  display: flex;
+  gap: 2px;
+  padding-right: 6px;
+  align-items: center;
+  opacity: 0;
+  pointer-events: none;
+}
+.ln:hover .ln-act,
+.ln:focus-within .ln-act {
+  opacity: 1;
+  pointer-events: auto;
+}
+.ln .wd {
+  border-radius: 3px;
+}
+.ln.t-add .wd,
+.side.t-add .wd {
+  background: var(--diff-add-word);
+}
+.ln.t-del .wd,
+.side.t-del .wd {
+  background: var(--diff-del-word);
+}
+.ln.in-range {
+  box-shadow: inset 3px 0 0 var(--accent);
+  background-image: linear-gradient(
+    color-mix(in oklab, var(--accent) 10%, transparent),
+    color-mix(in oklab, var(--accent) 10%, transparent)
+  );
+}
+.ln.expanded {
+  background: color-mix(in oklab, var(--default) 35%, transparent);
+}
+.ln.expanded .src {
+  opacity: 0.85;
+}
+/* side by side: two halves, each with its own number, mark and code */
+.ln.split {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+.ln.split > .side {
+  display: grid;
+  grid-template-columns: 44px 20px minmax(0, 1fr) auto;
+  min-width: 0;
+}
+.ln.split > .side + .side {
+  border-left: 1px solid var(--separator);
+}
+/* A split diff's half is narrow: a line's threads and drafts start under
+ * its code, not 108px in, so a card's actions stay inside it. */
+.split-col .ln-notes {
+  padding-left: 0.75rem;
+}
+.ln.split.t-add,
+.ln.split.t-del {
+  background: none;
+}
+.side.t-add {
+  background: var(--diff-add);
+}
+.side.t-del {
+  background: var(--diff-del);
+}
+.side.t-none {
+  background: color-mix(in oklab, var(--default) 40%, transparent);
+}
+.ln.split:hover .ln-act,
+.ln.split:focus-within .ln-act {
+  opacity: 0;
+  pointer-events: none;
+}
+.ln.split .side:hover .ln-act,
+.ln.split .side:focus-within .ln-act {
+  opacity: 1;
+  pointer-events: auto;
+}
+body.cmd .lines .src span:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.ln.flash {
+  animation: flash 1.6s ease-out;
+}
+@keyframes flash {
+  0%,
+  40% {
+    box-shadow: inset 0 0 0 999px
+      color-mix(in oklab, var(--accent) 25%, transparent);
+  }
+  100% {
+    box-shadow: inset 0 0 0 999px transparent;
+  }
+}
+.suggestion .ln {
+  grid-template-columns: 20px 1fr;
+}
+.tk-k {
+  color: var(--tk-k);
+}
+.tk-s {
+  color: var(--tk-s);
+}
+.tk-c {
+  color: var(--tk-c);
+  font-style: italic;
+}
+.tk-n {
+  color: var(--tk-n);
+}
+.tk-t {
+  color: var(--tk-t);
+}
+.tk-f {
+  color: var(--tk-f);
+}
+.tk-d {
+  color: var(--tk-d);
+}
+.rich code {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  background: var(--default);
+  padding: 0 4px;
+  border-radius: 4px;
+}
+/* A colour literal's swatch (`Swatch` in highlight.tsx): its colour over a
+   checkerboard, so a translucent one reads as such. The ring is a shadow,
+   not a border, and the box is shorter than a line: neither moves text. */
+.cswatch {
+  display: inline-block;
+  width: 0.8em;
+  height: 0.8em;
+  margin: 0 0.3em 0 0.1em;
+  vertical-align: -0.05em;
+  border-radius: 2px;
+  box-shadow: 0 0 0 1px color-mix(in oklab, var(--foreground) 35%, transparent);
+  background:
+    linear-gradient(var(--sw), var(--sw)),
+    repeating-conic-gradient(#d4d4d4 0 25%, #fff 0 50%) 0 0 / 50% 50%;
+  user-select: none;
+  cursor: default;
+}
+.cswatch.cswatch-lg {
+  width: 40px;
+  height: 40px;
+  margin: 0;
+  flex-shrink: 0;
+  border-radius: 6px;
+  background-size:
+    auto,
+    25% 25%;
+}
+
+/* An attached photo, hovered: a checkerboard under its transparent parts, so
+   a dark logo or a light one shows on either theme. */
+.attachment-photo {
+  background: repeating-conic-gradient(#d4d4d4 0 25%, #fff 0 50%) 0 0 / 16px
+    16px;
+}
+
+/* A hunk or a line scrolled to its top clears its file's pinned header:
+   `--file-h` is that header's measured height, set on its card and on the
+   pane (ui/review/headerClearance.ts); 53px is one row of it. */
+[id^='H-'],
+.file .ln {
+  scroll-margin-top: calc(var(--file-h, 53px) + 4px);
+}
+
+/* big PRs: the browser skips layout and paint for file cards off screen */
+.file {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 280px;
+}
+
+/* Tabs on a white surface: no grey track, the selected tab is a soft grey pill */
+[data-plain] .tabs__list-container,
+[data-plain] .tabs__list {
+  background: transparent;
+}
+[data-plain] .tabs__indicator {
+  background: var(--default);
+  box-shadow: none;
+}
+[data-plain] .tabs__separator {
+  display: none;
+}
+
+/* Hovered tabs brighten their text instead of dimming to 70% opacity: in
+ * WebKit an opacity change moves the tab onto its own compositing layer,
+ * which re-snaps it to the pixel grid and makes the icon jump. */
+.tabs__tab:not([data-selected='true']):not([data-disabled='true']):hover,
+.tabs__tab[data-hovered='true']:not([data-selected='true']):not(
+    [data-disabled='true']
+  ) {
+  opacity: 1;
+  color: var(--foreground);
+}
+
+/* Tab bar: a scrolled-off edge fades out instead of cutting a tab in half,
+ * and the keyboard focus ring sits inside the tab where the scroll
+ * container can't clip it. */
+.tabbar .fade-l {
+  mask-image: linear-gradient(to right, transparent, #000 24px);
+}
+.tabbar .fade-r {
+  mask-image: linear-gradient(to left, transparent, #000 24px);
+}
+.tabbar .fade-l.fade-r {
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    #000 24px,
+    #000 calc(100% - 24px),
+    transparent
+  );
+}
+.tabbar .tabs__tab:focus-visible,
+.tabbar .tabs__tab[data-focus-visible='true'] {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--focus);
+}
+
+/* Closing tab: collapses to nothing before it leaves (UiStore.requestCloseTab,
+ * TAB_CLOSE_MS). Its measured width is pinned inline first, hence !important. */
+.tabs__tab.tab-closing {
+  width: 0 !important;
+  min-width: 0 !important;
+  padding-inline: 0 !important;
+  opacity: 0;
+  overflow: hidden;
+  pointer-events: none;
+  transition:
+    width 180ms var(--ease-out, ease-out),
+    padding 180ms var(--ease-out, ease-out),
+    opacity 120ms ease-out;
+}
+
+/* Add project: rows are spaced by the list, not by the checkbox group's
+ * own mt-4 per checkbox (which made checkbox rows sit lower than "Added"). */
+.repo-list [data-slot='checkbox'] {
+  margin-top: 0;
+}
+
+/* Hints bar (commands.tsx): a little more room after each label, so
+ * "C message the agent  M mode" reads as pairs. */
+.hints .hint-label {
+  margin-inline-end: 6px;
+}
+
+/* The notification island (shell/Island.tsx): one pill at the bottom
+ * left corner (16 px in, or just right of the open sidebar: `--island-left`), above the window's bottom safe area and above whatever is docked
+ * under it (composer, hints bar, status strip: `--island-lift`, measured);
+ * its card opens upward on hover, focus or click. Light and dark come from
+ * the surface tokens. */
+.island {
+  position: fixed;
+  bottom: calc(
+    max(env(safe-area-inset-bottom, 0px), 0px) +
+      max(var(--island-lift, 0px), 12px)
+  );
+  left: calc(
+    max(env(safe-area-inset-left, 0px), 0px) + var(--island-left, 16px)
+  );
+  z-index: 60;
+  transform-origin: bottom left;
+  width: max-content;
+  max-width: min(440px, calc(100vw - 2rem));
+  transition: bottom 200ms ease;
+}
+/* Hover mode: out of sight until the pointer (or a key) asks, then it
+ * grows out of the corner; `data-closing` plays the way back. */
+.island-card {
+  transform-origin: bottom left;
+  animation: island-rise 260ms var(--ease-out);
+  overflow: hidden;
+  border: 1px solid var(--separator);
+  border-radius: 18px;
+  background: var(--surface);
+  color: var(--foreground);
+  box-shadow:
+    0 8px 24px -12px rgb(0 0 0 / 0.28),
+    0 1px 3px rgb(0 0 0 / 0.08);
+  transition:
+    border-radius 220ms ease,
+    box-shadow 220ms ease;
+}
+.island-pill {
+  display: flex;
+  min-height: 32px;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 3px 2px 12px;
+  font-size: 13px;
+}
+.island-summary {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 9px 4px 0;
+  border-radius: 999px;
+  text-align: start;
+  cursor: pointer;
+}
+.island-summary:focus-visible,
+.island-open:focus-visible,
+.island-dismiss:focus-visible,
+.island-clear:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+/* Inside the card, which clips what sticks out. */
+.island-summary:focus-visible {
+  outline-offset: -2px;
+}
+.island-text {
+  animation: island-fade 200ms ease;
+}
+.island-chevron {
+  transition: transform 220ms ease;
+}
+.island[data-open] .island-chevron {
+  transform: rotate(180deg);
+}
+.island-icon {
+  display: inline-flex;
+  width: 14px;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+}
+/* The card: anchored above the pill, over the page. Its transparent bottom
+ * padding bridges the gap, so the pointer can cross into it. */
+.island-pop {
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  width: min(400px, calc(100vw - 2rem));
+  padding-bottom: 10px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 160ms ease;
+}
+.island[data-open] .island-pop {
+  opacity: 1;
+  pointer-events: auto;
+}
+.island-pop-card {
+  position: relative;
+  border: 1px solid var(--separator);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow:
+    0 12px 32px -14px rgb(0 0 0 / 0.32),
+    0 1px 3px rgb(0 0 0 / 0.08);
+  /* Grows out of the pill, upward. */
+  transform: translateY(8px) scale(0.94);
+  transform-origin: bottom left;
+  transition: transform 220ms var(--ease-out);
+}
+.island[data-open] .island-pop-card {
+  transform: none;
+}
+.island-nub {
+  position: absolute;
+  bottom: -6px;
+  left: 22px;
+  width: 11px;
+  height: 11px;
+  transform: rotate(45deg);
+  border-right: 1px solid var(--separator);
+  border-bottom: 1px solid var(--separator);
+  border-bottom-right-radius: 2px;
+  background: var(--surface);
+}
+.island-list {
+  position: relative;
+  display: flex;
+  max-height: min(60vh, calc(100vh - var(--island-lift, 0px) - 80px));
+  flex-direction: column;
+  gap: 2px;
+  overflow-y: auto;
+  padding: 4px;
+}
+.island-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: 10px;
+  padding: 5px 4px 5px 8px;
+  font-size: 13px;
+  animation: island-in 220ms var(--ease-out);
+}
+.island-row:hover {
+  background: var(--default);
+}
+.island-row.island-leave {
+  animation: island-out 180ms ease forwards;
+  pointer-events: none;
+}
+.island-title,
+.island-detail {
+  overflow-wrap: anywhere;
+}
+.island-dismiss {
+  display: inline-flex;
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  color: var(--muted);
+  opacity: 0.6;
+}
+.island-row:hover .island-dismiss,
+.island-dismiss:focus-visible {
+  opacity: 1;
+}
+.island-dismiss:hover {
+  background: var(--surface-secondary, var(--default));
+  color: var(--foreground);
+}
+.island-footer {
+  display: flex;
+  justify-content: flex-end;
+  padding: 0 8px 6px;
+}
+.island-clear {
+  border-radius: 6px;
+  padding: 2px 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.island-clear:hover {
+  color: var(--foreground);
+}
+@keyframes island-rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.96);
+  }
+}
+@keyframes island-sink {
+  to {
+    opacity: 0;
+    transform: translateY(8px) scale(0.94);
+  }
+}
+.island-card[data-closing] {
+  animation: island-sink 180ms ease forwards;
+  pointer-events: none;
+}
+/* The dot: all that shows while collapsed (hover mode). A 20 px target
+ * around an 8 px dot, bottom left; it pulses when something arrives. */
+.island-dot {
+  position: absolute;
+  bottom: -6px;
+  left: -6px;
+  z-index: 1;
+  display: grid;
+  width: 20px;
+  height: 20px;
+  place-items: center;
+  border-radius: 999px;
+  background: none;
+  cursor: pointer;
+  transition: opacity 160ms ease;
+}
+.island-dot[data-shown] {
+  opacity: 0;
+  pointer-events: none;
+}
+.island-dot:focus-visible {
+  outline: 2px solid var(--focus, var(--accent));
+  outline-offset: 1px;
+}
+.island-dot-core {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--muted);
+  opacity: 0.7;
+}
+.island-dot[data-kind='question'] .island-dot-core {
+  background: var(--accent);
+}
+.island-dot[data-kind='error'] .island-dot-core {
+  background: var(--danger);
+}
+.island-dot[data-kind='done'] .island-dot-core {
+  background: var(--success);
+}
+.island-dot[data-pulse] .island-dot-core {
+  animation: island-pulse 700ms ease-out 2;
+}
+@keyframes island-pulse {
+  0% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  40% {
+    opacity: 1;
+    transform: scale(1.6);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+@keyframes island-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes island-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+@keyframes island-out {
+  to {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .island,
+  .island-card,
+  .island-card[data-closing],
+  .island-dot[data-pulse] .island-dot-core,
+  .island-text,
+  .island-row,
+  .island-row.island-leave {
+    animation: none;
+  }
+  .island-card[data-closing] {
+    opacity: 0;
+  }
+  .island,
+  .island-dot,
+  .island-card,
+  .island-pop,
+  .island-pop-card,
+  .island-chevron {
+    transition: none;
+  }
+}
+
+/* Space header: it is its own container, so what gives way follows the
+ * room it has, not the window (the sidebar and the changes pane change
+ * that). First the labels of the secondary actions go (Logs, Terminal, Run,
+ * Open app, PR); then "Base moved: 2 commits behind" becomes "2 behind";
+ * narrower still, Push and Review too. What still doesn't fit wraps to a
+ * second line under the title (SpacePage.tsx). */
+.space-header {
+  container: space-header / inline-size;
+}
+@container space-header (max-width: 74rem) {
+  .space-header .btn-label {
+    display: none;
+  }
+  .space-header .btn-collapsible {
+    padding-inline: 0.5rem;
+  }
+}
+/* Only a wide header keeps the whole "Base moved: 2 commits behind": the long
+ * form is what pushes the actions onto a second line. */
+@container space-header (max-width: 72rem) {
+  .space-header .base-moved-lead,
+  .space-header .base-moved-long {
+    display: none;
+  }
+}
+@container space-header (max-width: 48rem) {
+  .space-header .btn-label-narrow {
+    display: none;
+  }
+  .space-header .btn-collapsible-narrow {
+    padding-inline: 0.5rem;
+  }
+}
+
+/* Composer footer: the chips share it with Send now, Queue and Stop. As the
+ * box narrows, Send now becomes an icon (its tooltip says the rest), then the
+ * model chip drops its effort; the mode chip never shrinks (Composer.tsx). */
+.composer-suffix {
+  container: composer-suffix / inline-size;
+}
+.composer-suffix .send-now-icon {
+  display: none;
+}
+@container composer-suffix (max-width: 32rem) {
+  .composer-suffix .send-now-label {
+    display: none;
+  }
+  .composer-suffix .send-now-icon {
+    display: inline;
+  }
+  .composer-suffix .send-now {
+    padding-inline: 0.5rem;
+  }
+}
+@container composer-suffix (max-width: 24rem) {
+  .composer-suffix .agent-effort {
+    display: none;
+  }
+}
+
+/* Markdown (PR descriptions, comments) */
+.md details {
+  margin: 0.5rem 0;
+  border-radius: 0.75rem;
+  background: var(--default);
+  padding: 0.375rem 0.75rem;
+}
+.md details > summary {
+  cursor: pointer;
+  font-weight: 500;
+}
+.md details[open] > summary {
+  margin-bottom: 0.375rem;
+}
+.md kbd {
+  border: 1px solid var(--separator);
+  border-radius: 0.25rem;
+  padding: 0 0.25rem;
+  font-family: var(--font-mono);
+  font-size: 0.85em;
+}
+.md > :first-child {
+  margin-top: 0;
+}
+.md > :last-child {
+  margin-bottom: 0;
+}
+.md h1,
+.md h2,
+.md h3,
+.md h4 {
+  font-weight: 500;
+  margin: 0.9em 0 0.4em;
+  line-height: 1.3;
+}
+.md h1 {
+  font-size: 1.25em;
+}
+.md h2 {
+  font-size: 1.12em;
+}
+.md h3,
+.md h4 {
+  font-size: 1em;
+}
+.md p {
+  margin: 0.45em 0;
+}
+.md ul,
+.md ol {
+  margin: 0.35em 0;
+  padding-inline-start: 1.4em;
+}
+.md ul {
+  list-style: disc;
+}
+.md ol {
+  list-style: decimal;
+}
+.md li {
+  margin: 0.15em 0;
+}
+.md li > ul,
+.md li > ol {
+  margin: 0.1em 0;
+}
+.md blockquote {
+  border-inline-start: 2px solid var(--separator);
+  padding-inline-start: 0.75em;
+  color: var(--muted);
+}
+.md :not(pre) > code {
+  font-family: var(--font-mono);
+  font-size: 0.86em;
+  background: var(--default);
+  border-radius: 0.3rem;
+  padding: 0.08em 0.35em;
+}
+.md hr {
+  border: 0;
+  border-top: 1px solid var(--separator);
+  margin: 0.8em 0;
+}
+.md .md-table {
+  border-collapse: collapse;
+  font-size: 0.92em;
+}
+.md .md-table th,
+.md .md-table td {
+  border: 1px solid var(--separator);
+  padding: 0.3em 0.6em;
+  text-align: start;
+}
+.md .md-table th {
+  background: var(--default);
+  font-weight: 500;
+}
+.md input[type='checkbox'] {
+  margin-inline-end: 0.4em;
+}
+
+/* Text that shimmers while an agent works. */
+/* Text that stays quiet while an agent works: muted, easing in and out. */
+.shimmer-text {
+  color: var(--muted);
+  animation: shimmer-text 2.4s ease-in-out infinite;
+}
+@keyframes shimmer-text {
+  50% {
+    opacity: 0.55;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .shimmer-text {
+    animation: none;
+    color: var(--muted);
+  }
+}
+
+/* The logo's refraction stripes drift through the lenses (see Logo.tsx):
+ * one stripe pitch per loop, so it never jumps. */
+.welcome-stripes {
+  animation: welcome-drift 4.2s linear infinite;
+}
+.welcome-stripes-late {
+  animation-delay: -2.1s;
+}
+@keyframes welcome-drift {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(110px);
+  }
+}
+/* A band of light crossing each lens once, left lens first. */
+.welcome-glint {
+  opacity: 0;
+  animation: welcome-glint 700ms cubic-bezier(0.4, 0, 0.2, 1) 350ms forwards;
+}
+.welcome-glint-late {
+  animation-delay: 470ms;
+}
+@keyframes welcome-glint {
+  0% {
+    opacity: 0;
+    translate: 0 0;
+  }
+  20% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    translate: 520px 0;
+  }
+}
+
+/* The welcome after onboarding, 1.65 s in all (WELCOME_MS):
+ *   0–0.4 s     logo rises in out of a blur, no glow
+ *   0.35–1.1 s  light sweeps across the glass, stripes drifting
+ *   1.05–1.65 s it zooms through the bridge of the glasses, the page
+ *               clears, the app sharpens into place under it */
+.welcome {
+  animation: welcome-clear 500ms ease-in 1150ms forwards;
+}
+/* No glow behind the logo: it arrives on the plain background. */
+.welcome-glow {
+  display: none;
+}
+.welcome-zoom {
+  transform-origin: 50% 45%;
+  animation:
+    welcome-in 400ms var(--ease-out) both,
+    welcome-zoom 600ms cubic-bezier(0.7, 0, 0.84, 0) 1050ms forwards;
+}
+.app-enter {
+  animation: app-enter 550ms var(--ease-out) 1100ms both;
+}
+@keyframes welcome-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.92);
+  }
+}
+@keyframes welcome-zoom {
+  60% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+    transform: scale(14);
+    filter: blur(4px);
+  }
+}
+@keyframes welcome-clear {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes app-enter {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+/* The switcher's logo while syncing: small, so the motion is louder than
+ * the welcome's — faster stripes and a band of light crossing the lenses
+ * in a loop. The tile itself stays still. */
+.logo-busy .welcome-stripes {
+  animation-duration: 1.2s;
+}
+.logo-busy .welcome-stripes-late {
+  animation-delay: -0.6s;
+}
+.logo-busy .welcome-glint {
+  animation: welcome-glint 1.6s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+.logo-busy .welcome-glint-late {
+  animation-delay: 0.15s;
+}
+@media (prefers-reduced-motion: reduce) {
+  .welcome-stripes,
+  .welcome-glint,
+  .welcome-glow,
+  .welcome,
+  .welcome-zoom,
+  .app-enter {
+    animation: none;
+  }
+}
+
+/* Rendered markdown diff */
+.md-diff .md-block {
+  border-radius: 0.5rem;
+  padding: 0.15rem 0.6rem;
+  border-inline-start: 3px solid transparent;
+}
+.md-diff .md-add {
+  background: var(--diff-add);
+  border-inline-start-color: var(--success);
+}
+.md-diff .md-del {
+  background: var(--diff-del);
+  border-inline-start-color: var(--danger);
+}
+.md-diff .md-del .md {
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in oklab, var(--danger) 60%, transparent);
+  opacity: 0.75;
+}
+
+/* Switches on a grey card: the off track is the card's own grey and
+ * vanished. A darker off track (light) / lighter (dark) keeps it a switch. */
+.card .switch__control:not([data-selected='true']),
+[data-slot='card'] .switch__control:not([data-selected='true']) {
+  --switch-control-bg: color-mix(in oklab, var(--foreground) 16%, transparent);
+}
+
+/* PR and task lists: the row you're on (J/K, click) is marked, like the
+ * sidebar's current page — the HeroUI list has no selected background. */
+.list .list-box-item[data-selected='true'] {
+  background-color: var(--default);
+}
+.list .list-box-item[data-selected='true'][data-focus-visible='true'] {
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+.list .list-box-item[data-selected='true'] .chip {
+  background-color: var(--background);
+}
+
+/* Status banners (offline, sign-in, rate limit): a slim pill floating
+ * above the hint bar, so the page never moves when one appears. */
+.status-banner.alert {
+  width: max-content;
+  max-width: min(760px, 100%);
+  align-items: center;
+  gap: calc(var(--spacing) * 2.5);
+  padding-block: 4px;
+  padding-inline: 14px 6px;
+  min-height: 0;
+  border-radius: 9999px;
+  border: 1px solid var(--separator);
+  box-shadow: 0 6px 24px rgb(0 0 0 / 0.12);
+}
+/* In its own strip under the page (App.tsx): nothing to float over, and
+ * the whole width to say it in. */
+.status-strip .status-banner.alert {
+  max-width: 100%;
+  box-shadow: none;
+}
+.status-banner .alert__content {
+  flex-direction: row;
+  align-items: baseline;
+  gap: calc(var(--spacing) * 2);
+  min-width: 0;
+}
+.status-banner .alert__title {
+  flex-shrink: 0;
+}
+.status-banner .alert__description {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.status-banner .alert__indicator svg {
+  width: 16px;
+  height: 16px;
+}
+.status-banner .button {
+  height: 26px;
+  border-radius: 9999px;
+}
+
+/* A line in a range attached to the AI panel's question (issue #384). */
+.ln.ln-ref {
+  background: color-mix(in oklab, var(--accent) 14%, transparent);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.ln[tabindex]:focus {
+  outline: none;
+}
+.ln[tabindex]:focus-visible {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.ln:has(> .no:hover) > .no {
+  cursor: ns-resize;
+}
+
+/* A line someone just asked the agent about, while the answer runs. */
+.ln.ln-asking {
+  box-shadow: inset 3px 0 0 var(--accent);
+  animation: ln-asking 1.6s ease-in-out infinite;
+}
+@keyframes ln-asking {
+  0%,
+  100% {
+    box-shadow:
+      inset 3px 0 0 var(--accent),
+      inset 0 0 0 999px color-mix(in oklab, var(--accent) 5%, transparent);
+  }
+  50% {
+    box-shadow:
+      inset 3px 0 0 var(--accent),
+      inset 0 0 0 999px color-mix(in oklab, var(--accent) 16%, transparent);
+  }
+}
+/* The chat brings a line's question/answer into view with a short glow. */
+.chat .ask-flash {
+  animation: flash 1.6s ease-out;
+  border-radius: 1rem;
+}
+/* So does the diff, for a line a file:line chip jumped to. */
+.ln.ln-flash {
+  animation: flash 1.6s ease-out;
+}
+/* And a subagent's row the Agents panel asked for. */
+.turn-agent.reveal-flash {
+  animation: flash 1.6s ease-out;
+  border-radius: 0.5rem;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ln.ln-asking,
+  .ln.ln-flash,
+  .turn-agent.reveal-flash,
+  .chat .ask-flash {
+    animation: none;
+  }
+}
+
+/* A sidebar row leaving the list (archive): height collapses, then it is
+   gone; `useExiting` removes it when the animation ends. */
+.nav[data-exiting] {
+  overflow: hidden;
+  pointer-events: none;
+  animation: nav-exit 200ms ease-in forwards;
+}
+@keyframes nav-exit {
+  from {
+    opacity: 1;
+    max-height: 3rem;
+  }
+  to {
+    opacity: 0;
+    max-height: 0;
+    padding-block: 0;
+    margin-block: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .nav[data-exiting] {
+    animation: none;
+    display: none;
+  }
+}

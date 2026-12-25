@@ -1,0 +1,59 @@
+{
+  "cli": {
+    "version": ">= 16.0.0",
+    "appVersionSource": "remote"
+  },
+  "build": {
+    "development": {
+      "developmentClient": true,
+      "distribution": "internal",
+      "ios": {
+        "simulator": true
+      },
+      "env": {
+        "EXPO_PUBLIC_WORKOS_CLIENT_ID": "client_01M5RM1W36AHHEGBE37QD3PS6K",
+        "EXPO_PUBLIC_CLOUD_URL": "https://api-staging.theodore.cloud",
+        "EXPO_PUBLIC_THEODORE_BUILD_ENV": "staging"
+      }
+    },
+    "preview": {
+      "distribution": "internal",
+      "environment": "preview",
+      "env": {
+        "EXPO_PUBLIC_WORKOS_CLIENT_ID": "client_01M5RM1W36AHHEGBE37QD3PS6K",
+        "EXPO_PUBLIC_CLOUD_URL": "https://api-staging.theodore.cloud",
+        "EXPO_PUBLIC_THEODORE_BUILD_ENV": "staging"
+      }
+    },
+    "production": {
+      "distribution": "store",
+      "environment": "production",
+      "autoIncrement": true,
+      "env": {
+        "EXPO_PUBLIC_WORKOS_CLIENT_ID": "client_01M5RMBK860S2JJZNWJDDSH0BM",
+        "EXPO_PUBLIC_CLOUD_URL": "https://api.theodore.cloud",
+        "EXPO_PUBLIC_THEODORE_BUILD_ENV": "production"
+      }
+    },
+    "apk": {
+      "distribution": "internal",
+      "environment": "production",
+      "android": {
+        "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_WORKOS_CLIENT_ID": "client_01M5RMBK860S2JJZNWJDDSH0BM",
+        "EXPO_PUBLIC_CLOUD_URL": "https://api.theodore.cloud",
+        "EXPO_PUBLIC_THEODORE_BUILD_ENV": "production"
+      }
+    }
+  },
+  "submit": {
+    "production": {
+      "ios": {
+        "ascAppId": "6837583003",
+        "appleTeamId": "J33CB2C73P"
+      }
+    }
+  }
+}

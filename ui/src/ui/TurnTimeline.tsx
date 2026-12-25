@@ -1,0 +1,738 @@
+/**
+ * A space turn as it happened: its text, tool calls, subagents and thinking,
+ * oldest first. What folds is `turnRows.ts`; this draws it.
+ *
+ * ```text
+ * running   rows growing, a spinner on each call still going
+ *           12s                                ticks without a render
+ *              │ the reply lands
+ *              ▼
+ * finished  ▸ 3 tool calls, 5 messages  >_ ⌕   opens in place
+ *           ✗ Run  cargo test                  always a row
+ *           the reply
+ *           1m 12s · 3:37 PM  copy  RS a.rs +3 −1  +2 more
+ * ```
+ *
+ * Opening anything is instant and what you clicked stays where it is. What's
+ * closed isn't rendered.
+ */
+import {
+  memo,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentType,
+  type ReactNode,
+} from 'react';
+import { countUse } from '../core/useCounts';
+import {
+  Bulb,
+  Cpu,
+  FileText,
+  Layers,
+  LogoMcp,
+  Magnifier,
+  Pencil,
+  Terminal,
+  Wrench,
+} from '@gravity-ui/icons';
+import { observer } from 'mobx-react-lite';
+import type { AgentId, TurnFile, TurnStep } from '../gen/contract';
+import { useRootStore } from '../stores/context';
+import { Md } from '../highlight';
+import { useFileHover } from './FileHoverPreview';
+import { FileTypeIcon } from './FileTypeIcon';
+import {
+  revealDone,
+  useKeptOpen,
+  useReveal,
+  useSteadyChange,
+} from './rowState';
+import { toolRow, type ToolKind } from './toolSummary';
+import { Chevron, Failed, LineCounts, ROW, StepIcon } from './turnBits';
+import { SpaceToolRow } from './SpaceToolRow';
+import { spaceToolOf } from './spaceTools';
+import { AgentDetails, ToolDetails } from './ToolDetails';
+import { toolKey, useToolRun } from './toolPayload';
+import { useRunningBackgroundCall } from './backgroundCalls';
+import {
+  fileChips,
+  foldLine,
+  formatDuration,
+  groupLabel,
+  splitSteps,
+  stepFailed,
+  toolView,
+  turnItems,
+  type FoldOptions,
+  type ToolStep,
+  type TurnItem,
+} from './turnRows';
+
+const KIND_ICON: Record<ToolKind, ComponentType<{ className?: string }>> = {
+  read: FileText,
+  edit: Pencil,
+  run: Terminal,
+  search: Magnifier,
+  agent: Cpu,
+  mcp: LogoMcp,
+  space: Layers,
+  other: Wrench,
+};
+
+const NO_STEPS: readonly TurnStep[] = [];
+
+export { formatDuration };
+
+function Chip({ text, file = false }: { text: string; file?: boolean }) {
+  const hover = useFileHover<HTMLSpanElement>(file ? text : null);
+  return (
+    <>
+      <span
+        {...hover.triggerProps}
+        title={hover.active ? undefined : text}
+        tabIndex={hover.active ? 0 : undefined}
+        className="turn-chip inline-flex min-w-0 items-center gap-1 rounded bg-default px-2 py-0.5 font-mono text-[11px] text-muted"
+      >
+        {file && <FileTypeIcon path={text} />}
+        <span className="min-w-0 truncate">{text}</span>
+      </span>
+      {hover.popover}
+    </>
+  );
+}
+
+const ToolRow = memo(function ToolRow({
+  step,
+  running,
+}: {
+  step: ToolStep;
+  running: boolean;
+}) {
+  const view = toolView(step, running);
+  const Icon = KIND_ICON[view.kind];
+  const key = toolKey(useToolRun(), step);
+  const [open, setOpen] = useKeptOpen(key && `tool:${key}`);
+  const steady = useSteadyChange();
+  const toggle = () => {
+    if (!open) countUse('tool_rows');
+    steady(() => setOpen(!open));
+  };
+  // A background task keeps going after its call has answered, and after
+  // its turn (`space.background_tasks`).
+  const waiting = !!step.background && !step.summary;
+  const stillRunning = useRunningBackgroundCall(step.id);
+  return (
+    <div data-kind={view.kind} className="turn-tool min-w-0">
+      <div
+        role="button"
+        tabIndex={0}
+        aria-expanded={open}
+        className={`turn-tool-line cursor-pointer ${ROW}`}
+        onClick={() => {
+          // Selecting the row's text isn't a click on it.
+          if (window.getSelection()?.isCollapsed === false) return;
+          toggle();
+        }}
+        onKeyDown={(e) => {
+          // A key on the file chip inside is the chip's, not the row's.
+          if (e.target !== e.currentTarget) return;
+          if (e.key !== 'Enter' && e.key !== ' ') return;
+          e.preventDefault();
+          toggle();
+        }}
+      >
+        <StepIcon
+          busy={(running && (step.ok == null || waiting)) || stillRunning}
+        >
+          <Icon className="size-4" />
+        </StepIcon>
+        <span title={view.label} className="turn-tool-label min-w-0 truncate">
+          {view.label}
+        </span>
+        {view.chip && <Chip text={view.chip} file={view.isFile} />}
+        {view.note && (
+          <span className="turn-tool-note shrink-0 text-xs text-muted">
+            {view.note}
+          </span>
+        )}
+        <LineCounts added={view.added} removed={view.removed} />
+        {stepFailed(step) && <Failed />}
+        <Chevron open={open} />
+      </div>
+      {open && <ToolDetails step={step} running={running || stillRunning} />}
+    </div>
+  );
+});
+
+/** Consecutive calls of one read-only tool or one MCP server. */
+const GroupRow = memo(function GroupRow({
+  steps,
+  keptAs,
+}: {
+  steps: ToolStep[];
+  keptAs: string | null;
+}) {
+  const [open, setOpen] = useKeptOpen(keptAs);
+  const steady = useSteadyChange();
+  const first = steps[0]!;
+  const Icon = KIND_ICON[toolView(first).kind];
+  return (
+    <div className="turn-group min-w-0">
+      <button
+        type="button"
+        aria-expanded={open}
+        className={`turn-group-line w-full text-left ${ROW}`}
+        onClick={() => steady(() => setOpen(!open))}
+      >
+        <StepIcon busy={false}>
+          <Icon className="size-4" />
+        </StepIcon>
+        <span className="min-w-0 truncate">
+          {groupLabel(first, steps.length)}
+        </span>
+        <Chevron open={open} />
+      </button>
+      {open && (
+        <div className="mt-2 flex flex-col gap-2 ps-5">
+          {steps.map((step, i) => (
+            <ToolRow key={i} step={step} running={false} />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+});
+
+const ThinkingRow = memo(function ThinkingRow({
+  text,
+  busy,
+}: {
+  text: string;
+  busy: boolean;
+}) {
+  // By its words: the same row while it runs and once it is stored.
+  const [open, setOpen] = useKeptOpen(`thinking:${hash(text)}`);
+  const steady = useSteadyChange();
+  return (
+    <div className="turn-thinking min-w-0">
+      <button
+        type="button"
+        aria-expanded={open}
+        className={`turn-thinking-line w-full text-left ${ROW}`}
+        onClick={() => steady(() => setOpen(!open))}
+      >
+        <StepIcon busy={busy}>
+          <Bulb className="size-4" />
+        </StepIcon>
+        <span className="shrink-0">Thinking</span>
+        {open ? (
+          <Chevron open />
+        ) : (
+          <span className="turn-thinking-text inline-flex min-w-0 rounded bg-default px-2 py-0.5 text-[11px] text-muted">
+            <span className="min-w-0 truncate">
+              {text.replace(/\s+/g, ' ')}
+            </span>
+          </span>
+        )}
+      </button>
+      {open && (
+        <div className="turn-thinking-body mt-1 ps-5 text-xs leading-relaxed text-muted">
+          <Md text={text} />
+        </div>
+      )}
+    </div>
+  );
+});
+
+/** A cheap key for a thought's open state. */
+function hash(text: string): string {
+  let h = 5381;
+  for (let i = 0; i < text.length; i += 1) {
+    h = (h * 33) ^ text.charCodeAt(i);
+  }
+  return `${text.length}:${(h >>> 0).toString(36)}`;
+}
+
+const TextRow = memo(function TextRow({ text }: { text: string }) {
+  return (
+    <div className="turn-text text-sm leading-relaxed">
+      <Md text={text} />
+    </div>
+  );
+});
+
+/** What a running subagent is on, in a few words. */
+function latestOf(steps: readonly TurnStep[]): string | null {
+  const last = steps.at(-1);
+  if (!last) return null;
+  if (last.kind === 'tool') {
+    const view = toolView(last, true);
+    return view.chip ? `${view.label} ${view.chip}` : view.label;
+  }
+  return last.kind === 'thinking' ? 'Thinking' : last.text.replace(/\s+/g, ' ');
+}
+
+/** A subagent: its description, and when opened its own steps. While it runs
+ *  the newest of them shows beside it. */
+const AgentRow = memo(
+  function AgentRow({
+    step,
+    own,
+    running,
+    keptAs,
+  }: {
+    step: ToolStep;
+    own: readonly TurnStep[];
+    running: boolean;
+    keptAs: string | null;
+  }) {
+    const [open, setOpen] = useKeptOpen(
+      step.id ? `agent:${step.id}` : keptAs && `agent:${keptAs}`,
+    );
+    const steady = useSteadyChange();
+    // Asked for by the Agents panel: into view, with a short glow.
+    const line = useRef<HTMLDivElement>(null);
+    const [glow, setGlow] = useState(false);
+    useEffect(() => {
+      if (!glow) return;
+      const t = window.setTimeout(() => setGlow(false), 1600);
+      return () => window.clearTimeout(t);
+    }, [glow]);
+    useReveal(step.id ?? null, (call) => {
+      revealDone(call);
+      setGlow(true);
+      // After the fold above it opened and the chat measured it.
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() =>
+          line.current?.scrollIntoView?.({ block: 'center' }),
+        ),
+      );
+    });
+    // A background launch answers at once, its report comes later or never.
+    const waiting = !!step.background && !step.summary;
+    const stillRunning = useRunningBackgroundCall(step.id);
+    const busy = stillRunning || (running && (step.ok == null || waiting));
+    const view = toolView(step, running);
+    const beside = busy
+      ? (latestOf(own) ?? (waiting ? 'running in background' : null))
+      : (step.summary ?? (step.background ? 'ran in background' : null));
+    return (
+      <div
+        ref={line}
+        data-kind="agent"
+        data-call={step.id ?? undefined}
+        className={`turn-agent min-w-0 ${glow ? 'reveal-flash' : ''}`}
+      >
+        <button
+          type="button"
+          aria-expanded={open}
+          className={`turn-agent-line w-full text-left ${ROW}`}
+          onClick={() => steady(() => setOpen(!open))}
+        >
+          <StepIcon busy={busy}>
+            <Cpu className="size-4" />
+          </StepIcon>
+          <span title={view.label} className="min-w-0 shrink-0 truncate">
+            {view.label}
+          </span>
+          <Chevron open={open} />
+          {beside && !open && (
+            <span
+              title={beside}
+              className="turn-agent-note min-w-0 truncate text-xs text-muted"
+            >
+              {beside}
+            </span>
+          )}
+          {stepFailed(step) && <Failed />}
+        </button>
+        {open && (
+          <div className="turn-agent-steps mt-2 flex flex-col gap-2 border-l border-separator ps-3">
+            <AgentDetails step={step} running={busy} steps={own}>
+              {(shown) => (
+                <StepList
+                  own={shown}
+                  under={NOTHING_UNDER}
+                  options={busy ? { running: true } : { flat: true }}
+                  keptAs={keptAs && `${keptAs}:a`}
+                  running={busy}
+                />
+              )}
+            </AgentDetails>
+          </div>
+        )}
+      </div>
+    );
+  },
+  (a, b) =>
+    a.step === b.step &&
+    a.running === b.running &&
+    a.keptAs === b.keptAs &&
+    a.own.length === b.own.length &&
+    a.own.every((s, i) => s === b.own[i]),
+);
+
+const NOTHING_UNDER = new Map<string, TurnStep[]>();
+
+/** The subagent calls among `items`, folds included. */
+function agentCalls(items: readonly TurnItem[]): string[] {
+  return items.flatMap((it) => {
+    if (it.kind === 'fold') return agentCalls(it.items);
+    if (it.kind !== 'step' || it.step.kind !== 'tool' || !it.step.id) return [];
+    return toolRow(it.step.name).kind === 'agent' ? [it.step.id] : [];
+  });
+}
+
+/** Rows that fold away: muted, no border, chevron on the left, then how much
+ *  is in it and the kinds of tools. */
+const FoldRow = memo(function FoldRow({
+  item,
+  under,
+  keptAs,
+}: {
+  item: Extract<TurnItem, { kind: 'fold' }>;
+  under: ReadonlyMap<string, TurnStep[]>;
+  keptAs: string | null;
+}) {
+  const [open, setOpen] = useKeptOpen(keptAs && `fold:${keptAs}:${item.index}`);
+  const steady = useSteadyChange();
+  // A subagent in here was asked for: open, so its row can show itself.
+  const calls = useMemo(() => agentCalls(item.items).join('\n'), [item.items]);
+  useReveal(calls || null, () => {
+    if (!open) setOpen(true);
+  });
+  return (
+    <div className="turn-fold min-w-0">
+      <button
+        type="button"
+        aria-expanded={open}
+        className={`turn-fold-line w-fit max-w-full text-left text-muted ${ROW}`}
+        onClick={() => steady(() => setOpen(!open))}
+      >
+        <Chevron open={open} />
+        <span className="min-w-0 truncate">{foldLine(item.counts)}</span>
+        {item.icons.map((kind) => {
+          const Icon = KIND_ICON[kind];
+          return (
+            <span key={kind} data-icon={kind} className="shrink-0">
+              <Icon className="size-4" />
+            </span>
+          );
+        })}
+      </button>
+      {/* A turn can hold hundreds of rows: none of them while folded. */}
+      {open && (
+        <div className="turn-fold-rows mt-2 flex flex-col gap-2">
+          <Items
+            items={item.items}
+            under={under}
+            keptAs={keptAs}
+            running={false}
+            newest={-1}
+          />
+        </div>
+      )}
+    </div>
+  );
+});
+
+function Items({
+  items,
+  under,
+  keptAs,
+  running,
+  newest,
+}: {
+  items: readonly TurnItem[];
+  under: ReadonlyMap<string, TurnStep[]>;
+  keptAs: string | null;
+  running: boolean;
+  /** The newest row's index: it is what thinking is still on. */
+  newest: number;
+}) {
+  return (
+    <>
+      {items.map((item) => {
+        if (item.kind === 'fold') {
+          return (
+            <FoldRow
+              key={`f${item.index}`}
+              item={item}
+              under={under}
+              keptAs={keptAs}
+            />
+          );
+        }
+        if (item.kind === 'group') {
+          return (
+            <GroupRow
+              key={`g${item.index}`}
+              steps={item.steps}
+              keptAs={keptAs && `group:${keptAs}:${item.index}`}
+            />
+          );
+        }
+        const { step, index } = item;
+        if (step.kind === 'text') {
+          return <TextRow key={index} text={step.text} />;
+        }
+        if (step.kind === 'thinking') {
+          return (
+            <ThinkingRow
+              key={index}
+              text={step.text}
+              busy={running && index === newest}
+            />
+          );
+        }
+        if (toolRow(step.name).kind === 'agent') {
+          return (
+            <AgentRow
+              key={index}
+              step={step}
+              own={(step.id && under.get(step.id)) || NO_STEPS}
+              running={running}
+              keptAs={keptAs && `${keptAs}:${index}`}
+            />
+          );
+        }
+        if (spaceToolOf(step.name)) {
+          return <SpaceToolRow key={index} step={step} running={running} />;
+        }
+        return <ToolRow key={index} step={step} running={running} />;
+      })}
+    </>
+  );
+}
+
+function StepList({
+  own,
+  under,
+  options,
+  keptAs,
+  running,
+}: {
+  own: readonly TurnStep[];
+  under: ReadonlyMap<string, TurnStep[]>;
+  options: FoldOptions;
+  keptAs: string | null;
+  running: boolean;
+}) {
+  // Its fields, not its identity: a new object is the same options.
+  const { running: live, flat, pinLastText, keepText } = options;
+  const items = useMemo(
+    () => turnItems(own, { running: live, flat, pinLastText, keepText }),
+    [own, live, flat, pinLastText, keepText],
+  );
+  return (
+    <Items
+      items={items}
+      under={under}
+      keptAs={keptAs}
+      running={running}
+      newest={own.length - 1}
+    />
+  );
+}
+
+/** The rows. `running`: a call with no result yet spins, nothing folds. */
+export function TimelineRows({
+  steps,
+  running = false,
+  keptAs = null,
+  pinLastText = false,
+  keepText = false,
+}: {
+  steps: readonly TurnStep[];
+  running?: boolean;
+  /** A stored reply's id: what's open in here outlives being scrolled away. */
+  keptAs?: string | null;
+  pinLastText?: boolean;
+  keepText?: boolean;
+}) {
+  const { own, under } = useMemo(() => splitSteps(steps), [steps]);
+  return (
+    <div className="turn-timeline flex min-w-0 flex-col gap-2">
+      <StepList
+        own={own}
+        under={under}
+        options={{ running, pinLastText, keepText }}
+        keptAs={keptAs}
+        running={running}
+      />
+    </div>
+  );
+}
+
+/** A running turn's rows as they arrive. Its own observer: a piece of text
+ *  re-renders this, not the chat around it. */
+export const LiveTimeline = observer(function LiveTimeline({
+  run,
+  fallback = null,
+}: {
+  run: string;
+  /** Shown until the first step arrives. */
+  fallback?: ReactNode;
+}) {
+  const store = useRootStore();
+  const steps = store.ephemeral.runSteps.get(run);
+  if (!steps?.length) return <>{fallback}</>;
+  return <TimelineRows steps={steps} running />;
+});
+
+/** When a timer with nothing to go by first showed, per run: being scrolled
+ *  away doesn't start it over. */
+const firstSeen = new Map<string, number>();
+
+/** Elapsed time under a running turn. Written to the node once a second: the
+ *  rows above it never hear about it. */
+export const LiveTimer = memo(function LiveTimer({
+  run,
+  since,
+}: {
+  run: string | null;
+  /** When the turn started: your message's time. */
+  since?: number;
+}) {
+  const node = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    let start = since;
+    if (start == null) {
+      start = firstSeen.get(run ?? '') ?? Date.now();
+      firstSeen.set(run ?? '', start);
+    }
+    const write = () => {
+      if (node.current) {
+        const s = Math.max(0, Math.floor((Date.now() - start) / 1000));
+        node.current.textContent = s < 60 ? `${s}s` : formatDuration(s * 1000);
+      }
+    };
+    write();
+    const timer = setInterval(write, 1000);
+    return () => clearInterval(timer);
+  }, [run, since]);
+  return (
+    <span
+      ref={node}
+      className="turn-timer font-mono text-xs tabular-nums text-muted"
+    />
+  );
+});
+
+/** A finished turn's rows above its reply: `turnRows.ts` says what folds. */
+export function TurnActivity({
+  reply,
+  steps,
+  pinLastText = false,
+  keepText = false,
+}: {
+  /** The reply's message id. */
+  reply: string;
+  steps: readonly TurnStep[];
+  /** No reply text comes after these. */
+  pinLastText?: boolean;
+  /** It stopped or failed: all it wrote stays in view. */
+  keepText?: boolean;
+}) {
+  return (
+    <div className="turn-activity">
+      <TimelineRows
+        steps={steps}
+        keptAs={reply}
+        pinLastText={pinLastText}
+        keepText={keepText}
+      />
+    </div>
+  );
+}
+
+const clock = (at: number) =>
+  new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+
+/** Beside a finished reply's actions: how long its turn ran, and when it
+ *  ended. On hover, the model and start → end. */
+export function TurnFooter({
+  at,
+  durationMs,
+  model,
+  agent,
+}: {
+  at: number;
+  durationMs: number;
+  model?: string | null;
+  agent?: AgentId | null;
+}) {
+  const who = model ?? agent;
+  const span = `${clock(at - durationMs)} → ${clock(at)}`;
+  return (
+    <span
+      className="turn-footer shrink-0 text-xs text-muted"
+      title={who ? `${who} · ${span}` : span}
+    >
+      {formatDuration(durationMs)} · {clock(at)}
+    </span>
+  );
+}
+
+const CHIP =
+  'inline-flex h-6 min-w-0 items-center gap-1 rounded-md border border-separator px-2 text-xs text-muted';
+
+function TurnFileChip({
+  file,
+  onOpen,
+}: {
+  file: TurnFile;
+  onOpen?: (path: string | null) => void;
+}) {
+  const hover = useFileHover<HTMLButtonElement>(file.path);
+  return (
+    <>
+      <button
+        {...hover.triggerProps}
+        type="button"
+        title={hover.active ? undefined : file.path}
+        data-path={file.path}
+        className={`turn-file ${CHIP}`}
+        onClick={() => onOpen?.(file.path)}
+      >
+        <FileTypeIcon path={file.path} />
+        <span className="min-w-0 max-w-[180px] truncate">
+          {file.path.split('/').pop()}
+        </span>
+        <LineCounts added={file.additions} removed={file.deletions} />
+      </button>
+      {hover.popover}
+    </>
+  );
+}
+
+/** The files a turn changed. A chip opens the Changes pane on its file;
+ *  `+N more` opens the pane. */
+export const TurnFiles = memo(function TurnFiles({
+  files,
+  onOpen,
+}: {
+  files: readonly TurnFile[];
+  onOpen?: (path: string | null) => void;
+}) {
+  const { shown, rest } = fileChips(files);
+  return (
+    <div className="turn-files flex min-w-0 flex-wrap items-center gap-2">
+      {shown.map((f) => (
+        <TurnFileChip key={f.path} file={f} onOpen={onOpen} />
+      ))}
+      {rest && (
+        <button
+          type="button"
+          className={`turn-files-more ${CHIP}`}
+          onClick={() => onOpen?.(null)}
+        >
+          <span>+{rest.files} more</span>
+          <LineCounts added={rest.additions} removed={rest.deletions} />
+        </button>
+      )}
+    </div>
+  );
+});

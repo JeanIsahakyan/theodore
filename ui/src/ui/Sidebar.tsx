@@ -1,0 +1,815 @@
+import {
+  Archive,
+  BranchesRight,
+  CircleFill,
+  CircleXmark,
+  ChevronRight,
+  CodePullRequest,
+  LayoutSideContentLeft,
+  ListCheck,
+  Magnifier,
+  Pencil,
+  Pin,
+  PinSlash,
+  Plus,
+  BookOpen,
+  Tray,
+  CodeMerge,
+} from '@gravity-ui/icons';
+import {
+  Button,
+  Header,
+  ListBox,
+  Separator,
+  Toolbar,
+  Tooltip,
+} from '@heroui/react';
+import { observer } from 'mobx-react-lite';
+import { useEffect, useState, type ReactNode } from 'react';
+import type { Space } from '../gen/contract';
+import { useRootStore, useUi } from '../stores/context';
+import { sameRoute, type Route, type UiStore } from '../stores/UiStore';
+import type { RootStore } from '../stores/RootStore';
+import { useExiting } from './exiting';
+import { archiveSpaceNow, pinSpaceNow } from './space/optimisticActions';
+import { SpaceMark } from './AgentMark';
+import { K, Spinner } from './bits';
+import { contextMenuHandler, type ContextMenuItem } from './ContextMenu';
+import { ListSearchBar } from './ListSearchBar';
+import { inInbox } from './List';
+import { openPrCount, openPrCountHint } from './prs/filters';
+import { matchesSearch, spaceSearchText } from './search';
+import { sectionsOf, type Section } from '../core/workspaces';
+import { SandboxBadge } from './sandbox/SandboxBadge';
+import { AccountSwitcher } from './AccountSwitcher';
+import { WorkspaceSwitcher } from './WorkspaceSwitcher';
+import { markSpaceUnseen, spaceSeen } from './space/seen';
+import { isBuildMode } from './space/mode';
+import { PrGlyph } from './space/SpacePr';
+import { archive } from './space/SpacePage';
+import {
+  canMarkUnread,
+  remoteOf,
+  spaceGlyph,
+  spaceTitle,
+  withPrNumber,
+  spacesIn,
+  type SpaceGlyph,
+} from './space/spaces';
+import { collapsedSpaces, toggleSubSpaces } from './space/collapsed';
+import {
+  CHILD_STAGE_LABEL,
+  addStats,
+  childStage,
+  nestRemoteSubs,
+  nestSpaces,
+  parentId,
+  remoteRoot,
+  remoteStage,
+  remoteSubPlace,
+  remoteSubRows,
+  remoteSubtreeStats,
+  spaceRows,
+  subtreeLabel,
+  subtreeOf,
+  type ChildStage,
+  type RemoteSubRow,
+  type SubtreeStats,
+} from './space/subspaces';
+import { RemoteStageMark } from './space/SpaceAgents';
+import { SourceBadge, type BadgeSource } from './space/SourceBadge';
+
+interface NavItem {
+  key: string;
+  icon: ReactNode;
+  label: string;
+  n?: number;
+  /** What `n` counts, on hover. */
+  nTitle?: string;
+  route?: Route;
+  /** An action instead of a route, e.g. "New space". */
+  onPress?: () => void;
+  /** Right-click menu for this row, built lazily (`ContextMenu.tsx`). */
+  contextMenu?: () => ContextMenuItem[];
+  /** A pinned space (docs/spaces.md §3): sorts first, marked with a small pin. */
+  pinned?: boolean;
+  /** A space that runs on another device (docs/fleet.md): "on <host>". */
+  device?: { label: string; title: string };
+  /** A space automation started (docs/spaces.md "Started by automation"):
+   *  its source's badge. */
+  source?: BadgeSource | null;
+  /** A space row's hover button; disabled while its turn runs, as on the
+   *  space page. */
+  onArchive?: () => void;
+  archiveDisabled?: boolean;
+  /** Leaving the list: collapses and fades (`useExiting`). */
+  exiting?: boolean;
+  /** A sub-space's row: how many steps in under the space that started it. */
+  depth?: number;
+  /** A sub-space shown on its own: "from <parent>". */
+  from?: string | null;
+  /** A space with sub-spaces: their count, and the hide/show toggle. */
+  sub?: { stats: SubtreeStats; collapsed: boolean; onToggle: () => void };
+  /** A sub-space's stage: a mark after its name, a merged one muted. */
+  child?: ChildStage;
+  /** The label's hover text, when it says more than the label. */
+  hint?: string;
+  /** A sub-space a mirrored space started on its host: no page of its own. */
+  remoteSub?: boolean;
+}
+
+/** A row of a mirrored space's tree on its host (docs/fleet.md): its stage
+ *  mark, where it runs on hover; pressing it opens the mirrored space at the
+ *  top of the tree, where its agents strip lists it. */
+function remoteSubItem(
+  r: RemoteSubRow,
+  root: Space,
+  host: string,
+  ui: UiStore,
+): NavItem {
+  const stage = remoteStage(r.sub);
+  const toggle = r.stats
+    ? {
+        id: 'toggle-subs',
+        label: r.collapsed ? 'Show sub-spaces' : 'Hide sub-spaces',
+        icon: <ChevronRight className="size-4" />,
+        onAction: () => toggleSubSpaces(r.sub.id),
+      }
+    : null;
+  return {
+    key: `remote-sub:${r.sub.id}`,
+    icon: <RemoteStageMark stage={stage} />,
+    label: r.sub.title,
+    hint: `${r.sub.title} · ${CHILD_STAGE_LABEL[stage]} · ${remoteSubPlace(host, r.parentTitle)}`,
+    onPress: () => ui.go({ name: 'space', id: root.id }),
+    contextMenu: toggle ? () => [toggle] : undefined,
+    depth: r.depth,
+    child: stage,
+    remoteSub: true,
+    sub: r.stats
+      ? {
+          stats: r.stats,
+          collapsed: r.collapsed,
+          onToggle: () => toggleSubSpaces(r.sub.id),
+        }
+      : undefined,
+  };
+}
+
+/** Archive from the sidebar: the space page's own `archive`, which steps
+ *  back off the page — but only when this is the space that is open. A
+ *  refusal (a turn running) is toasted by api.ts. */
+function archiveFromSidebar(store: RootStore, s: Space, subs = 0) {
+  if (
+    subs > 0 ||
+    (store.ui.route.name === 'space' && store.ui.route.id === s.id)
+  )
+    archive(store, s, subs);
+  else void archiveSpaceNow(store, s);
+}
+
+/** Sub-spaces Archive takes along (none for a mirror: only its copy goes). */
+const subsGoingAlong = (s: Space, all: readonly Space[]): number =>
+  remoteOf(s) ? 0 : subtreeOf(s.id, all, false).length;
+
+/** Pin/unpin, "Mark as unread" and Archive (docs/spaces.md §3) — the
+ *  sidebar's right-click menu. */
+export function spaceContextMenu(
+  s: Space,
+  store: RootStore,
+  subs = 0,
+): ContextMenuItem[] {
+  const pinned = s.pinned ?? false;
+  // A remote space's row is its host's: pinning here wouldn't stay.
+  const remote = remoteOf(s) != null;
+  return [
+    ...(remote
+      ? []
+      : [
+          {
+            id: 'pin',
+            label: pinned ? 'Unpin' : 'Pin',
+            icon: pinned ? (
+              <PinSlash className="size-4" />
+            ) : (
+              <Pin className="size-4" />
+            ),
+            onAction: () => void pinSpaceNow(store, s),
+          },
+        ]),
+    ...(canMarkUnread(s, spaceSeen.get(s.id))
+      ? [
+          {
+            id: 'mark-unread',
+            label: 'Mark as unread',
+            icon: <CircleFill className="size-3" />,
+            onAction: () => markSpaceUnseen(s.id),
+          },
+        ]
+      : []),
+    {
+      id: 'archive',
+      label: 'Archive',
+      icon: <Archive className="size-4" />,
+      isDisabled: s.status === 'running',
+      disabledReason: 'Stop the agent before archiving',
+      onAction: () => archiveFromSidebar(store, s, subs),
+    },
+  ];
+}
+
+interface NavGroup {
+  id: string;
+  title?: string;
+  /** A button beside the title, e.g. "+" for New space. */
+  action?: { label: string; icon: ReactNode; onPress: () => void };
+  items: NavItem[];
+}
+
+const routeKey = (r: Route) => JSON.stringify(r);
+
+/** "on <host>" beside a remote space's name; the project in its title,
+ *  since that project needn't be one of this device's. */
+export function deviceBadge(
+  s: Pick<Space, 'remote'>,
+): { label: string; title: string } | undefined {
+  const r = remoteOf(s);
+  return r
+    ? {
+        label: `on ${r.host_name}`,
+        title: `${r.project_name} · ${r.host_name}`,
+      }
+    : undefined;
+}
+
+/** A space's mark when no agent shows on it: unread, failed, idle
+ *  (docs/spaces.md §3). `SpaceMark` draws running and waiting. */
+function SpaceGlyphIcon({ g }: { g: Exclude<SpaceGlyph, 'running'> }) {
+  switch (g) {
+    case 'unseen':
+      return (
+        <span
+          className="size-2 rounded-full bg-accent"
+          aria-label="Turn finished"
+        />
+      );
+    case 'failed':
+      return <CircleXmark className="text-danger" aria-label="Failed" />;
+    case 'idle':
+      return <Pencil />;
+  }
+}
+
+/** `running` has no glyph: `SpaceMark` draws it. */
+const glyphIcon = (g: SpaceGlyph) =>
+  g === 'running' ? null : <SpaceGlyphIcon g={g} />;
+
+/** A space with sub-spaces: how many, a spinner while one of them runs
+ *  (hidden or not), and which way the toggle points. */
+function SubCount({
+  stats,
+  collapsed,
+}: {
+  stats: SubtreeStats;
+  collapsed: boolean;
+}) {
+  return (
+    <span
+      className="space-subs inline-flex shrink-0 items-center gap-1 text-xs tabular-nums text-muted"
+      title={subtreeLabel(stats)}
+      aria-label={subtreeLabel(stats)}
+    >
+      {stats.running > 0 && collapsed && (
+        <span className="inline-flex size-3 items-center justify-center">
+          <Spinner />
+        </span>
+      )}
+      {stats.asking > 0 && collapsed && (
+        <span className="size-2 rounded-full bg-accent" aria-hidden="true" />
+      )}
+      {stats.total}
+      <ChevronRight
+        className={`size-3 transition-transform ${collapsed ? '' : 'rotate-90'}`}
+      />
+    </span>
+  );
+}
+
+function DeviceBadge({ label, title }: { label: string; title: string }) {
+  return (
+    <span
+      className="space-device max-w-[45%] shrink-0 truncate text-xs text-muted"
+      title={title}
+    >
+      {label}
+    </span>
+  );
+}
+
+function IconBtn({
+  label,
+  onPress,
+  children,
+}: {
+  label: string;
+  onPress: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <Tooltip>
+      <Button
+        isIconOnly
+        size="sm"
+        variant="ghost"
+        aria-label={label}
+        className="size-7 min-w-7 text-muted"
+        onPress={onPress}
+      >
+        {children}
+      </Button>
+      <Tooltip.Content>{label}</Tooltip.Content>
+    </Tooltip>
+  );
+}
+
+/** Linear's sidebar as one HeroUI ListBox: single selection = current route. */
+export const Sidebar = observer(function Sidebar() {
+  const store = useRootStore();
+  const ui = useUi();
+  const allSpaces = store.models.spaces.all();
+  // ── workspaces: sections of the selected workspace ──────────────────
+  // Everything below the switcher is scoped to the active workspace; a
+  // local folder has no Inbox or Pull requests, and only a single project
+  // has Branches. The switcher itself (All projects + every project) is
+  // `WorkspaceSwitcher`, rendered above this list.
+  const ws = store.workspaces;
+  const prs = ws.scopePrs(store.models.prSummaries.all());
+  const inboxStates = store.models.inboxStates.all();
+  // First state per PR, as `find` would pick — one pass, not one per row.
+  const stateByPr = new Map<string, (typeof inboxStates)[number]>();
+  for (const s of inboxStates) if (!stateByPr.has(s.pr)) stateByPr.set(s.pr, s);
+  const stateOf = (pr: string) => stateByPr.get(pr);
+  const inboxCount = prs.filter((p) => {
+    if (!inInbox(p)) return false;
+    const s = stateOf(p.id);
+    return !s?.done && !s?.snooze;
+  }).length;
+  const tasksOpen = ws.scopeTasks(
+    store.models.tasks.where((t) => t.status !== 'done'),
+  ).length;
+  const all: Record<Section, NavItem> = {
+    inbox: {
+      key: routeKey({ name: 'inbox' }),
+      icon: <Tray />,
+      label: 'Inbox',
+      n: inboxCount,
+      route: { name: 'inbox' },
+    },
+    prs: {
+      key: routeKey({ name: 'prs' }),
+      icon: <CodePullRequest />,
+      label: 'Pull requests',
+      n: openPrCount(prs),
+      nTitle: openPrCountHint(ws.active),
+      route: { name: 'prs' },
+    },
+    branches: {
+      key: routeKey({ name: 'branches' }),
+      icon: <BranchesRight />,
+      label: 'Branches',
+      route: { name: 'branches' },
+    },
+    tasks: {
+      key: routeKey({ name: 'tasks' }),
+      icon: <ListCheck />,
+      label: 'Tasks',
+      n: tasksOpen,
+      route: { name: 'tasks' },
+    },
+    skills: {
+      key: routeKey({ name: 'skills' }),
+      icon: <BookOpen />,
+      label: 'Skills',
+      route: { name: 'skills' },
+    },
+  };
+  // Spaces (docs/spaces.md): only with build mode on.
+  const spaces = isBuildMode(store)
+    ? spacesIn(ui.workspace, store.models.spaces.all())
+    : null;
+  const remoteSubs = spaces ? store.models.remoteSubSpaces.all() : [];
+  // ⌘F over the Spaces section (search.ts): while it's open, the section's
+  // own search block takes over below and this group is left out of the
+  // ListBox, so the two never show at once.
+  const spacesQuery =
+    ui.listSearch?.scope === 'spaces' ? ui.listSearch.query : null;
+  const visibleSpaces =
+    spaces && spacesQuery !== null
+      ? spaces.filter((s) => matchesSearch(spaceSearchText(s), spacesQuery))
+      : spaces;
+  const [spaceHi, setSpaceHi] = useState<string | null>(null);
+  useEffect(() => {
+    const order = visibleSpaces?.map((s) => s.id) ?? [];
+    if (!spaceHi || !order.includes(spaceHi)) setSpaceHi(order[0] ?? null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [spacesQuery, visibleSpaces?.map((s) => s.id).join(',')]);
+
+  const rawGroups: NavGroup[] = [
+    { id: 'main', items: sectionsOf(ws.kind).map((k) => all[k]) },
+    ...(spaces && spacesQuery === null
+      ? [
+          {
+            id: 'spaces',
+            title: 'Spaces',
+            // Always in reach, however long the list.
+            action: {
+              label: 'New space',
+              icon: <Plus />,
+              onPress: () => ui.openModal('new-space'),
+            },
+            items: [
+              // A sub-space sits under the space whose agent started it.
+              ...spaceRows(
+                nestSpaces(spaces),
+                collapsedSpaces,
+                allSpaces,
+              ).flatMap((row): NavItem[] => {
+                const s = row.space;
+                const g = spaceGlyph(s, spaceSeen.get(s.id));
+                // In review: `⎇ #n`, tinted by the PR's checks, unless a
+                // turn runs, failed or waits for you.
+                const pr = s.pr
+                  ? store.models.prSummaries.get(s.pr)
+                  : undefined;
+                // A mirrored space's sub-spaces on its host nest under it
+                // too, after any of its own.
+                const tree = remoteRoot(s)
+                  ? nestRemoteSubs(s.id, remoteSubs)
+                  : [];
+                const stats = addStats(
+                  row.stats,
+                  tree.length ? remoteSubtreeStats(tree) : null,
+                );
+                const shut = stats != null && collapsedSpaces.has(s.id);
+                const remoteRows = shut
+                  ? []
+                  : remoteSubRows(
+                      tree,
+                      collapsedSpaces,
+                      row.depth + 1,
+                      spaceTitle(s),
+                    ).map((r) =>
+                      remoteSubItem(
+                        r,
+                        s,
+                        remoteOf(s)?.host_name ?? 'its host',
+                        ui,
+                      ),
+                    );
+                const item: NavItem = {
+                  key: routeKey({ name: 'space', id: s.id }),
+                  icon: (
+                    <SpaceMark
+                      spaceId={s.id}
+                      fallback={
+                        // A sub-space merged into its parent: done, and
+                        // where it went, in the row's own mark.
+                        parentId(s) && childStage(s) === 'merged' ? (
+                          <CodeMerge
+                            className="size-4 text-muted"
+                            aria-label="Merged into its parent"
+                          />
+                        ) : s.pr && g === 'idle' ? (
+                          <PrGlyph pr={pr} />
+                        ) : (
+                          glyphIcon(g)
+                        )
+                      }
+                    />
+                  ),
+                  label: withPrNumber(pr?.pr.number, spaceTitle(s)),
+                  route: { name: 'space', id: s.id },
+                  contextMenu: () => [
+                    ...(stats
+                      ? [
+                          {
+                            id: 'toggle-subs',
+                            label: shut ? 'Show sub-spaces' : 'Hide sub-spaces',
+                            icon: <ChevronRight className="size-4" />,
+                            onAction: () => toggleSubSpaces(s.id),
+                          },
+                        ]
+                      : []),
+                    ...spaceContextMenu(s, store, subsGoingAlong(s, allSpaces)),
+                  ],
+                  pinned: s.pinned ?? false,
+                  device: deviceBadge(s),
+                  source: s.source,
+                  onArchive: () =>
+                    archiveFromSidebar(store, s, subsGoingAlong(s, allSpaces)),
+                  archiveDisabled: s.status === 'running',
+                  depth: row.depth,
+                  from: row.from,
+                  child: parentId(s) ? childStage(s) : undefined,
+                  sub: stats
+                    ? {
+                        stats,
+                        collapsed: shut,
+                        onToggle: () => toggleSubSpaces(s.id),
+                      }
+                    : undefined,
+                };
+                return [item, ...remoteRows];
+              }),
+              // No spaces yet: a row, since a lone "+" in the title is easy
+              // to miss. After that the title's "+" is the way in.
+              ...(spaces.length === 0
+                ? [
+                    {
+                      key: 'new-space',
+                      icon: <Plus />,
+                      label: 'New space',
+                      onPress: () => ui.openModal('new-space'),
+                    },
+                  ]
+                : []),
+            ],
+          },
+        ]
+      : []),
+  ];
+  // Archived rows slide out (height + fade) instead of vanishing.
+  const spacesItems = useExiting(
+    rawGroups.find((g) => g.id === 'spaces')?.items ?? [],
+    (key) => {
+      try {
+        const r = JSON.parse(key) as Route;
+        return (
+          r.name === 'space' &&
+          store.models.spaces.get(r.id)?.status === 'archived'
+        );
+      } catch {
+        return false;
+      }
+    },
+  );
+  const groups = rawGroups.map((g) =>
+    g.id === 'spaces' ? { ...g, items: spacesItems } : g,
+  );
+  const items = groups.flatMap((g) => g.items);
+  // ── /workspaces ─────────────────────────────────────────────────────────
+  const current = items.find((i) => i.route && sameRoute(i.route, ui.route));
+
+  return (
+    <aside className="sidebar flex w-64 shrink-0 flex-col overflow-hidden border-r border-separator bg-background">
+      <Toolbar
+        aria-label="Workspace"
+        data-tauri-drag-region
+        className="flex w-full items-center gap-2 pb-3 pe-4 ps-4 pt-[calc(var(--controls-bottom)+0.75rem)]"
+      >
+        <WorkspaceSwitcher />
+        <Tooltip>
+          <Button
+            size="sm"
+            variant="ghost"
+            aria-label="Commands"
+            className="h-7 gap-2 px-2 text-muted"
+            onPress={() => ui.openModal('cmdk')}
+          >
+            <Magnifier className="size-4" />
+            <K>⌘K</K>
+          </Button>
+          <Tooltip.Content>Find a command</Tooltip.Content>
+        </Tooltip>
+      </Toolbar>
+
+      <ListBox
+        aria-label="Navigation"
+        // Navigation, not a selection: every press acts, the current route
+        // is just styled. A selection list swallowed the first press after
+        // a dialog closed (it only moved focus there).
+        selectionMode="none"
+        onAction={(k) => {
+          const it = items.find((i) => i.key === String(k));
+          if (it?.route) ui.go(it.route);
+          else it?.onPress?.();
+        }}
+        className="nav-list min-h-0 flex-1 overflow-auto px-2 pb-3"
+      >
+        {groups.map((g) => (
+          <ListBox.Section key={g.id} id={g.id}>
+            {g.title && (
+              <Header className="flex items-center justify-between pb-2 pe-1 ps-3 pt-6 text-xs text-muted">
+                {g.title}
+                {g.action && (
+                  // -my: the 28px button doesn't make the header taller.
+                  <span className="-my-2">
+                    <IconBtn label={g.action.label} onPress={g.action.onPress}>
+                      {g.action.icon}
+                    </IconBtn>
+                  </span>
+                )}
+              </Header>
+            )}
+            {g.items.map((i) => (
+              <ListBox.Item
+                key={i.key}
+                id={i.key}
+                textValue={i.label}
+                aria-current={current?.key === i.key ? 'page' : undefined}
+                className={`nav group gap-3 px-3 text-sm ${current?.key === i.key ? 'bg-default font-medium' : ''}`}
+                data-depth={i.depth || undefined}
+                data-remote-sub={i.remoteSub || undefined}
+                data-exiting={i.exiting || undefined}
+                isDisabled={i.exiting || undefined}
+                style={
+                  i.depth
+                    ? { paddingInlineStart: `${12 + i.depth * 16}px` }
+                    : undefined
+                }
+              >
+                {/* `contents`: a right-click target with no layout of its
+                    own, same trick as `PrRow`'s range wrapper. */}
+                <span
+                  className="contents"
+                  onContextMenu={
+                    i.contextMenu
+                      ? contextMenuHandler(ui, i.contextMenu)
+                      : undefined
+                  }
+                >
+                  <span className="grid size-4 shrink-0 place-items-center text-muted [&>svg]:size-4">
+                    {i.icon}
+                  </span>
+                  <span
+                    className={`min-w-0 flex-1 truncate ${i.child === 'merged' ? 'text-muted' : ''}`}
+                    title={
+                      i.hint ??
+                      (i.child
+                        ? `${i.label} · ${CHILD_STAGE_LABEL[i.child]}`
+                        : i.label)
+                    }
+                  >
+                    {i.label}
+                  </span>
+                  {i.pinned && (
+                    <Pin
+                      className="size-3 shrink-0 text-muted"
+                      aria-label="Pinned"
+                    />
+                  )}
+                  {i.source && <SourceBadge source={i.source} />}
+                  {i.device && <DeviceBadge {...i.device} />}
+                  {i.from && (
+                    <span
+                      className="space-from max-w-[45%] shrink-0 truncate text-xs text-muted"
+                      title={i.from}
+                    >
+                      {i.from}
+                    </span>
+                  )}
+                  {i.sub && (
+                    <SubCount stats={i.sub.stats} collapsed={i.sub.collapsed} />
+                  )}
+                  {i.n !== undefined && i.n !== 0 && (
+                    <span
+                      className="shrink-0 text-xs tabular-nums text-muted"
+                      title={i.nTitle}
+                    >
+                      {i.n}
+                    </span>
+                  )}
+                  {(i.onArchive || i.sub) && (
+                    // Over the row's right edge on a fade, so the label
+                    // doesn't shift. Pressing it archives and nothing else:
+                    // React Aria's press stops at the button, and the click
+                    // is stopped too so no row handler sees it.
+                    <span
+                      className="space-archive absolute inset-y-0 end-0 flex items-center rounded-e-2xl bg-linear-to-l from-default from-70% to-transparent pe-2 ps-6 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 group-data-[focus-visible=true]:opacity-100"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      {i.sub && (
+                        <Tooltip>
+                          <Button
+                            isIconOnly
+                            size="sm"
+                            variant="ghost"
+                            aria-label={
+                              i.sub.collapsed
+                                ? 'Show sub-spaces'
+                                : 'Hide sub-spaces'
+                            }
+                            aria-expanded={!i.sub.collapsed}
+                            className="space-subs-toggle size-6 min-w-6 rounded-xl text-muted"
+                            onPress={i.sub.onToggle}
+                          >
+                            <ChevronRight
+                              className={`size-4 transition-transform ${i.sub.collapsed ? '' : 'rotate-90'}`}
+                            />
+                          </Button>
+                          <Tooltip.Content>
+                            {i.sub.collapsed ? 'Show' : 'Hide'}{' '}
+                            {subtreeLabel(i.sub.stats)}
+                          </Tooltip.Content>
+                        </Tooltip>
+                      )}
+                      {i.onArchive && (
+                        <Tooltip>
+                          <Button
+                            isIconOnly
+                            size="sm"
+                            variant="ghost"
+                            aria-label="Archive space"
+                            className="size-6 min-w-6 rounded-xl text-muted"
+                            isDisabled={i.archiveDisabled}
+                            onPress={i.onArchive}
+                          >
+                            <Archive className="size-4" />
+                          </Button>
+                          <Tooltip.Content>
+                            {i.archiveDisabled
+                              ? 'Stop the agent before archiving'
+                              : i.device
+                                ? 'Archive — forgets it here; it stays on its host'
+                                : 'Archive — removes the worktree; the transcript and checkpoints are kept'}
+                          </Tooltip.Content>
+                        </Tooltip>
+                      )}
+                    </span>
+                  )}
+                </span>
+              </ListBox.Item>
+            ))}
+          </ListBox.Section>
+        ))}
+      </ListBox>
+
+      {spaces && spacesQuery !== null && (
+        <div className="spaces-search flex min-h-0 flex-col border-t border-separator">
+          <Header className="px-3 pb-2 pt-2 text-xs text-muted">Spaces</Header>
+          <ListSearchBar
+            query={spacesQuery}
+            onQueryChange={(q) => ui.setListSearchQuery(q)}
+            order={visibleSpaces?.map((s) => s.id) ?? []}
+            selected={spaceHi}
+            onSelect={setSpaceHi}
+            onOpen={(id) => {
+              ui.go({ name: 'space', id });
+              ui.closeListSearch();
+            }}
+            onClose={() => ui.closeListSearch()}
+            placeholder="Search spaces"
+            reopenToken={ui.listSearchFocusAt}
+          />
+          <div className="flex min-h-0 flex-col overflow-auto px-2 pb-2">
+            {(visibleSpaces ?? []).map((s) => (
+              <button
+                key={s.id}
+                type="button"
+                className={`nav flex items-center gap-3 rounded-lg px-3 py-2 text-start text-sm hover:bg-default ${
+                  spaceHi === s.id ? 'bg-default font-medium' : ''
+                }`}
+                onClick={() => {
+                  ui.go({ name: 'space', id: s.id });
+                  ui.closeListSearch();
+                }}
+                onContextMenu={contextMenuHandler(ui, () =>
+                  spaceContextMenu(s, store, subsGoingAlong(s, allSpaces)),
+                )}
+              >
+                <span className="grid size-4 shrink-0 place-items-center text-muted [&>svg]:size-4">
+                  <SpaceMark
+                    spaceId={s.id}
+                    fallback={glyphIcon(spaceGlyph(s, spaceSeen.get(s.id)))}
+                  />
+                </span>
+                <span className="min-w-0 flex-1 truncate" title={spaceTitle(s)}>
+                  {spaceTitle(s)}
+                </span>
+                {s.pinned && (
+                  <Pin
+                    className="size-3 shrink-0 text-muted"
+                    aria-label="Pinned"
+                  />
+                )}
+                {deviceBadge(s) && <DeviceBadge {...deviceBadge(s)!} />}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <Separator />
+      <Toolbar
+        aria-label="App"
+        className="flex w-full items-center gap-1 px-5 pb-3 pt-3"
+      >
+        <AccountSwitcher />
+        <SandboxBadge />
+        <IconBtn label="Collapse sidebar  [" onPress={() => ui.toggleSidebar()}>
+          <LayoutSideContentLeft className="size-4" />
+        </IconBtn>
+      </Toolbar>
+    </aside>
+  );
+});

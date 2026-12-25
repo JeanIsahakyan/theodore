@@ -1,0 +1,48 @@
+[package]
+name = "theodore-host"
+description = "Headless host for one Theodore cloud space: the core in a Linux container, no Tauri, no keychain (docs/cloud-host.md)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "theodore_host"
+path = "src/lib.rs"
+
+[[bin]]
+name = "theodore-host"
+path = "src/main.rs"
+
+[dependencies]
+theodore-app.workspace = true
+theodore-runtime = { path = "../../crates/runtime" }
+theodore-ports.workspace = true
+theodore-secrets.workspace = true
+theodore-fleet.workspace = true
+theodore-fleet-protocol.workspace = true
+theodore-domain.workspace = true
+theodore-contract.workspace = true
+theodore-telemetry.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber = { workspace = true, features = ["registry", "std", "env-filter"] }
+serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+thiserror.workspace = true
+reqwest.workspace = true
+rusqlite.workspace = true
+dirs.workspace = true
+base64 = "0.22"
+# The state bundle: tar.gz (flate2 is already in the tree through zip;
+# zstd would add a C library build for a few percent).
+tar = "0.4"
+flate2 = "1"
+
+[dev-dependencies]
+tempfile.workspace = true
+wiremock.workspace = true
+theodore-store.workspace = true
+
+[lints]
+workspace = true
