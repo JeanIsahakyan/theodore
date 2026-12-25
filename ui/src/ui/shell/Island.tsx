@@ -1,26 +1,21 @@
 /**
- * The notification island: one pill in the bottom-left corner of the window for
- * every in-app notice (`IslandStore`), the update included (downloading,
- * then "Restart to update").
+ * The notification island: a small red dot at the bottom of the window's right
+ * side for every in-app notice (`IslandStore`), the update included
+ * (downloading, then "Restart to update"). No dot with nothing to show.
  *
  * ```text
- * card       hover (150 ms) / focus / click; floats above the pill
+ * popup      hover (at once) / focus / click; floats above the dot, lists ALL
  *            ╭────────────────────────────────────────╮   click / Enter pins
  *            │ ? Docs site needs an answer [Answer] × │   until click outside
- *            │ ✓ Mobile picker · PR #312   [Open]   × │   or Esc
- *            │ ↻ Theodore 0.1.8 is installed [Restart]│
+ *            │ ✓ Mobile picker · PR #312   [Open]   × │   or Esc; leaving
+ *            │ ↻ Theodore 0.1.8 is installed [Restart]│   closes it after 300 ms
  *            │                             Clear all  │
- *            ╰────────────┬───────────────────────────╯
- *                         ▼                 hover leaves: 300 ms grace
- * collapsed  ╭──────────────────────────────────╮
- *            │ ● Mobile picker · changes ready ›│   the most important item,
- *            ╰──────────────────────────────────╯   or a count per kind
- *            ── composer / hints bar / status strip ──  never covered:
- *                                                      the pill sits above
+ *            ╰──────────────────────────────────────╮─╯
+ * at rest                                            ●   16 px from the edge,
+ *            ── composer / hints bar / status strip ──    never over them
  * ```
  */
 import {
-  ChevronDown,
   CircleCheck,
   CircleExclamation,
   CircleInfo,
@@ -39,36 +34,17 @@ import {
 } from 'react';
 import { useRootStore } from '../../stores/context';
 import { hintsShown, noticesMode } from '../commands';
-import {
-  summary,
-  type Notice,
-  type NoticeKind,
-  type SummaryEntry,
-} from '../../stores/IslandStore';
+import type { Notice, NoticeKind } from '../../stores/IslandStore';
 import { Btn, Spinner } from '../bits';
-import {
-  runningAgents,
-  updateTitle,
-  UpdateBody,
-  useRestart,
-} from './islandUpdate';
+import { runningAgents, UpdateBody, useRestart } from './islandUpdate';
 
 /** How long a row that left stays to fade out. */
 export const LEAVE_MS = 180;
-/** Hover opens the card after this… */
-export const HOVER_OPEN_MS = 150;
-/** …and leaving closes it after this, time to reach the card. */
+/** Leaving the island closes the popup after this, time to reach it. */
 export const HOVER_CLOSE_MS = 300;
-
-/** The pill leaves this long after the pointer did (hover mode). */
-export const REVEAL_CLOSE_MS = 600;
-/** Width and height of the bottom-left hot zone that brings the pill, px. */
-export const HOT_ZONE = 48;
-/** How long an update or an error that needs action keeps the pill shown. */
-export const FLASH_MS = 4000;
 /** How long the dot pulses when a notification arrives. */
 export const PULSE_MS = 1400;
-/** The pill's exit animation, before it leaves the DOM. */
+/** The popup's exit animation, before it leaves the DOM. */
 export const EXIT_MS = 180;
 
 const KIND_LABEL: Record<NoticeKind, string> = {
@@ -218,11 +194,10 @@ const Row = observer(function Row({
   );
 });
 
-/** Hover opens after a beat and closes after a grace, so the pointer can
- *  cross from the pill into the card. */
-function useHoverIntent(openMs: number, closeMs: number) {
+/** Hover opens at once and closes after a grace, so the pointer can cross
+ *  from the dot into the popup. */
+function useHover(closeMs: number) {
   const [hover, setHover] = useState(false);
-  const [inside, setInside] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const clear = () => {
     if (timer.current) clearTimeout(timer.current);
@@ -231,33 +206,30 @@ function useHoverIntent(openMs: number, closeMs: number) {
   useEffect(() => clear, []);
   return {
     hover,
-    /** The pointer is over the island right now (no delay). */
-    inside,
     enter: () => {
       clear();
-      setInside(true);
-      timer.current = setTimeout(() => setHover(true), openMs);
+      setHover(true);
     },
     leave: () => {
       clear();
-      setInside(false);
       timer.current = setTimeout(() => setHover(false), closeMs);
     },
     reset: () => {
       clear();
       setHover(false);
-      setInside(false);
     },
   };
 }
 
-/** Room kept between the pill and what it sits above, px. */
+/** Room kept between the dot and what it sits above, px. */
 export const AVOID_GAP = 8;
-/** Only what is docked this close to the window's bottom pushes the pill
+/** Only what is docked this close to the window's bottom pushes the dot
  *  up (a composer in the middle of a page doesn't), px. */
 const AVOID_REACH = 240;
+/** The dot's distance from the window's right edge, px (`.island`'s CSS). */
+const EDGE = 16;
 
-/** How far above the window's bottom the pill sits so it covers none of
+/** How far above the window's bottom the dot sits so it covers none of
  *  `avoid`: the composer, the hints bar, the status strip under the page —
  *  those under its column (`band`, its left and right edge). `0` with none. */
 export function liftOver(
@@ -275,14 +247,13 @@ export function liftOver(
   return lift;
 }
 
-/** Keeps the pill clear of the composer and the bars under the page: it
+/** Keeps the dot clear of the composer and the bars under the page: it
  *  re-measures when they resize, when the window does, and on `deps`. */
 function useLift(
   root: React.RefObject<HTMLDivElement | null>,
   deps: unknown[],
 ) {
   const [lift, setLift] = useState(0);
-  const [left, setLeft] = useState(16);
   useLayoutEffect(() => {
     const measure = () => {
       const el = root.current;
@@ -290,16 +261,12 @@ function useLift(
       const avoid = [
         ...document.querySelectorAll('[data-island-avoid], .hints'),
       ].filter((a) => !el.contains(a));
-      const w = el.getBoundingClientRect().width || 320;
-      // Just right of the sidebar when it is open (its footer stays clear),
-      // else 16 px from the window's edge.
-      const sb = document.querySelector('.sidebar')?.getBoundingClientRect();
-      const x = Math.max(16, sb && sb.width > 0 ? sb.right + 16 : 0);
-      setLeft(x);
+      const w = el.getBoundingClientRect().width || 20;
+      const right = window.innerWidth - EDGE;
       setLift(
         liftOver(
           avoid.map((a) => a.getBoundingClientRect()),
-          { left: x, right: x + w },
+          { left: right - w, right },
           window.innerHeight,
         ),
       );
@@ -311,8 +278,6 @@ function useLift(
         ? null
         : new ResizeObserver(measure);
     for (const a of avoid) ro?.observe(a);
-    const sidebar = document.querySelector('.sidebar');
-    if (sidebar) ro?.observe(sidebar);
     window.addEventListener('resize', measure);
     return () => {
       ro?.disconnect();
@@ -320,28 +285,7 @@ function useLift(
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, deps);
-  return { lift, left };
-}
-
-/** Pointer in the bottom-left hot zone, tracked on the document so nothing
- *  sits over the page (and its clicks). */
-function useHotZone(on: boolean, set: (inside: boolean) => void) {
-  useEffect(() => {
-    if (!on) return;
-    let inside = false;
-    const onMove = (e: MouseEvent) => {
-      const now =
-        e.clientX <= HOT_ZONE && e.clientY >= window.innerHeight - HOT_ZONE;
-      if (now === inside) return;
-      inside = now;
-      set(now);
-    };
-    document.addEventListener('mousemove', onMove);
-    return () => {
-      document.removeEventListener('mousemove', onMove);
-      if (inside) set(false);
-    };
-  }, [on, set]);
+  return lift;
 }
 
 /** True while `on`, then `EXIT_MS` more, so the exit can play. */
@@ -366,107 +310,59 @@ export const Island = observer(function Island() {
   const root = useRef<HTMLDivElement>(null);
   const [pinned, setPinned] = useState(false);
   const [focused, setFocused] = useState(false);
-  const pointer = useHoverIntent(HOVER_OPEN_MS, HOVER_CLOSE_MS);
+  const pointer = useHover(HOVER_CLOSE_MS);
+  // "Always": the popup stays open while there is something in it.
   const always = noticesMode(store) === 'always';
-  // Hover mode: the pointer in the hot zone or on the dot, kept a beat.
-  const [peek, setPeek] = useState(false);
-  const zoneIn = useRef(false);
-  const rootIn = useRef(false);
-  const peekTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const settlePeek = useCallback(() => {
-    if (peekTimer.current) clearTimeout(peekTimer.current);
-    peekTimer.current = null;
-    if (zoneIn.current || rootIn.current) setPeek(true);
-    else peekTimer.current = setTimeout(() => setPeek(false), REVEAL_CLOSE_MS);
-  }, []);
-  useEffect(
-    () => () => {
-      if (peekTimer.current) clearTimeout(peekTimer.current);
-    },
-    [],
-  );
-  const onZone = useCallback(
-    (inside: boolean) => {
-      zoneIn.current = inside;
-      settlePeek();
-    },
-    [settlePeek],
-  );
-  useHotZone(!always, onZone);
-  // News: a new notice pulses the dot; an update, or an error that needs
-  // action, shows the pill for a few seconds.
-  const [flash, setFlash] = useState(false);
+  // News: a new notice (or an update) pulses the dot.
   const [pulse, setPulse] = useState(0);
   const [pulsing, setPulsing] = useState(false);
   const seen = useRef<Set<number> | null>(null);
-  const flashTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pulseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const startFlash = useCallback(() => {
-    setFlash(true);
-    if (flashTimer.current) clearTimeout(flashTimer.current);
-    flashTimer.current = setTimeout(() => setFlash(false), FLASH_MS);
+  const bump = useCallback(() => {
+    setPulse((n) => n + 1);
+    setPulsing(true);
+    if (pulseTimer.current) clearTimeout(pulseTimer.current);
+    pulseTimer.current = setTimeout(() => setPulsing(false), PULSE_MS);
   }, []);
   useEffect(
     () => () => {
-      if (flashTimer.current) clearTimeout(flashTimer.current);
       if (pulseTimer.current) clearTimeout(pulseTimer.current);
     },
     [],
   );
   const updateKey = update ? `${update.version}:${update.downloaded}` : null;
+  const firstUpdate = useRef(true);
   useEffect(() => {
-    if (updateKey) startFlash();
-  }, [updateKey, startFlash]);
+    if (firstUpdate.current) {
+      firstUpdate.current = false;
+      return;
+    }
+    if (updateKey) bump();
+  }, [updateKey, bump]);
 
   const items = island.ordered;
-  // The update is an info that stays; it sorts last among its kind.
-  const entries: SummaryEntry[] = update
-    ? [
-        ...items,
-        {
-          kind: 'info',
-          title: updateTitle(update),
-          at: 0,
-          busy: !update.downloaded,
-        },
-      ]
-    : items;
-  const sum = summary(entries);
+  const count = items.length + (update ? 1 : 0);
   const itemIds = items.map((i) => i.id).join(',');
   useEffect(() => {
     const ids = new Set(items.map((i) => i.id));
     const prev = seen.current;
     seen.current = ids;
     if (!prev) return;
-    const fresh = items.filter((i) => !prev.has(i.id));
-    if (!fresh.length) return;
-    setPulse((n) => n + 1);
-    setPulsing(true);
-    if (pulseTimer.current) clearTimeout(pulseTimer.current);
-    pulseTimer.current = setTimeout(() => setPulsing(false), PULSE_MS);
-    if (fresh.some((i) => i.kind === 'error' && i.action)) startFlash();
+    if (items.some((i) => !prev.has(i.id))) bump();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [itemIds]);
-  const onlyUpdate = !!update && items.length === 0;
-  // One notice: the pill is the whole story, no card repeating it.
-  const single = items.length === 1 && !update ? items[0]! : null;
-  const shown = always || peek || flash || pinned || focused || pointer.hover;
-  const present = useExit(shown);
-  const open =
-    !onlyUpdate &&
-    !single &&
-    entries.length > 0 &&
-    (pinned || pointer.hover || focused);
+  const open = count > 0 && (always || pinned || pointer.hover || focused);
+  const present = useExit(open);
 
-  // Under the pointer or open: nothing leaves meanwhile.
+  // Open: nothing leaves meanwhile.
   useEffect(() => {
-    island.hold(pointer.inside || open || peek);
+    island.hold(open);
     // Gone (the sign-in gave way to the app): never left holding.
     return () => island.hold(false);
-  }, [island, pointer.inside, open, peek]);
+  }, [island, open]);
   useEffect(() => {
-    if (entries.length === 0) setPinned(false);
-  }, [entries.length]);
+    if (count === 0) setPinned(false);
+  }, [count]);
   // Pinned: a click anywhere else lets go.
   useEffect(() => {
     if (!pinned) return;
@@ -479,164 +375,77 @@ export const Island = observer(function Island() {
     document.addEventListener('pointerdown', onDown);
     return () => document.removeEventListener('pointerdown', onDown);
   }, [pinned, pointer]);
-  const rows = useLeaving(items);
-  // Re-measured when the page under it changes: a route, the hints bar.
-  const { lift, left } = useLift(root, [
-    store.ui.route,
-    store.ui.sidebar,
-    hintsShown(store),
-    sum?.text,
-    rows.length,
-  ]);
-
-  if (!sum && rows.length === 0) return null;
-
-  const collapse = () => {
+  const collapse = useCallback(() => {
     setPinned(false);
     setFocused(false);
     pointer.reset();
-    setFlash(false);
-    setPeek(false);
-    rootIn.current = false;
-    zoneIn.current = false;
-    if (peekTimer.current) clearTimeout(peekTimer.current);
     const el = document.activeElement;
     if (el instanceof HTMLElement && root.current?.contains(el)) el.blur();
-  };
+  }, [pointer]);
+  // Esc closes it wherever the focus is.
+  useEffect(() => {
+    if (!open || always) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.stopPropagation();
+      collapse();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [open, always, collapse]);
+  const rows = useLeaving(items);
+  // Re-measured when the page under it changes: a route, the hints bar.
+  const lift = useLift(root, [
+    store.ui.route,
+    store.ui.sidebar,
+    hintsShown(store),
+    count,
+  ]);
+
+  if (count === 0 && rows.length === 0) return null;
 
   return (
     <div
       ref={root}
       className="island"
       data-open={open || undefined}
-      style={
-        {
-          '--island-lift': `${lift}px`,
-          '--island-left': `${left}px`,
-        } as React.CSSProperties
-      }
+      style={{ '--island-lift': `${lift}px` } as React.CSSProperties}
       role="region"
       aria-label="Notifications"
-      data-collapsed={!present || undefined}
-      onMouseEnter={() => {
-        pointer.enter();
-        rootIn.current = true;
-        settlePeek();
-      }}
-      onMouseLeave={() => {
-        pointer.leave();
-        rootIn.current = false;
-        settlePeek();
-      }}
-      onFocus={(e) => {
-        // The dot alone doesn't open: Enter / Space on it does.
-        if (!(e.target as HTMLElement).closest('.island-dot')) setFocused(true);
-      }}
+      onMouseEnter={pointer.enter}
+      onMouseLeave={pointer.leave}
+      onFocus={() => setFocused(true)}
       onBlur={(e) => {
         if (!root.current?.contains(e.relatedTarget as Node | null)) {
           setFocused(false);
         }
       }}
-      onKeyDown={(e) => {
-        if (e.key === 'Escape') {
-          e.stopPropagation();
-          collapse();
-        }
-      }}
     >
-      {!always && (
+      {!always && count > 0 && (
         <button
           type="button"
           className="island-dot"
-          data-kind={sum?.kind}
           data-pulse={pulsing || undefined}
-          data-shown={shown || undefined}
-          aria-label={`Show notifications (${entries.length})`}
-          aria-expanded={shown}
-          tabIndex={shown ? -1 : 0}
-          onClick={() => setPinned(true)}
+          aria-label={`Notifications (${count})`}
+          aria-expanded={open}
+          aria-controls={listId}
+          aria-haspopup="dialog"
+          onClick={() => (open && pinned ? collapse() : setPinned(true))}
         >
           <span key={pulse} className="island-dot-core" />
         </button>
       )}
       {present && (
-        <div className="island-card" data-closing={!shown || undefined}>
-          {onlyUpdate && update ? (
-            <div
-              className={`island-pill ${update.downloaded ? 'update-ready' : 'update-downloading'}`}
-              role="status"
-            >
-              <KindIcon kind="info" busy={!update.downloaded} />
-              <UpdateBody update={update} running={running} restart={restart} />
-            </div>
-          ) : (
-            sum && (
-              <div className="island-pill">
-                <button
-                  type="button"
-                  className="island-summary"
-                  aria-expanded={single ? undefined : open}
-                  aria-controls={single ? undefined : listId}
-                  aria-haspopup={single ? undefined : 'dialog'}
-                  title={single?.detail}
-                  onClick={() =>
-                    single
-                      ? single.space && island.open(single.id)
-                      : setPinned((p) => !p)
-                  }
-                >
-                  <KindIcon
-                    kind={sum.kind}
-                    busy={sum.single?.busy}
-                    warn={sum.single?.warn}
-                  />
-                  <span
-                    key={sum.text}
-                    className="island-text truncate"
-                    role="status"
-                  >
-                    {sum.text}
-                  </span>
-                  {!single && (
-                    <ChevronDown className="island-chevron size-4 shrink-0 text-muted" />
-                  )}
-                </button>
-                {single?.action && (
-                  <Btn
-                    tone={single.kind === 'question' ? 'primary' : 'tertiary'}
-                    className="island-action h-7 shrink-0 rounded-full"
-                    onPress={() => island.run(single.id)}
-                  >
-                    {single.action.label}
-                  </Btn>
-                )}
-                {single && (
-                  <button
-                    type="button"
-                    className="island-dismiss"
-                    aria-label={`Dismiss: ${single.title}`}
-                    onClick={() => island.dismiss(single.id)}
-                  >
-                    <Xmark className="size-3" />
-                  </button>
-                )}
-              </div>
-            )
-          )}
-        </div>
-      )}
-      {present && !onlyUpdate && !single && (
-        // Floats above the pill, over the page: nothing moves when it opens.
+        // Floats above the dot, over the page: nothing moves when it opens.
         <div
           className="island-pop"
           id={listId}
           role="dialog"
           aria-label="Notifications"
-          aria-hidden={!open}
+          data-closing={!open || undefined}
           inert={!open}
         >
           <div className="island-pop-card">
-            <span className="island-nub" aria-hidden />
             <ul className="island-list">
               {rows.map(({ item, leaving }) => (
                 <Row key={item.id} item={item} leaving={leaving} />

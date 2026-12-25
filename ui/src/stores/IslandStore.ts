@@ -1,5 +1,5 @@
 /**
- * The notification island: every in-app notice, one pill at the top centre
+ * The notification island: every in-app notice, a dot at the bottom right
  * of the window (docs/spaces.md "Notifications").
  *
  * ```text

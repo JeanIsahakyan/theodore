@@ -877,64 +877,58 @@ Tracking each item as a `task` assigned to the space's agent is planned.
 
 ### Notifications
 
-Every in-app notice goes to one **notification island**: a pill at the
-bottom centre of the window (`ui/src/ui/shell/Island.tsx`, `IslandStore`),
-where the update prompt used to be — the update is one of its items. There
-is no other toast or snackbar; callers use
+Every in-app notice goes to one **notification island**: a small red dot at
+the bottom of the window's right side (`ui/src/ui/shell/Island.tsx`,
+`IslandStore`), where the update prompt used to be — the update is one of its
+items. There is no other toast or snackbar; callers use
 `store.notify({ kind, space?, title, detail?, action? })`.
 
-By default the pill stays out of sight (Settings → Appearance → "Show
-notifications": on hover, or always). Collapsed, only an 8 px dot sits in the
-bottom-left corner (none with nothing to show). Pointing at the dot or the
-48 px corner brings the pill, which leaves 600 ms after the pointer does;
-Enter / Space on the dot opens it, Esc closes. A new notice pulses the dot
-(not with reduced motion); an update, or an error with an action, shows the
-pill for 4 s.
+At rest it is only the dot (8 px, `--danger`; no count, no pill) and nothing
+at all while there is nothing to show. Pointing at the dot opens the popup
+with **every** notification at once — no intermediate pill. A new notice (or
+an update) pulses the dot (not with reduced motion). Settings → Appearance →
+"Show notifications": **On hover** (the dot) or **Always** (the popup stays
+open while it has items, no dot).
 
 ```text
-card                                floats over the page, no layout shift
+popup                               floats over the page, no layout shift
            ╭──────────────────────────────────────────╮
            │ ? Docs site needs an answer   [Answer] × │
            │   Should the changelog live under /docs?  │
            │ ✓ Mobile picker · changes ready [Open] × │
            │ ↻ Theodore 0.1.8 is installed  [Restart] │
            │                               Clear all  │
-           ╰────────────────────┬─────────────────────╯
-                                ▼  opens upward, anchored above the pill
-several    ╭──────────────────────────────────────────╮
-           │ ? 1 needs an answer · 3 spaces finished ⌄ │
            ╰──────────────────────────────────────────╯
-one item   ╭──────────────────────────────────╮
-           │ ✓ Mobile picker · changes ready ›│
-           ╰──────────────────────────────────╯
-           ── composer / hints bar / status strip ──   never covered
+                                                      ●   at rest: the dot
+           ── composer / hints bar / status strip ──      never covered
            ── window bottom (safe area) ─────────────
 ```
 
-The pill keeps 12 px above the window's bottom safe area, and sits above
-whatever is docked under its column — the composer, the hints bar, the
-status strip (elements marked `data-island-avoid`, re-measured when they
-resize, the window resizes or the route changes).
+The dot keeps 8 px above the window's bottom safe area and 12 px from its
+right edge, and sits above whatever is docked under its column — the
+composer, the hints bar, the status strip (elements marked
+`data-island-avoid`, re-measured when they resize, the window resizes or the
+route changes).
 
 | Opens | Closes |
 | --- | --- |
-| hover, after 150 ms | leaving, after a 300 ms grace (time to reach the card) |
-| keyboard focus | focus leaving the island |
-| click / Enter on the pill: pinned | click outside, Esc, or another click on the pill |
+| hover over the dot, at once | the pointer leaving the dot and the popup, after 300 ms (it stays while over either) |
+| keyboard focus (Tab to the dot) | focus leaving the island |
+| click / Enter on the dot: pinned | click outside, Esc (anywhere), or another click on the dot |
 
-The pill truncates; the card shows each item in full (title and detail),
-with its action and a ×. It grows upward out of the pill (scale and fade,
-off under `prefers-reduced-motion`).
+The popup shows each item in full (title and detail), with its action and a ×,
+most important first; it grows upward out of the dot (scale and fade, off
+under `prefers-reduced-motion`). While it is open nothing expires.
 
 | Rule | Behaviour |
 | --- | --- |
-| Priority | question > error > done > info; the pill shows the one item, or a count per kind, most important first |
+| Priority | question > error > done > info; the popup lists them most important first |
 | Grouping | a space's newer event replaces its older one; the same notice twice is one item ×2; a `key` replaces in place (the update check's progress line) |
 | Lifetime | info and done go after 5 s, paused while the island is hovered or focused; same-kind items within 30 s leave together; questions and errors stay until answered, opened or dismissed (× per item, Clear all) |
 | Actions | one primary action per item (Answer / Open / Retry / Undo…); a click on an item about a space opens it |
 | Quiet | nothing for the space on screen while the window has focus (its page shows it); opening a space, or answering its question, clears its items |
-| Update | one item of the island, counted as a note: found ("Theodore X is available · Downloading…", a spinner), then installed ("Restart to update", the "N agents will pause" warning, the wait for pending GitHub actions) — alone it is the pill itself. "Check for Updates…" says checking / up to date / why it failed, and hands over to this item once an update is found |
-| Access | a focusable region "Notifications"; the summary is a live status; motion is off under `prefers-reduced-motion` |
+| Update | one item of the island, counted as a note: found ("Theodore X is available · Downloading…", a spinner), then installed ("Restart to update", the "N agents will pause" warning, the wait for pending GitHub actions) — alone it is the popup's only row. "Check for Updates…" says checking / up to date / why it failed, and hands over to this item once an update is found |
+| Access | a focusable region "Notifications"; the dot says how many ("Notifications (3)") and the popup is a dialog; motion is off under `prefers-reduced-motion` |
 
 Connection problems (offline, sign-in rejected, rate limit, host trouble)
 stay a strip under the page while they last (`StatusBanners`): a state,
