@@ -17,7 +17,7 @@ export function GroupsSkeleton({ rows = 6 }: { rows?: number }) {
           <div className="flex flex-1 flex-col gap-2 pt-1">
             <Skeleton
               animationType="shimmer"
-              className={`h-3.5 rounded-md ${W[i % W.length]}`}
+              className={`h-4 rounded-md ${W[i % W.length]}`}
             />
             <Skeleton
               animationType="shimmer"
@@ -41,10 +41,7 @@ export function DiffSkeleton({ files = 2 }: { files?: number }) {
         >
           <div className="flex items-center gap-3 border-b border-separator px-4 py-3">
             <Skeleton animationType="shimmer" className="size-4 rounded" />
-            <Skeleton
-              animationType="shimmer"
-              className="h-3.5 w-64 rounded-md"
-            />
+            <Skeleton animationType="shimmer" className="h-4 w-64 rounded-md" />
             <span className="flex-1" />
             <Skeleton animationType="shimmer" className="h-6 w-20 rounded-lg" />
           </div>
@@ -79,7 +76,7 @@ export function RowsSkeleton({ rows = 5 }: { rows?: number }) {
           <Skeleton animationType="shimmer" className="size-4 rounded-full" />
           <Skeleton
             animationType="shimmer"
-            className={`h-3.5 rounded-md ${W[i % W.length]}`}
+            className={`h-4 rounded-md ${W[i % W.length]}`}
           />
           <span className="flex-1" />
           <Skeleton animationType="shimmer" className="h-3 w-16 rounded-md" />

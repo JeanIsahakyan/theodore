@@ -86,12 +86,12 @@ export const SpaceMessage = memo(
                   <MentionLinks mentions={m.mentions} />
                 ) : null}
                 {v.plan && (
-                  <span className="space-plan-badge rounded-full bg-default px-1.5 text-[11px] text-accent">
+                  <span className="space-plan-badge rounded-full bg-default px-2 text-[11px] text-accent">
                     plan
                   </span>
                 )}
                 {undoneReply && (
-                  <span className="rounded-full bg-default px-1.5 text-[11px] text-muted">
+                  <span className="rounded-full bg-default px-2 text-[11px] text-muted">
                     undone
                   </span>
                 )}
@@ -188,7 +188,7 @@ function UndoTurn({
       <Button
         size="sm"
         variant="ghost"
-        className="space-undo h-5 gap-1 px-1.5 text-[11px]"
+        className="space-undo h-5 gap-1 px-2 text-[11px]"
         isDisabled={reason != null}
         isPending={busy}
         onPress={() => {

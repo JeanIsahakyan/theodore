@@ -383,7 +383,7 @@ export const PrRow = observer(function PrRow({
           )}
         </span>
       )}
-      <span className="flex min-w-0 items-center gap-1.5">
+      <span className="flex min-w-0 items-center gap-2">
         <span className="min-w-0 truncate font-medium" title={p.title}>
           {p.title}
         </span>
@@ -420,7 +420,7 @@ function StackChips({ repo, stack }: { repo: RepoRef; stack: StackInfo }) {
         <Tooltip>
           <button
             type="button"
-            className="stack-chip shrink-0 rounded-full bg-default px-1.5 py-0.5 text-[11px] text-muted hover:text-foreground"
+            className="stack-chip shrink-0 rounded-full bg-default px-2 py-0.5 text-[11px] text-muted hover:text-foreground"
             onClick={() => open(stack.base_pr!)}
           >
             on #{stack.base_pr}
@@ -432,7 +432,7 @@ function StackChips({ repo, stack }: { repo: RepoRef; stack: StackInfo }) {
         <Tooltip>
           <button
             type="button"
-            className="stack-chip shrink-0 rounded-full bg-default px-1.5 py-0.5 text-[11px] text-muted hover:text-foreground"
+            className="stack-chip shrink-0 rounded-full bg-default px-2 py-0.5 text-[11px] text-muted hover:text-foreground"
             onClick={() => open(stack.children[0]!)}
           >
             #{stack.children[0]} stacked
@@ -445,7 +445,7 @@ function StackChips({ repo, stack }: { repo: RepoRef; stack: StackInfo }) {
         <Dropdown>
           <button
             type="button"
-            className="stack-chip shrink-0 rounded-full bg-default px-1.5 py-0.5 text-[11px] text-muted hover:text-foreground"
+            className="stack-chip shrink-0 rounded-full bg-default px-2 py-0.5 text-[11px] text-muted hover:text-foreground"
           >
             {stack.children.length} stacked
           </button>
@@ -490,9 +490,9 @@ export function SectionHeader({
         onPress={toggle}
       >
         {open ? (
-          <ChevronDown className="size-3.5" />
+          <ChevronDown className="size-4" />
         ) : (
-          <ChevronRight className="size-3.5" />
+          <ChevronRight className="size-4" />
         )}
       </Button>
       <span className="font-medium">{title}</span>
@@ -633,10 +633,10 @@ export function BulkBar({
   onClear: () => void;
 }) {
   return (
-    <Card className="bulk absolute bottom-16 left-1/2 z-10 max-w-[calc(100%-2rem)] -translate-x-1/2 px-4 py-2.5 shadow-overlay">
+    <Card className="bulk absolute bottom-16 left-1/2 z-10 max-w-[calc(100%-2rem)] -translate-x-1/2 px-4 py-3 shadow-overlay">
       <Toolbar
         aria-label="Bulk actions"
-        className="flex items-center gap-1.5 overflow-x-auto"
+        className="flex items-center gap-2 overflow-x-auto"
       >
         <span className="me-2 ps-1 shrink-0 font-medium tabular-nums">
           {n} selected
@@ -730,7 +730,7 @@ function DisplayButton({
 }) {
   return (
     <Popover>
-      <Button size="sm" variant="tertiary" className="gap-1.5">
+      <Button size="sm" variant="tertiary" className="gap-2">
         <Sliders className="size-4" />
         Display
       </Button>
@@ -750,7 +750,7 @@ function DisplayButton({
               className="h-7 gap-1 px-2 text-xs text-muted"
               onPress={() => setDisplay(DEFAULT_DISPLAY)}
             >
-              <ArrowRotateLeft className="size-3.5" />
+              <ArrowRotateLeft className="size-4" />
               Reset
             </Button>
           </div>
@@ -798,7 +798,7 @@ function DisplayButton({
           </div>
 
           <Separator />
-          <div className="flex flex-col gap-2.5 px-4 pb-4 pt-3">
+          <div className="flex flex-col gap-2 px-4 pb-4 pt-3">
             <Label className="text-sm text-muted">Row properties</Label>
             <TagGroup
               aria-label="Row properties"
@@ -813,7 +813,7 @@ function DisplayButton({
                 })
               }
             >
-              <TagGroup.List className="flex flex-wrap gap-1.5">
+              <TagGroup.List className="flex flex-wrap gap-2">
                 {ROW_PROPS.map((p) => (
                   <Tag key={p} id={p} textValue={PROP_LABEL[p]}>
                     {PROP_LABEL[p]}

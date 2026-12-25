@@ -74,7 +74,7 @@ export function SecretWarning({
   return (
     <Card
       variant="secondary"
-      className="secret-warning flex flex-col gap-2 px-3 py-2.5"
+      className="secret-warning flex flex-col gap-2 px-3 py-3"
       role="alert"
     >
       <span className="text-sm font-medium">
@@ -86,7 +86,7 @@ export function SecretWarning({
         the agent can use.
       </span>
       {naming && canStore && (
-        <div className="flex flex-col gap-1.5">
+        <div className="flex flex-col gap-2">
           {hits.map((h, i) => (
             <TextField
               key={h.start}
@@ -101,7 +101,7 @@ export function SecretWarning({
           ))}
         </div>
       )}
-      <div className="flex flex-wrap gap-1.5">
+      <div className="flex flex-wrap gap-2">
         {canStore && (
           <Button
             size="sm"
@@ -134,12 +134,12 @@ export function SecretWarning({
         )}
       </div>
       {onSendRaw && confirmRaw && (
-        <div className="secret-raw-confirm flex flex-col gap-1.5">
+        <div className="secret-raw-confirm flex flex-col gap-2">
           <span className="text-xs text-danger">
             Send the key as typed? The model gets it and it stays in this chat’s
             history. Revoke it afterwards.
           </span>
-          <div className="flex gap-1.5">
+          <div className="flex gap-2">
             <Button
               size="sm"
               variant="danger-soft"

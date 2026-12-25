@@ -92,7 +92,7 @@ export const ReviewMenu = observer(function ReviewMenu({
         size="sm"
         variant="secondary"
         // A narrow header keeps the eye and drops the word (styles.css).
-        className="space-review-open btn-collapsible-narrow gap-1.5 rounded-r-none"
+        className="space-review-open btn-collapsible-narrow gap-2 rounded-r-none"
         aria-label="Review"
         isDisabled={opening || archived}
         onPress={() => {
@@ -104,7 +104,7 @@ export const ReviewMenu = observer(function ReviewMenu({
             .finally(() => setOpening(false));
         }}
       >
-        {reviewing ? <Spinner /> : <Eye className="size-3.5" />}
+        {reviewing ? <Spinner /> : <Eye className="size-4" />}
         <span className="btn-label-narrow">Review</span>
       </Button>
       <Popover isOpen={menuOpen} onOpenChange={setMenuOpen}>
@@ -116,7 +116,7 @@ export const ReviewMenu = observer(function ReviewMenu({
           aria-label="Review options"
           isDisabled={archived}
         >
-          <ChevronDown className="size-3.5" />
+          <ChevronDown className="size-4" />
         </Button>
         <Popover.Content placement="bottom end" offset={8} className="w-80">
           <Popover.Dialog className="flex flex-col gap-3 p-4">
@@ -136,7 +136,7 @@ export const ReviewMenu = observer(function ReviewMenu({
             <div className="flex justify-end">
               <Btn
                 tone="primary"
-                icon={<Play className="size-3.5" />}
+                icon={<Play className="size-4" />}
                 isDisabled={!agent || reviewing}
                 isPending={starting}
                 onPress={() => void runWithAgent()}

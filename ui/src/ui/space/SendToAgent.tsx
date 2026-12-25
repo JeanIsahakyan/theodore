@@ -72,7 +72,7 @@ export const SendToAgent = observer(function SendToAgent({
     <>
       {sentIn != null && (
         <span className="sent-to-agent inline-flex items-center gap-1 whitespace-nowrap text-success">
-          <Check className="size-3.5" />
+          <Check className="size-4" />
           sent to agent · turn {sentIn}
         </span>
       )}
@@ -80,13 +80,13 @@ export const SendToAgent = observer(function SendToAgent({
         <Button
           size="sm"
           variant="ghost"
-          className="send-to-agent gap-1.5"
+          className="send-to-agent gap-2"
           aria-label={sentIn != null ? 'Send to agent again' : 'Send to agent'}
           isDisabled={running}
           isPending={busy}
           onPress={() => (sentIn != null ? setConfirming(true) : void send())}
         >
-          <PaperPlane className="size-3.5" />
+          <PaperPlane className="size-4" />
           {sentIn != null ? 'Again' : 'Send to agent'}
         </Button>
         <Tooltip.Content>

@@ -39,7 +39,7 @@ export function AskNoteRow({ note }: { note: SpaceNote }) {
       data-variant="space-note"
       role="note"
       title={new Date(note.at).toLocaleString()}
-      className="space-note flex flex-col items-center gap-1.5 px-4 text-xs text-muted"
+      className="space-note flex flex-col items-center gap-2 px-4 text-xs text-muted"
     >
       <div className="flex max-w-full items-center whitespace-pre">
         <span className="shrink-0">{'Asked by '}</span>
@@ -59,7 +59,7 @@ export function AskNoteRow({ note }: { note: SpaceNote }) {
         </button>
       </div>
       {open && (
-        <div className="space-note-answer flex w-full max-w-2xl flex-col gap-1.5 rounded-xl bg-surface px-3 py-2 text-left">
+        <div className="space-note-answer flex w-full max-w-2xl flex-col gap-2 rounded-xl bg-surface px-3 py-2 text-left">
           {ask.question.includes('\n') && (
             <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">
               {ask.question}

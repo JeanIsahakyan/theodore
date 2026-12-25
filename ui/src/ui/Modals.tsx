@@ -92,7 +92,7 @@ const SubmitReviewModal = observer(function SubmitReviewModal() {
             <Radio
               key={v}
               value={v}
-              className={`event flex-1 rounded-2xl border p-2.5 ${event === v ? 'border-accent bg-accent-soft' : 'border-separator'}`}
+              className={`event flex-1 rounded-2xl border p-3 ${event === v ? 'border-accent bg-accent-soft' : 'border-separator'}`}
             >
               <Radio.Content>
                 <Radio.Control>

@@ -256,7 +256,7 @@ const AccountRow = observer(function AccountRow({
   return (
     <div
       data-account={account.id}
-      className="agent-account flex flex-col gap-1.5"
+      className="agent-account flex flex-col gap-2"
     >
       <div className="flex items-center gap-3">
         <span className="flex min-w-0 flex-1 flex-col">
@@ -363,7 +363,7 @@ function CopyButton({ value }: { value: string }) {
         setTimeout(() => setCopied(false), 1500);
       }}
     >
-      {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+      {copied ? <Check className="size-4" /> : <Copy className="size-4" />}
     </button>
   );
 }
@@ -403,7 +403,7 @@ function AddAccount({
     );
   }
   return (
-    <span className="add-account-form flex items-center gap-1.5">
+    <span className="add-account-form flex items-center gap-2">
       <TextField value={label} onChange={setLabel} className="w-40">
         <Label className="sr-only">New {AGENT_NAME[agent]} account</Label>
         <Input

@@ -21,7 +21,7 @@ import {
 } from './prompts';
 
 const CHIP =
-  'h-7 min-w-0 shrink-0 gap-1.5 rounded-full border border-warning/30 bg-warning-soft px-2.5 text-xs font-medium text-warning-soft-foreground data-[hovered=true]:bg-warning-soft-hover';
+  'h-7 min-w-0 shrink-0 gap-2 rounded-full border border-warning/30 bg-warning-soft px-3 text-xs font-medium text-warning-soft-foreground data-[hovered=true]:bg-warning-soft-hover';
 
 export const FleetChrome = observer(function FleetChrome() {
   const fleet = useRootStore().fleet;
@@ -38,7 +38,7 @@ export const FleetChrome = observer(function FleetChrome() {
   const waiting = open ? 0 : queue.length;
   if (entries.length === 0 && waiting === 0) return null;
   return (
-    <div className="fleet-chrome flex min-w-0 shrink-0 items-center gap-1.5">
+    <div className="fleet-chrome flex min-w-0 shrink-0 items-center gap-2">
       {waiting > 0 && (
         <Tooltip>
           <Button
@@ -48,7 +48,7 @@ export const FleetChrome = observer(function FleetChrome() {
             aria-label={`${waiting} ${waiting === 1 ? 'decision' : 'decisions'} waiting: show`}
             onPress={() => fleet.reopenPrompts()}
           >
-            <Bell className="size-3.5 shrink-0" />
+            <Bell className="size-4 shrink-0" />
             {waiting} waiting
           </Button>
           <Tooltip.Content>Requests waiting for your decision</Tooltip.Content>
@@ -79,7 +79,7 @@ const AutoChip = observer(function AutoChip({
         className={`fleet-auto-chip ${CHIP}`}
         aria-label={`${CLOUD_CLAUDE}: ${AUTO_LABEL[top.auto]} ${untilLabel(top.until, now)}${more > 0 ? `, and ${more} more` : ''}`}
       >
-        <Cloud className="size-3.5 shrink-0" />
+        <Cloud className="size-4 shrink-0" />
         <span className="fleet-auto-chip-label truncate">
           {AUTO_LABEL[top.auto]}
           {until && <span className="font-normal"> · {until}</span>}
@@ -148,7 +148,7 @@ const AutoRow = observer(function AutoRow({
   };
   return (
     <li
-      className="fleet-auto-entry flex items-center gap-3 px-4 py-2.5"
+      className="fleet-auto-entry flex items-center gap-3 px-4 py-3"
       data-device={entry.deviceId}
       data-host={entry.hostDevice ?? undefined}
     >

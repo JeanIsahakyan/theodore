@@ -619,7 +619,7 @@ const AgentsPage = observer(function AgentsPage() {
               return (
                 <div
                   key={a.id}
-                  className="flex items-center gap-3 border-b border-separator px-4 py-2.5 last:border-b-0"
+                  className="flex items-center gap-3 border-b border-separator px-4 py-3 last:border-b-0"
                 >
                   <Switch
                     size="sm"
@@ -638,7 +638,7 @@ const AgentsPage = observer(function AgentsPage() {
                     </Switch.Content>
                   </Switch>
                   <div
-                    className={`flex items-center gap-1.5 ${enabled ? '' : 'opacity-50'}`}
+                    className={`flex items-center gap-2 ${enabled ? '' : 'opacity-50'}`}
                   >
                     <AgentTag id={a.id} />
                   </div>
@@ -845,7 +845,7 @@ const AgentModelRow = observer(function AgentModelRow({
   // A full model name typed elsewhere stays editable as text.
   const alias = !model || CLAUDE_MODELS.some((m) => m.id === model);
   return (
-    <div className="set-row flex items-center gap-3 border-b border-separator px-4 py-2.5 last:border-b-0">
+    <div className="set-row flex items-center gap-3 border-b border-separator px-4 py-3 last:border-b-0">
       <span className="min-w-0 flex-1">
         <AgentTag id={agent} />
       </span>

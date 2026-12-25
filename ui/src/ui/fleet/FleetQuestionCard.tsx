@@ -76,7 +76,7 @@ export function FleetQuestionCard({
         return (
           <div key={i} className="flex flex-col gap-2">
             <span className="text-sm font-medium">{q.question}</span>
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex flex-wrap gap-2">
               {q.options.map((o) => (
                 <ToggleButton
                   key={o}
@@ -108,7 +108,7 @@ export function FleetQuestionCard({
           </div>
         );
       })}
-      <div className="flex gap-1.5">
+      <div className="flex gap-2">
         <Button
           size="sm"
           variant="primary"

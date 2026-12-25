@@ -747,13 +747,13 @@ export const Review = observer(function Review({ pr }: { pr: PrId }) {
           >
             <Tabs.ListContainer>
               <Tabs.List aria-label="PR sections">
-                <Tabs.Tab id="overview" className="gap-1.5">
+                <Tabs.Tab id="overview" className="gap-2">
                   <FileText className="size-4" />
                   Overview
                   <Tabs.Indicator />
                 </Tabs.Tab>
                 {!local && (
-                  <Tabs.Tab id="checks" className="gap-1.5">
+                  <Tabs.Tab id="checks" className="gap-2">
                     <CheckIcon
                       s={failing ? 'fail' : pending ? 'pending' : 'pass'}
                     />
@@ -764,7 +764,7 @@ export const Review = observer(function Review({ pr }: { pr: PrId }) {
                     <Tabs.Indicator />
                   </Tabs.Tab>
                 )}
-                <Tabs.Tab id="commits" className="gap-1.5">
+                <Tabs.Tab id="commits" className="gap-2">
                   <CodeCommit className="size-4" />
                   Commits
                   <span className="tabular-nums text-muted">
@@ -772,7 +772,7 @@ export const Review = observer(function Review({ pr }: { pr: PrId }) {
                   </span>
                   <Tabs.Indicator />
                 </Tabs.Tab>
-                <Tabs.Tab id="diff" className="gap-1.5">
+                <Tabs.Tab id="diff" className="gap-2">
                   <Code className="size-4" />
                   Code
                   <Tabs.Indicator />
@@ -798,7 +798,7 @@ export const Review = observer(function Review({ pr }: { pr: PrId }) {
                   </Tabs.Tab>
                   <Tabs.Tab
                     id="since"
-                    className="w-auto gap-1.5 whitespace-nowrap"
+                    className="w-auto gap-2 whitespace-nowrap"
                   >
                     <ClockArrowRotateLeft className="size-4" />
                     Since last visit
@@ -826,15 +826,11 @@ export const Review = observer(function Review({ pr }: { pr: PrId }) {
           >
             <Tabs.ListContainer>
               <Tabs.List aria-label="Diff view">
-                <Tabs.Tab id="unified" aria-label="Unified" className="px-2.5">
+                <Tabs.Tab id="unified" aria-label="Unified" className="px-3">
                   <LayoutRows className="size-4" />
                   <Tabs.Indicator />
                 </Tabs.Tab>
-                <Tabs.Tab
-                  id="split"
-                  aria-label="Side by side"
-                  className="px-2.5"
-                >
+                <Tabs.Tab id="split" aria-label="Side by side" className="px-3">
                   <Tabs.Separator />
                   <LayoutSplitColumns className="size-4" />
                   <Tabs.Indicator />
@@ -850,7 +846,7 @@ export const Review = observer(function Review({ pr }: { pr: PrId }) {
         baselineRevision?.status === 'ready' && (
           <Alert
             status="accent"
-            className="since-banner rounded-none border-b border-separator px-3 py-1.5"
+            className="since-banner rounded-none border-b border-separator px-3 py-2"
           >
             <Alert.Indicator>
               <ClockArrowRotateLeft className="size-4" />

@@ -137,7 +137,7 @@ function SpaceMentionMenu({
   const at = Math.min(hi, picks.length - 1);
   const firstSpace = picks.findIndex((p) => p.kind === 'space');
   return (
-    <Card className="mention-menu min-w-0 gap-0 p-1.5 shadow-overlay">
+    <Card className="mention-menu min-w-0 gap-0 p-2 shadow-overlay">
       <ListBox
         aria-label="Mention"
         selectionMode="none"
@@ -153,14 +153,14 @@ function SpaceMentionMenu({
             id={pickKey(p)}
             textValue={p.kind === 'terminal' ? 'terminal' : p.row.title}
             onHoverStart={() => onHover(i)}
-            className={`min-w-0 flex-col items-start gap-0.5 rounded-2xl px-3 py-2 ${i === at ? 'bg-default' : ''}`}
+            className={`min-w-0 flex-col items-start gap-0.5 rounded-xl px-3 py-2 ${i === at ? 'bg-default' : ''}`}
           >
             {i === firstSpace && (
               <span className="text-[11px] font-medium text-muted">Spaces</span>
             )}
             {p.kind === 'terminal' ? (
               <span className="flex w-full min-w-0 items-center gap-2">
-                <Terminal className="size-3.5 shrink-0 text-muted" />
+                <Terminal className="size-4 shrink-0 text-muted" />
                 <span className="truncate font-mono text-sm">@terminal</span>
                 <span className="ms-auto shrink-0 text-xs text-muted">
                   the terminal's last lines
@@ -197,11 +197,11 @@ function MentionChips({
 }) {
   if (!mentions.length) return null;
   return (
-    <div className="mention-strip flex w-full flex-wrap gap-1.5 px-3 pb-1">
+    <div className="mention-strip flex w-full flex-wrap gap-2 px-3 pb-1">
       {mentions.map((m) => (
         <span
           key={m.space}
-          className="mention-chip inline-flex h-8 max-w-56 shrink-0 items-center gap-1 rounded-full bg-default pe-1 ps-2.5 text-xs"
+          className="mention-chip inline-flex h-8 max-w-56 shrink-0 items-center gap-1 rounded-full bg-default pe-1 ps-3 text-xs"
           title={m.host ? `${m.title} · on ${m.host}` : m.title}
         >
           <At className="size-3 shrink-0 text-muted" />

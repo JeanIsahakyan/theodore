@@ -224,7 +224,7 @@ export const App = observer(function App() {
           ) !== null && (
             <div
               data-island-avoid
-              className="status-strip flex shrink-0 justify-center border-t border-separator px-4 py-1.5"
+              className="status-strip flex shrink-0 justify-center border-t border-separator px-4 py-2"
             >
               <StatusBanners />
             </div>

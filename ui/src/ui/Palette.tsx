@@ -151,7 +151,7 @@ export function Palette({
           <input
             ref={input}
             autoFocus
-            className="pal-input w-full border-b border-separator bg-transparent px-4 py-3.5 text-base outline-none placeholder:text-muted"
+            className="pal-input w-full border-b border-separator bg-transparent px-4 py-4 text-base outline-none placeholder:text-muted"
             placeholder={placeholder}
             value={q}
             onChange={(e) => {
@@ -169,7 +169,7 @@ export function Palette({
               e.preventDefault();
             }}
           />
-          <ScrollShadow className="max-h-[52vh] p-1.5" hideScrollBar>
+          <ScrollShadow className="max-h-[52vh] p-2" hideScrollBar>
             <ListBox
               aria-label={title ?? 'Commands'}
               selectionMode="none"
@@ -191,7 +191,7 @@ export function Palette({
                       key={n}
                       id={n}
                       textValue={it.label}
-                      className={`pal-item h-9 min-w-0 gap-2.5 rounded-2xl px-2.5 ${n === i ? 'on bg-default' : ''}`}
+                      className={`pal-item h-9 min-w-0 gap-2 rounded-xl px-3 ${n === i ? 'on bg-default' : ''}`}
                       onHoverStart={() => setI(n)}
                     >
                       <span className="grid w-[18px] shrink-0 place-items-center text-muted">

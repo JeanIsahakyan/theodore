@@ -73,20 +73,18 @@ export function CheckIcon({ s }: { s: CheckRollup }) {
   if (s === 'pass')
     return (
       <CircleCheckFill
-        className="size-3.5 text-success"
+        className="size-4 text-success"
         aria-label="checks green"
       />
     );
   if (s === 'fail')
     return (
       <CircleXmarkFill
-        className="size-3.5 text-danger"
+        className="size-4 text-danger"
         aria-label="checks failed"
       />
     );
-  return (
-    <Clock className="size-3.5 text-warning" aria-label="checks running" />
-  );
+  return <Clock className="size-4 text-warning" aria-label="checks running" />;
 }
 
 export function Spinner() {
@@ -121,12 +119,7 @@ export function Btn({
   'variant' | 'children'
 > & { children?: ReactNode }) {
   return (
-    <Button
-      size="sm"
-      variant={tone}
-      className={`gap-1.5 ${className}`}
-      {...rest}
-    >
+    <Button size="sm" variant={tone} className={`gap-2 ${className}`} {...rest}>
       {icon}
       {children}
       {kbd && (

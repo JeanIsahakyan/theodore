@@ -66,18 +66,18 @@ function Item({
       id={id}
       textValue={label}
       isDisabled={isDisabled}
-      className="gap-2.5"
+      className="gap-2"
     >
       <span className="grid size-4 shrink-0 place-items-center text-muted [&>svg]:size-4">
         {icon}
       </span>
       <Label className="min-w-0 flex-1 truncate" title={label}>
         {label}
-        {sub && <span className="ms-1.5 text-xs text-muted">{sub}</span>}
+        {sub && <span className="ms-2 text-xs text-muted">{sub}</span>}
       </Label>
       {!!n && (
         <span
-          className="shrink-0 rounded-full bg-default px-1.5 text-xs tabular-nums text-muted"
+          className="shrink-0 rounded-full bg-default px-2 text-xs tabular-nums text-muted"
           aria-label={`${n} waiting`}
         >
           {n}
@@ -111,7 +111,7 @@ export const WorkspaceSwitcher = observer(function WorkspaceSwitcher() {
         aria-label={`Workspace: ${full}`}
         // No focus ring after the menu closes: focus returns here on every
         // pick, and a ring around the corner of the window reads as a bug.
-        className="workspace-switcher h-8 min-w-0 flex-1 justify-start gap-2 px-1.5 data-[focus-visible=true]:bg-default data-[focus-visible=true]:ring-0 data-[focus-visible=true]:outline-none"
+        className="workspace-switcher h-8 min-w-0 flex-1 justify-start gap-2 px-2 data-[focus-visible=true]:bg-default data-[focus-visible=true]:ring-0 data-[focus-visible=true]:outline-none"
       >
         {/* While syncing the lenses' stripes drift, as on the welcome. */}
         {syncing ? (
@@ -131,7 +131,7 @@ export const WorkspaceSwitcher = observer(function WorkspaceSwitcher() {
         >
           {syncing ? 'Syncing…' : name}
         </span>
-        <ChevronDown className="size-3.5 shrink-0 text-muted" />
+        <ChevronDown className="size-4 shrink-0 text-muted" />
       </Button>
       <Dropdown.Popover placement="bottom start" className="min-w-64">
         <Dropdown.Menu

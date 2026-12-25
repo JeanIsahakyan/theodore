@@ -461,7 +461,7 @@ export function VirtualChat<T extends { key: string }>({
           className="chat-jump absolute bottom-2 left-1/2 z-10 h-7 -translate-x-1/2 gap-1 rounded-full px-3 text-xs shadow-sm"
           onPress={jump}
         >
-          <ArrowDown className="size-3.5" />
+          <ArrowDown className="size-4" />
           Jump to latest
         </Button>
       )}

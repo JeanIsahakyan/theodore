@@ -62,7 +62,7 @@ export const AutoControl = observer(function AutoControl({
   const shown = pick ?? current;
   return (
     <div
-      className="fleet-auto flex flex-col gap-1.5"
+      className="fleet-auto flex flex-col gap-2"
       data-device={deviceId}
       data-host={hostDevice ?? undefined}
     >

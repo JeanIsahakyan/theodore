@@ -154,7 +154,7 @@ export const SidePanel = observer(function SidePanel({ pr }: { pr: PrId }) {
       >
         <Tabs.ListContainer className="mx-4 my-3">
           <Tabs.List aria-label="Review panel" className="w-full">
-            <Tabs.Tab id="ai" className="gap-1.5">
+            <Tabs.Tab id="ai" className="gap-2">
               <Comment className="size-4" />
               AI
               <CountChip n={open} />
@@ -322,7 +322,7 @@ function Ref({
   );
   const body = (
     <>
-      <FileCode className="size-3.5 shrink-0" />
+      <FileCode className="size-4 shrink-0" />
       <span className="min-w-0 truncate">{label}</span>
     </>
   );
@@ -330,7 +330,7 @@ function Ref({
     <>
       <span
         {...hover.triggerProps}
-        className={`ref inline-flex h-6 max-w-full items-center gap-1 rounded-full border border-separator ps-2.5 font-mono text-xs text-muted ${onRemove ? 'pe-1' : 'pe-2.5'}`}
+        className={`ref inline-flex h-6 max-w-full items-center gap-1 rounded-full border border-separator ps-3 font-mono text-xs text-muted ${onRemove ? 'pe-1' : 'pe-3'}`}
         title={
           hover.active
             ? undefined
@@ -340,15 +340,13 @@ function Ref({
         {pr ? (
           <button
             type="button"
-            className="ref-jump inline-flex min-w-0 items-center gap-1.5 hover:text-foreground"
+            className="ref-jump inline-flex min-w-0 items-center gap-2 hover:text-foreground"
             onClick={() => jumpToLine(store, pr, a)}
           >
             {body}
           </button>
         ) : (
-          <span className="inline-flex min-w-0 items-center gap-1.5">
-            {body}
-          </span>
+          <span className="inline-flex min-w-0 items-center gap-2">{body}</span>
         )}
         {onRemove && (
           <button
@@ -417,7 +415,7 @@ const SkillRunView = observer(function SkillRunView({
   const live = r.status === 'running';
   const other = AGENTS.find((a) => !r.agents.includes(a));
   return (
-    <div className="skill flex flex-col gap-2.5">
+    <div className="skill flex flex-col gap-2">
       <div className="flex items-center gap-2 text-sm">
         <span className="min-w-0 flex-1">
           {r.status === 'cancelled' ? (
@@ -454,7 +452,7 @@ const SkillRunView = observer(function SkillRunView({
       {(r.status === 'failed' || r.status === 'stalled') && (
         <div className="run-error rounded-2xl border border-danger/40 bg-danger-soft px-3 py-2 text-xs text-danger">
           {r.error}
-          <div className="mt-2 flex gap-1.5">
+          <div className="mt-2 flex gap-2">
             <Button
               size="sm"
               variant="tertiary"
@@ -490,7 +488,7 @@ const SkillRunView = observer(function SkillRunView({
         <div
           role="toolbar"
           aria-label="Findings"
-          className="flex flex-wrap items-center gap-1.5"
+          className="flex flex-wrap items-center gap-2"
         >
           {(['all', 'high', 'warn', 'info'] as const)
             .filter((x) => x === 'all' || count(x))
@@ -585,7 +583,7 @@ const FindingCard = observer(function FindingCard({
       className={`finding mt-1 gap-2 px-4 py-3 ${f.state === 'drafted' ? 'opacity-60' : ''}`}
       onContextMenu={findingMenu}
     >
-      <div className="flex items-center gap-1.5">
+      <div className="flex items-center gap-2">
         <Sev s={f.severity} />
         <b>{f.title}</b>
       </div>
@@ -982,14 +980,14 @@ const AiLog = observer(function AiLog({
                 const s = skills.find((x) => x.id === String(k));
                 if (s) onPickSkill(s);
               }}
-              className="flex w-full flex-col gap-1.5 p-0"
+              className="flex w-full flex-col gap-2 p-0"
             >
               {skills.slice(0, 3).map((k) => (
                 <ListBox.Item
                   key={k.id}
                   id={k.id}
                   textValue={k.title}
-                  className="w-full gap-2.5 rounded-2xl border border-separator bg-surface px-3 py-2.5 text-sm"
+                  className="w-full gap-2 rounded-2xl border border-separator bg-surface px-3 py-3 text-sm"
                 >
                   <span className="grid size-4 shrink-0 place-items-center font-mono text-muted">
                     /
@@ -1317,10 +1315,10 @@ const AiComposer = observer(function AiComposer({
             <Button
               size="sm"
               variant="ghost"
-              className="manage-skills ms-auto shrink-0 gap-1.5 text-xs text-muted"
+              className="manage-skills ms-auto shrink-0 gap-2 text-xs text-muted"
               onPress={onManage}
             >
-              <Pencil className="size-3.5" />
+              <Pencil className="size-4" />
               Manage skills…
             </Button>
           </div>
@@ -1519,14 +1517,14 @@ function ThreadCardInner({ pr, thread }: { pr: PrId; thread: Thread }) {
           Reopen
         </Btn>
       ) : (
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-2">
           <TextField
             aria-label="Reply"
             value={reply}
             onChange={setReply}
             className="min-w-0 flex-1 basis-40"
           >
-            <InputGroup fullWidth className="rounded-2xl">
+            <InputGroup fullWidth className="rounded-xl">
               <InputGroup.Input
                 placeholder="Reply…"
                 onKeyDown={(e) => {

@@ -631,7 +631,7 @@ export const DiffPane = observer(function DiffPane({
           </Alert>
         )}
         {whitespaceHidden > 0 && (
-          <div className="whitespace-note mb-4 flex items-center gap-3 rounded-2xl border border-dashed border-separator px-3.5 py-2 text-sm text-muted">
+          <div className="whitespace-note mb-4 flex items-center gap-3 rounded-2xl border border-dashed border-separator px-4 py-2 text-sm text-muted">
             <span className="flex-1">
               {plural(
                 whitespaceHidden,
@@ -681,7 +681,7 @@ export const DiffPane = observer(function DiffPane({
           </Alert>
         )}
         {groupCollapsed ? (
-          <div className="hidden-group flex items-center gap-3 rounded-2xl border border-dashed border-separator p-3.5 text-muted">
+          <div className="hidden-group flex items-center gap-3 rounded-2xl border border-dashed border-separator p-4 text-muted">
             <span className="flex-1">
               Hidden: {group!.why || 'mechanical or generated changes'} —
               collapsed by default.
@@ -797,7 +797,7 @@ const GroupCard = observer(function GroupCard({
             color="warning"
             className="shrink-0 gap-1"
           >
-            <TriangleExclamation className="size-3.5" />
+            <TriangleExclamation className="size-4" />
             {rich(g.risk)}
           </Chip>
         )}
@@ -933,20 +933,20 @@ function Expander({
         <Button
           size="sm"
           variant="ghost"
-          className="h-6 gap-1 px-1.5 text-xs text-muted"
+          className="h-6 gap-1 px-2 text-xs text-muted"
           onPress={() => onReveal(STEP)}
         >
-          <Icon className="size-3.5" />
+          <Icon className="size-4" />
           {STEP}
         </Button>
       )}
       <Button
         size="sm"
         variant="ghost"
-        className="expand-all h-6 gap-1 px-1.5 text-xs text-muted"
+        className="expand-all h-6 gap-1 px-2 text-xs text-muted"
         onPress={() => onReveal(Infinity)}
       >
-        {left <= STEP && <Icon className="size-3.5" />}
+        {left <= STEP && <Icon className="size-4" />}
         {left > STEP ? `all ${left}` : plural(left, 'line', 'lines')}
       </Button>
     </span>
@@ -1609,7 +1609,7 @@ function FileBlockInner({
         // room for itself. `-top-5` undoes the pane's `pt-5`, which a sticky
         // offset counts from: the header pins at the pane's very top edge,
         // no strip of code scrolling above it.
-        className="file-h sticky -top-5 z-[2] flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-separator bg-surface px-4 py-2.5 text-sm"
+        className="file-h sticky -top-5 z-[2] flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-separator bg-surface px-4 py-3 text-sm"
         onContextMenu={fileMenu}
       >
         <Button
@@ -1622,9 +1622,9 @@ function FileBlockInner({
           onPress={() => foldTo(!collapsedFile)}
         >
           {collapsedFile ? (
-            <ChevronRight className="size-3.5" />
+            <ChevronRight className="size-4" />
           ) : (
-            <ChevronDown className="size-3.5" />
+            <ChevronDown className="size-4" />
           )}
         </Button>
         <FileCode className="size-4 shrink-0 text-muted" />
@@ -1642,7 +1642,7 @@ function FileBlockInner({
                 {file.old_path}
               </span>
             )}
-            {file.old_path && <span className="px-1.5 text-muted">→</span>}
+            {file.old_path && <span className="px-2 text-muted">→</span>}
             <span className="font-medium">{file.path}</span>
           </span>
         </span>
@@ -1748,7 +1748,7 @@ function FileBlockInner({
           size="sm"
           isSelected={isViewed}
           onChange={toggleViewed}
-          className="viewed-toggle shrink-0 gap-1.5"
+          className="viewed-toggle shrink-0 gap-2"
           aria-label={local ? 'read' : 'Viewed — syncs with GitHub'}
         >
           {isViewed ? (
@@ -2040,7 +2040,7 @@ function HunkViewInner(props: HunkProps) {
           <Button
             size="sm"
             variant="ghost"
-            className="what-changed h-6 gap-1 px-1.5 text-xs text-accent"
+            className="what-changed h-6 gap-1 px-2 text-xs text-accent"
             onPress={() => setShowInterdiff((v) => !v)}
           >
             {showInterdiff ? 'Hide what changed' : 'What changed'}
@@ -2049,7 +2049,7 @@ function HunkViewInner(props: HunkProps) {
         <span className="flex-1" />
         {read && (
           <span className="inline-flex items-center gap-1 text-success">
-            <Check className="size-3.5" /> read
+            <Check className="size-4" /> read
           </span>
         )}
       </div>
@@ -2139,7 +2139,7 @@ function SplitHunkViewInner(props: HunkProps) {
           <Button
             size="sm"
             variant="ghost"
-            className="what-changed h-6 gap-1 px-1.5 text-xs text-accent"
+            className="what-changed h-6 gap-1 px-2 text-xs text-accent"
             onPress={() => setShowInterdiff((v) => !v)}
           >
             {showInterdiff ? 'Hide what changed' : 'What changed'}
@@ -2148,7 +2148,7 @@ function SplitHunkViewInner(props: HunkProps) {
         <span className="flex-1" />
         {read && (
           <span className="inline-flex items-center gap-1 text-success">
-            <Check className="size-3.5" /> read
+            <Check className="size-4" /> read
           </span>
         )}
       </div>
@@ -2445,13 +2445,13 @@ function LineAskChip({ askKey, a }: { askKey: string; a: LineAsk }) {
         : 'border-accent/40 text-accent';
   return (
     <div
-      className={`line-ask line-ask-${a.status} inline-flex h-7 w-fit items-center gap-1 rounded-full border bg-surface pl-2.5 pr-1 text-xs ${tone}`}
+      className={`line-ask line-ask-${a.status} inline-flex h-7 w-fit items-center gap-1 rounded-full border bg-surface pl-3 pr-1 text-xs ${tone}`}
       role="status"
     >
       {a.status === 'asking' ? (
         <button
           type="button"
-          className="inline-flex items-center gap-1.5"
+          className="inline-flex items-center gap-2"
           onClick={() => openLineAnswer(store, askKey)}
         >
           <Spinner />
@@ -2462,10 +2462,10 @@ function LineAskChip({ askKey, a }: { askKey: string; a: LineAsk }) {
       ) : a.status === 'answered' ? (
         <button
           type="button"
-          className="inline-flex items-center gap-1.5"
+          className="inline-flex items-center gap-2"
           onClick={() => openLineAnswer(store, askKey)}
         >
-          <Check className="size-3.5" />
+          <Check className="size-4" />
           <span>
             Answered · <span className="underline">View</span>
           </span>
@@ -2473,10 +2473,10 @@ function LineAskChip({ askKey, a }: { askKey: string; a: LineAsk }) {
       ) : (
         <button
           type="button"
-          className="inline-flex items-center gap-1.5"
+          className="inline-flex items-center gap-2"
           onClick={() => void askAboutLine(store, a)}
         >
-          <CircleExclamation className="size-3.5" />
+          <CircleExclamation className="size-4" />
           <span>
             Failed · <span className="underline">Retry</span>
           </span>

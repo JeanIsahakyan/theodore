@@ -27,7 +27,7 @@ export function StatusChip({
       size="sm"
       variant={color === 'default' ? 'secondary' : 'soft'}
       color={color}
-      className={`gap-1.5 ${className}`}
+      className={`gap-2 ${className}`}
     >
       <PrStatusIcon summary={summary} progress={progress} />
       {label}

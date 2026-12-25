@@ -49,7 +49,7 @@ export const TaskLive = observer(function TaskLive({ task }: { task: string }) {
   if (!text.trim() && tools.length === 0 && !stalled) return null;
   return (
     <div
-      className="task-live mt-1.5 flex max-w-[720px] flex-col gap-1.5"
+      className="task-live mt-2 flex max-w-[720px] flex-col gap-2"
       onClick={(e) => e.stopPropagation()}
     >
       {text.trim() && (

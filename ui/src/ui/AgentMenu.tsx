@@ -168,7 +168,7 @@ function ModelItems({
             </span>
           )}
         </span>
-        {m.id === current && <Check className="size-3.5 shrink-0" />}
+        {m.id === current && <Check className="size-4 shrink-0" />}
       </Dropdown.Item>
     );
   });
@@ -379,7 +379,7 @@ export const AgentMenu = observer(function AgentMenu({
           isDisabled={isDisabled}
           // Squeezed by a running turn's Stop / Queue / Send now, it keeps
           // enough room for a short model name, never a bare chevron.
-          className={`min-w-[6.5rem] shrink gap-1.5 rounded-full px-3 text-xs ${curBlock ? 'policy-blocked text-warning' : ''}`}
+          className={`min-w-[6.5rem] shrink gap-2 rounded-full px-3 text-xs ${curBlock ? 'policy-blocked text-warning' : ''}`}
         >
           <span className="min-w-0 truncate" title={curBlock?.message}>
             {primary ? (cur?.model?.label ?? AGENT_NAME[primary]) : 'agent'}
@@ -420,7 +420,7 @@ export const AgentMenu = observer(function AgentMenu({
                       {why ?? (r.effort ? effortLabel(r.effort) : '')}
                     </span>
                     {a === primary && (
-                      <Check className="size-3.5 shrink-0 self-center" />
+                      <Check className="size-4 shrink-0 self-center" />
                     )}
                   </Dropdown.Item>
                 );
@@ -466,7 +466,7 @@ export const AgentMenu = observer(function AgentMenu({
                       const older = list.filter((m) => m.older);
                       return (
                         <Dropdown.Section key={a} id={`models:${a}`}>
-                          <Header className="flex items-center gap-1.5 px-2 pt-1.5 text-xs text-muted">
+                          <Header className="flex items-center gap-2 px-2 pt-2 text-xs text-muted">
                             {AGENT_NAME[a]}
                           </Header>
                           <ModelItems
@@ -548,7 +548,7 @@ export const AgentMenu = observer(function AgentMenu({
                           )}
                         </span>
                         {l === cur?.effort && (
-                          <Check className="size-3.5 shrink-0" />
+                          <Check className="size-4 shrink-0" />
                         )}
                       </Dropdown.Item>
                     ))}
@@ -560,10 +560,10 @@ export const AgentMenu = observer(function AgentMenu({
             {host ? null : <Separator className="my-1" />}
             {host ? null : (
               <Dropdown.Item id="settings" textValue="Edit" className="gap-2">
-                <Gear className="size-3.5 text-muted" />
+                <Gear className="size-4 text-muted" />
                 <span className="flex-1 text-muted">Edit</span>
                 {levels.length > 0 && (
-                  <span className="flex items-center gap-1.5 text-xs text-muted">
+                  <span className="flex items-center gap-2 text-xs text-muted">
                     <K>⌘⇧/</K> Cycle effort
                   </span>
                 )}

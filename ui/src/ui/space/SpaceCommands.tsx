@@ -151,7 +151,7 @@ export const TrustPrompt = observer(function TrustPrompt({
   if (state === 'denied' && !reviewing) {
     return (
       <div className="space-trust-denied flex items-center gap-2 px-5 py-2 text-xs text-muted">
-        <ShieldExclamation className="size-3.5 shrink-0" />
+        <ShieldExclamation className="size-4 shrink-0" />
         <span className="flex-1">Commands from this repo were skipped.</span>
         <Button
           size="sm"
@@ -193,7 +193,7 @@ export const TrustPrompt = observer(function TrustPrompt({
           </span>
         </div>
       </div>
-      <ul className="flex max-h-56 flex-col gap-1.5 overflow-auto">
+      <ul className="flex max-h-56 flex-col gap-2 overflow-auto">
         {repo.items.map((it) => (
           <li key={it.key} className="flex min-w-0 flex-col gap-0.5">
             <span className="text-xs text-muted">{it.key}</span>
@@ -463,9 +463,9 @@ export const RunButton = observer(function RunButton({
         }}
       >
         {ctl.running ? (
-          <StopFill className="size-3.5" />
+          <StopFill className="size-4" />
         ) : (
-          <Play className="size-3.5" />
+          <Play className="size-4" />
         )}
         <span className="btn-label">{ctl.running ? 'Stop' : 'Run'}</span>
       </Button>
@@ -496,14 +496,14 @@ export const PortChips = observer(function PortChips({
           <Button
             size="sm"
             variant="secondary"
-            className="space-port btn-collapsible shrink-0 gap-1.5"
+            className="space-port btn-collapsible shrink-0 gap-2"
             aria-label={i === 0 ? 'Open app' : `Port ${p}`}
             onPress={() => openExternal(portUrl(p))}
           >
             {i === 0 ? (
-              <Globe className="size-3.5" />
+              <Globe className="size-4" />
             ) : (
-              <PlugConnection className="size-3.5" />
+              <PlugConnection className="size-4" />
             )}
             <span className="btn-label">
               {i === 0 ? 'Open app' : `Port ${p}`}
@@ -534,7 +534,7 @@ export function LogsToggle({
         className="space-logs-toggle btn-collapsible"
         onPress={onToggle}
       >
-        <Terminal className="size-3.5" />
+        <Terminal className="size-4" />
         <span className="btn-label">Logs</span>
       </Button>
       <Tooltip.Content>Command logs</Tooltip.Content>
@@ -589,7 +589,7 @@ export const LogsDrawer = observer(function LogsDrawer({
           aria-label="Close logs"
           onPress={onClose}
         >
-          <Xmark className="size-3.5" />
+          <Xmark className="size-4" />
         </Button>
       </div>
       <LogLines

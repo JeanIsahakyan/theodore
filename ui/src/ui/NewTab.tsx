@@ -44,7 +44,7 @@ export const NewTab = observer(function NewTab({ route }: { route: Route }) {
           }}
           autoFocus
         >
-          <InputGroup fullWidth className="h-11 rounded-2xl">
+          <InputGroup fullWidth className="h-11 rounded-xl">
             <InputGroup.Prefix>
               <Link className="size-4 text-muted" />
             </InputGroup.Prefix>

@@ -339,7 +339,7 @@ const Reactions = observer(function Reactions({
           aria-label="Add reaction"
           className={`add-reaction size-6 min-w-6 text-muted ${shown.length ? '' : 'opacity-0 group-hover:opacity-100'} data-[pressed=true]:opacity-100`}
         >
-          <FaceSmile className="size-3.5" />
+          <FaceSmile className="size-4" />
         </Button>
         <Popover.Content placement="top start">
           <Popover.Dialog className="flex gap-0.5 p-1">
@@ -436,7 +436,7 @@ export const CommentView = observer(function CommentView({
           )}
         </div>
         {editing ? (
-          <div className="flex flex-col gap-1.5">
+          <div className="flex flex-col gap-2">
             <TextArea
               ref={editRef}
               autoFocus
@@ -459,7 +459,7 @@ export const CommentView = observer(function CommentView({
                 onPick={(login) => mention.pick(login, editRef.current)}
               />
             )}
-            <div className="flex justify-end gap-1.5">
+            <div className="flex justify-end gap-2">
               <Button
                 size="sm"
                 variant="ghost"
@@ -490,7 +490,7 @@ export const CommentView = observer(function CommentView({
           </div>
         )}
         {sug && writable && (
-          <div className="sug-actions flex items-center gap-1.5">
+          <div className="sug-actions flex items-center gap-2">
             <Btn
               icon={<CodeCommit />}
               className="commit-suggestion"
@@ -546,7 +546,7 @@ export const ThreadView = observer(function ThreadView({
     return (
       <Card
         variant="secondary"
-        className="thread collapsed max-w-[760px] cursor-pointer flex-row items-center gap-3 px-4 py-2.5 text-sm"
+        className="thread collapsed max-w-[760px] cursor-pointer flex-row items-center gap-3 px-4 py-3 text-sm"
         onClick={() => setOpen(true)}
       >
         <CircleCheck className="size-4 shrink-0 text-success" />
@@ -576,7 +576,7 @@ export const ThreadView = observer(function ThreadView({
           color={t.resolved ? 'success' : 'warning'}
           className="gap-1"
         >
-          {t.resolved && <CircleCheck className="size-3.5" />}
+          {t.resolved && <CircleCheck className="size-4" />}
           {t.resolved ? 'Resolved' : 'Open'}
         </Chip>
         <span className="text-xs text-muted">
@@ -587,10 +587,10 @@ export const ThreadView = observer(function ThreadView({
         <Button
           size="sm"
           variant="ghost"
-          className="gap-1.5"
+          className="gap-2"
           onPress={() => void resolveThread(store, pr, id, !t.resolved)}
         >
-          <Check className="size-3.5" />
+          <Check className="size-4" />
           {t.resolved ? 'Unresolve' : 'Resolve'}
         </Button>
         {t.resolved && (
@@ -610,7 +610,7 @@ export const ThreadView = observer(function ThreadView({
           <CommentView key={c.id ?? i} pr={pr} c={c} />
         ))}
       </div>
-      <div className="flex flex-col gap-1.5 border-t border-separator px-3 py-2">
+      <div className="flex flex-col gap-2 border-t border-separator px-3 py-2">
         {mention.state && (
           <MentionMenu
             options={mention.state.options}
@@ -618,7 +618,7 @@ export const ThreadView = observer(function ThreadView({
             onPick={(login) => mention.pick(login, replyRef.current)}
           />
         )}
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-2">
           <TextArea
             ref={replyRef}
             aria-label="Reply"
@@ -673,8 +673,8 @@ function DraftViewInner({ d }: { d: Draft }) {
     <Card className="draft min-w-0 max-w-[760px] gap-2 border border-warning/40 px-4 py-3">
       {/* In a narrow column (a split diff's half) the actions drop under
        *  the label instead of running off the card's edge. */}
-      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-muted">
-        <span className="draft-label flex items-center gap-1.5 whitespace-nowrap">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
+        <span className="draft-label flex items-center gap-2 whitespace-nowrap">
           <Chip size="sm" variant="soft" color="warning">
             pending
           </Chip>
@@ -683,7 +683,7 @@ function DraftViewInner({ d }: { d: Draft }) {
             · {d.anchor.start_line != null ? 'lines' : 'line'} {label}
           </span>
         </span>
-        <span className="draft-actions ml-auto flex items-center gap-1.5">
+        <span className="draft-actions ml-auto flex items-center gap-2">
           {!editing && (
             <SendToAgent pr={d.pr} item={{ kind: 'draft', id: d.id }} />
           )}
@@ -713,7 +713,7 @@ function DraftViewInner({ d }: { d: Draft }) {
         </span>
       </div>
       {editing ? (
-        <div className="flex flex-col gap-1.5">
+        <div className="flex flex-col gap-2">
           <TextArea
             ref={draftRef}
             fullWidth
@@ -770,7 +770,7 @@ function ComposerInner({
     onClose();
   };
   return (
-    <Card className="composer max-w-[760px] gap-1.5 p-2">
+    <Card className="composer max-w-[760px] gap-2 p-2">
       <div className="flex flex-wrap items-center gap-2 px-1 text-xs text-muted">
         <Tabs
           data-plain
@@ -780,11 +780,11 @@ function ComposerInner({
         >
           <Tabs.ListContainer>
             <Tabs.List aria-label="Comment" className="composer-tabs">
-              <Tabs.Tab id="write" className="h-6 px-2.5 text-xs">
+              <Tabs.Tab id="write" className="h-6 px-3 text-xs">
                 Write
                 <Tabs.Indicator />
               </Tabs.Tab>
-              <Tabs.Tab id="preview" className="h-6 px-2.5 text-xs">
+              <Tabs.Tab id="preview" className="h-6 px-3 text-xs">
                 <Tabs.Separator />
                 Preview
                 <Tabs.Indicator />
@@ -840,7 +840,7 @@ function ComposerInner({
           onPick={(login) => mention.pick(login, textRef.current)}
         />
       )}
-      <div className="flex items-center gap-1.5">
+      <div className="flex items-center gap-2">
         <Button
           size="sm"
           variant="ghost"
