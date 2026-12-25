@@ -6,7 +6,8 @@
  *
  * ```text
  * [☰]          New space             [✎]
- * [☰]      fix the login bug…        [✎]   a space: two lines
+ * [☰]      fix the login bug…     [◔][≡][✎]   a space: two lines, the
+ *                                              context ring, sub-spaces
  *          on mac-A · Running
  * ```
  */
@@ -14,15 +15,19 @@ import { Stack } from 'expo-router';
 import { useWindowDimensions } from 'react-native';
 import { usePalette } from '../ui/theme';
 import { useHeaderActions, type MainHeaderProps } from './header-actions';
+import { openSpaceTree, useSpaceTree } from '../state/spaceTree';
+import { RingSlot } from './space-tools';
 import { TitleStack } from './space-title';
 
 /** Room left for the bar's items on both sides. */
-const SIDES = 150;
+const SIDES = 190;
 
 export function MainHeader({ title, subtitle, onNewSpace }: MainHeaderProps) {
   const p = usePalette();
   const { width } = useWindowDimensions();
   const { openDrawer, newSpace } = useHeaderActions(onNewSpace);
+  const hasTree = useSpaceTree((s) => s.tree !== null);
+  const hasRing = useSpaceTree((s) => s.meter !== null);
   return (
     <>
       <Stack.Screen
@@ -51,6 +56,16 @@ export function MainHeader({ title, subtitle, onNewSpace }: MainHeaderProps) {
         />
       </Stack.Toolbar>
       <Stack.Toolbar placement="right">
+        <Stack.Toolbar.View hidden={!hasRing}>
+          <RingSlot />
+        </Stack.Toolbar.View>
+        <Stack.Toolbar.Button
+          hidden={!hasTree}
+          icon="list.bullet.indent"
+          accessibilityLabel="Sub-spaces"
+          tintColor={p.text}
+          onPress={openSpaceTree}
+        />
         <Stack.Toolbar.Button
           icon="square.and.pencil"
           accessibilityLabel="New space"

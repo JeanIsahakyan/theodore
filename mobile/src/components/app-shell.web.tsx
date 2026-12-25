@@ -13,6 +13,7 @@ import { Pressable, View } from 'react-native';
 import { openFromDrawer } from '../shell/navigate';
 import { useDrawer, useDrawerFollowsRoute } from './drawer-context';
 import { DrawerContent } from './drawer-content';
+import { SubSpaceDrawer } from './subspace-drawer';
 
 const EASE = '0.3s cubic-bezier(0.32, 0.72, 0, 1)';
 
@@ -42,7 +43,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         />
       </View>
       <View className="min-w-0 flex-1 overflow-hidden bg-background md:mt-2 md:rounded-tl-xl md:border-t md:border-l md:border-border">
-        {children}
+        <SubSpaceDrawer>{children}</SubSpaceDrawer>
       </View>
     </View>
   );

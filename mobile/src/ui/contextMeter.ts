@@ -90,6 +90,10 @@ export function contextMeter(
   };
 }
 
+/** What a tap on the header's ring says: the numbers, and the hint at warn / danger. */
+export const ringMessage = (m: ContextMeter): string =>
+  m.hint ? `${m.detail} · ${m.hint}` : m.detail;
+
 /** Message tokens, estimated as chars / 4. */
 export const estimateTokens = (text: string): number =>
   Math.ceil(text.length / 4);

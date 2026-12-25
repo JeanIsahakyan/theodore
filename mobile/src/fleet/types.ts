@@ -14,6 +14,7 @@ import type {
   QueuedMessageAction,
 } from '../gen/fleet';
 import type { CloudOfferView } from '../ui/cloud';
+import type { SpaceContext } from './contract';
 import type { SpaceMirror } from './mirror';
 import type { SubCounts } from './rules';
 
@@ -246,6 +247,9 @@ export interface SubSpaceRead {
     questions: { question: string; options: string[]; multi: boolean }[];
   } | null;
   error: string | null;
+  /** The agent's context window (`read_space`'s `context`); `null`/absent:
+   *  the agent reports none, or an older host. */
+  context?: SpaceContext | null;
 }
 
 /**

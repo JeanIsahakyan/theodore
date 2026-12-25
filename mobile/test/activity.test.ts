@@ -375,6 +375,7 @@ describe('spaceReadOf', () => {
       ],
     },
     diff: { files: 1, additions: 2, deletions: 3, paths: ['a'] },
+    context: { used: 158000, window: 200000, at: 5 },
     error: null,
   };
 
@@ -415,7 +416,16 @@ describe('spaceReadOf', () => {
         ],
       },
       error: null,
+      context: { used: 158000, window: 200000, at: 5 },
     });
+  });
+
+  it('has no context from an older host or a malformed one', () => {
+    const { context: _c, ...older } = full;
+    expect(spaceReadOf(older, 'a1b2c3d4e5f6')!.context).toBeNull();
+    expect(
+      spaceReadOf({ ...full, context: { used: 'x' } }, 'a1b2c3d4e5f6')!.context,
+    ).toBeNull();
   });
 
   it('refuses an answer about another space, or no object', () => {

@@ -10,9 +10,10 @@
  * ```
  */
 import { Stack } from 'expo-router';
-import { Pressable } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { usePalette } from '../ui/theme';
 import { useHeaderActions, type MainHeaderProps } from './header-actions';
+import { SpaceTools } from './space-tools';
 import { TitleStack } from './space-title';
 import { SymbolImage, type SymbolName } from './symbol-image';
 
@@ -66,13 +67,15 @@ export function MainHeader({ title, subtitle, onNewSpace }: MainHeaderProps) {
           />
         ),
         headerRight: () => (
-          <HeaderButton
-            icon="compose"
-            label="New space"
-            onPress={newSpace}
-            color={p.text}
-            className="mr-2"
-          />
+          <View className="mr-2 flex-row items-center">
+            <SpaceTools color={p.text} />
+            <HeaderButton
+              icon="compose"
+              label="New space"
+              onPress={newSpace}
+              color={p.text}
+            />
+          </View>
         ),
       }}
     />

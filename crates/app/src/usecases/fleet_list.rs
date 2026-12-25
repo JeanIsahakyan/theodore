@@ -17,7 +17,7 @@
 use std::collections::{HashMap, HashSet};
 
 use serde_json::Value;
-use theodore_contract::{Space, SpaceStatus};
+use theodore_contract::{Space, SpaceContext, SpaceStatus};
 use theodore_fleet_protocol::{
     LIST_SPACES_PAGE, LIST_SPACES_PAGE_MAX, ListSpacesPage, ListedParent, ListedSpace,
     READ_SPACE_TREE_MAX, REPLY_VALUE_MAX_BYTES, SubSpaceCounts, codes,
@@ -283,6 +283,20 @@ impl Core {
     }
 }
 
+/// `read_space`'s value with the agent's context window (`context`:
+/// `{used, window?, at}`, as the mirrored row carries it). Left out while
+/// the agent reports none (Codex, Gemini, a space before its first turn),
+/// and by an older host: a phone hides its ring then.
+pub(crate) fn with_context(mut v: Value, context: Option<&SpaceContext>) -> Value {
+    if let (Some(o), Some(c)) = (
+        v.as_object_mut(),
+        context.and_then(|c| serde_json::to_value(c).ok()),
+    ) {
+        o.insert("context".into(), c);
+    }
+    v
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -439,5 +453,29 @@ mod tests {
             .collect();
         assert_eq!(named, [("kid000", "top000", 1), ("sub000", "kid000", 2)]);
         assert!(sub_tree(&all, "top089", &HashMap::new()).is_empty());
+    }
+
+    #[test]
+    fn read_space_carries_the_context_window_only_when_there_is_one() {
+        let base = serde_json::json!({ "goal": "g" });
+        assert_eq!(with_context(base.clone(), None), base);
+        let c = SpaceContext {
+            used: 158_000,
+            window: Some(200_000),
+            at: 7,
+        };
+        assert_eq!(
+            with_context(base.clone(), Some(&c)),
+            serde_json::json!({ "goal": "g", "context": { "used": 158_000, "window": 200_000, "at": 7 } })
+        );
+        let unknown = SpaceContext {
+            used: 9,
+            window: None,
+            at: 1,
+        };
+        assert_eq!(
+            with_context(base, Some(&unknown))["context"],
+            serde_json::json!({ "used": 9, "window": null, "at": 1 })
+        );
     }
 }

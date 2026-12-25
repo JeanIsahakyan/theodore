@@ -35,7 +35,8 @@
  * content (`src/shell/glassHeader.ts`).
  */
 import { Stack, router, usePathname, type Href } from 'expo-router';
-import { useEffect } from 'react';
+import { useEffect, type ReactNode } from 'react';
+import type { ColorValue } from 'react-native';
 import { AppShell } from '../../src/components/app-shell';
 import { DrawerProvider } from '../../src/components/drawer-context';
 import { handleNotificationResponses } from '../../src/push';
@@ -82,9 +83,24 @@ export default function AppLayout() {
         }
       : {
           title,
-          header: ({ options }: { options: { title?: string } }) => (
+          header: ({
+            options,
+          }: {
+            options: {
+              title?: string;
+              headerRight?: (props: {
+                tintColor?: ColorValue;
+                canGoBack?: boolean;
+              }) => ReactNode;
+            };
+          }) => (
             <PushedHeader
               title={typeof options.title === 'string' ? options.title : title}
+              // A screen's own right-hand button (a sub-space's ring and tree).
+              action={options.headerRight?.({
+                tintColor: p.text,
+                canGoBack: true,
+              })}
             />
           ),
         };

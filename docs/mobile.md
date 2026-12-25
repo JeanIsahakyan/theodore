@@ -204,7 +204,7 @@ Grouping, the same for the phone's own spaces and a computer's:
 
 | Space | In the list | Its sub-spaces |
 | --- | --- | --- |
-| top-level (no parent) | a row; "N sub-spaces, 1 running, 1 waiting" counts the live ones only (not archived, not merged or shipped) | the tree at the top of its screen, any depth; a row opens `/sub-space/<space or computer>/<child>`, which shows the part of the tree under it |
+| top-level (no parent) | a row; "N sub-spaces, 1 running, 1 waiting" counts the live ones only (not archived, not merged or shipped) | the tree in the right drawer of its screen, any depth; a row opens `/sub-space/<space or computer>/<child>`, which shows the part of the tree under it |
 | a sub-space (a parent, listed or not) | no row | — |
 | tracked here and listed by its computer (`fleet_space`) | the phone's own row only | a computer that lists it with a parent: no row (`SpaceView.nested`) |
 
@@ -794,12 +794,15 @@ mirror{sub_space, id, MirroredSubSpace} ─▶ mirror.subSpaces[id], latest wins
   null data ─▶ removed     not its shape ─▶ dropped     ≤ 50 per space
   ─▶ saved with the space (src/fleet/saved.ts), shape-checked on load
 
-Space screen, top of the chat           Drawer row
-╭ Sub-spaces ──────────────────────╮     Fix the login redirect      ●
-│ Split the crate  (Running)  Edit │     1 sub-space, 1 running
-│   Move the types (Merged)   Edit │     (live ones only: the merged
-╰──────────────────────────────────╯      one is in the tree, not counted)
+Space screen: right drawer ("Sub-space drawer")   Left drawer row
+ ● Fix the login redirect          Running         Fix the login redirect      ●
+   ● Split the crate               Running · Edit  1 sub-space, 1 running
+     ● Move the types              Merged · Edit   (live ones only: the merged
+                                                    one is in the tree, not counted)
 ```
+
+The tree is no longer in the chat (not at its top, not at its bottom): it is
+in the right drawer.
 
 | Host says | Chip |
 | --- | --- |
@@ -811,12 +814,62 @@ Space screen, top of the chat           Drawer row
 
 - Children are listed under their parent, siblings in the order first seen;
   one whose parent is unknown sits at the top level after the tree.
-- A tap (here, or on a row of the activity sheet) opens the sub-space's
-  screen; a long press copies its id. Logic: `src/ui/subSpaceTree.ts`;
-  view: `src/ui/SubSpaces.tsx`.
-- A sub-space's own screen shows the part of the tree under it, and so
-  does a computer's space (its tree from its `read_space`; an older host's
-  from `list_spaces`).
+- A tap (on a row of the activity sheet, or in the right drawer) opens the
+  sub-space's screen. Logic: `src/ui/subSpaceTree.ts`.
+- A sub-space's own screen and a computer's space show the same whole tree
+  in the drawer, with the open one marked (a computer's tree comes from its
+  `read_space`; an older host's from `list_spaces`).
+
+#### Sub-space drawer
+
+The right side holds the open space's tree; the left stays the list of
+top-level spaces. Inside a space's chat, a sub-space's screen and a
+computer's space, with at least one live sub-space:
+
+```text
+swipe from the right edge (24 pt), or the header's tree button ─▶ the drawer slides in
+  over the content, a 32 % scrim; a tap on the scrim, a rightward swipe or Android
+  Back closes it. While it is open the left drawer's swipe is off.
+
+ [☰]  Split the crate        [◔] [≡] [✎]      ring · sub-spaces · new space (✎ stays)
+┌ content ───────────┬ Sub-spaces ─────────┐
+│                    │ ‹ Retry on 429      │  up one level (a sub-space only)
+│                    │ ● Retry on 429      │  the top-level space
+│                    │   ● Split the crate │  ◀ open now: tinted, accent bar
+│                    │     ● Move types    │  any depth, indent capped at 4
+│                    │   ● Cache grammars  │  state dot · "Waiting for you · Opus 5.5 · Plan"
+└────────────────────┴─────────────────────┘
+tap the open row ─▶ close      the root, from below ─▶ back to it (dismissTo)
+a sub-space, from the root ─▶ push (Back returns)   from a sub-space ─▶ replace
+```
+
+- The screen registers its tree in `src/state/spaceTree.ts`
+  (`useRegisterSpaceTree`): a followed space from its mirror, a computer's
+  from its listed row. No live sub-space ─▶ nothing registered: no button,
+  no edge swipe. Logic (rows, up, moves): `src/ui/spaceTree.ts`; view:
+  `src/components/subspace-drawer.tsx`, mounted by the shell around the
+  content (`app-shell*.tsx`).
+- Header: iOS a bar button (SF Symbol `list.bullet.indent`), Android an
+  icon button in the top app bar, web and pushed screens an RN button
+  (`src/components/space-tools.tsx`).
+
+#### Context ring
+
+A small ring in the header (left of the tree button) shows how much of the
+agent's context window is used: `used / window`, from
+`src/ui/contextMeter.ts` (quiet below 70 %, amber from 70, red from 90). A
+tap says the numbers in the toast ("Context: 158k / 200k tokens (79%)").
+
+```text
+followed space  ─▶ the mirrored row's `context` {used, window?, at}
+computer's space, sub-space ─▶ `read_space`'s `context` (docs/fleet.md; an older host
+                  sends none) ─▶ shape-checked (`cleanContext`)
+no context (Codex, Gemini, before the first turn) ─▶ no ring
+window unknown ─▶ an empty ring, the tap says the tokens
+```
+
+The old meter above the composer is gone; the "message is long" warning
+there stays.
 
 #### The sub-space screen
 
