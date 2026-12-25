@@ -1904,11 +1904,7 @@ async fn a_refresh_writes_only_the_prs_that_changed() {
     let (core, _recv) = Core::start(f.deps());
     f.startup_refresh_done().await;
 
-    let pr_ref = PrRef {
-        repo: repo.clone(),
-        number: 1,
-        host_id: None,
-    };
+    let pr_ref = fixture_pr_ref();
     let id = pr_ref.id().0;
     let detail = testkit::sample_pr_detail(&pr_ref, &Sha("a".repeat(40)), &Sha("b".repeat(40)));
     let row = |title: &str| {
