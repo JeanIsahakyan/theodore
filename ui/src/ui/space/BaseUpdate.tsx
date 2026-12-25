@@ -143,7 +143,7 @@ export const BaseMoved = observer(function BaseMoved({
             .finally(() => setBusy(false));
         }}
       >
-        <CodeMerge className="size-3.5" />
+        <CodeMerge className="size-4" />
         {/* One flex item: the button's gap would split the words otherwise. */}
         <span className="whitespace-nowrap">
           <BaseMovedText behind={status.behind} /> · Update

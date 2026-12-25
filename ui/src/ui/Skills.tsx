@@ -14,7 +14,7 @@
  * is given (i.e. opened from a review, not from a PR-less context).
  */
 import { useEffect, useMemo, useState } from 'react';
-import { Copy, FloppyDisk, ListCheck, Plus, Sparkles } from '@gravity-ui/icons';
+import { Copy, FloppyDisk, ListCheck, Plus, BookOpen } from '@gravity-ui/icons';
 import {
   Alert,
   Button,
@@ -158,7 +158,7 @@ export const SkillEditorPanel = observer(function SkillEditorPanel({
         {readOnly ? (
           <Button
             size="sm"
-            className="fork-skill gap-1.5"
+            className="fork-skill gap-2"
             isPending={saving === 'user'}
             onPress={fork}
           >
@@ -170,7 +170,7 @@ export const SkillEditorPanel = observer(function SkillEditorPanel({
             <Button
               size="sm"
               variant="primary"
-              className="save-skill-user gap-1.5"
+              className="save-skill-user gap-2"
               isDisabled={!dirty}
               isPending={saving === 'user'}
               onPress={() => save('user')}
@@ -182,7 +182,7 @@ export const SkillEditorPanel = observer(function SkillEditorPanel({
               <Button
                 size="sm"
                 variant="secondary"
-                className="save-skill-repo gap-1.5"
+                className="save-skill-repo gap-2"
                 isDisabled={!dirty}
                 isPending={saving === 'repo'}
                 onPress={() => save('repo')}
@@ -268,7 +268,7 @@ export const SkillsManagerModal = observer(function SkillsManagerModal({
                 if (!items.length) return null;
                 return (
                   <ListBox.Section key={src.id} id={src.id}>
-                    <Header className="px-3 pb-1.5 pt-3 text-xs text-muted">
+                    <Header className="px-3 pb-2 pt-3 text-xs text-muted">
                       {src.title}
                     </Header>
                     {items.map((k) => (
@@ -299,7 +299,7 @@ export const SkillsManagerModal = observer(function SkillsManagerModal({
               />
             ) : (
               <Empty
-                icon={<Sparkles />}
+                icon={<BookOpen />}
                 title="No skills"
                 text="Nothing to edit yet."
               />
@@ -381,7 +381,7 @@ const NewSkillModal = observer(function NewSkillModal({
         </InputGroup>
         {idError && <span className="text-xs text-danger">{idError}</span>}
       </TextField>
-      <div className="flex flex-col gap-1.5">
+      <div className="flex flex-col gap-2">
         <Label className="text-sm font-medium">
           SKILL.md{' '}
           <span className="text-muted">
@@ -442,14 +442,14 @@ export const SkillsPage = observer(function SkillsPage() {
     <div className="view skills-page flex min-w-0 flex-1 flex-col">
       <ViewHeader title="Skills" count={skills?.length}>
         <TextField aria-label="Search skills" value={q} onChange={setQ}>
-          <InputGroup className="w-56 rounded-2xl">
-            <InputGroup.Input placeholder="Search skills…" />
+          <InputGroup className="w-56 rounded-xl">
+            <InputGroup.Input placeholder="Search skills" />
           </InputGroup>
         </TextField>
         <Button
           size="sm"
           variant="primary"
-          className="new-skill gap-1.5"
+          className="new-skill gap-2"
           onPress={() => setCreating(true)}
         >
           <Plus className="size-4" />
@@ -484,7 +484,7 @@ export const SkillsPage = observer(function SkillsPage() {
               if (!items.length) return null;
               return (
                 <ListBox.Section key={src.id} id={src.id}>
-                  <Header className="px-3 pb-1.5 pt-3 text-xs text-muted">
+                  <Header className="px-3 pb-2 pt-3 text-xs text-muted">
                     {src.title}
                   </Header>
                   {items.map((k) => (
@@ -511,7 +511,7 @@ export const SkillsPage = observer(function SkillsPage() {
           <SkillEditorPanel key={sel} id={sel} pr={null} onSaved={reload} />
         ) : (
           <Empty
-            icon={<Sparkles />}
+            icon={<BookOpen />}
             title="No skills yet"
             text="Create one, or wait for repos and built-ins to load."
           />

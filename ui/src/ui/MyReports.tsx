@@ -55,7 +55,7 @@ export const MyReports = observer(function MyReports() {
             <button
               key={`${r.repo}#${r.number}`}
               type="button"
-              className="my-report flex items-center gap-3 px-4 py-2.5 text-left text-sm hover:bg-default/40"
+              className="my-report flex items-center gap-3 px-4 py-3 text-left text-sm hover:bg-default/40"
               title={r.url}
               onClick={() => openExternal(r.url)}
             >

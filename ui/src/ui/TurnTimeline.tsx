@@ -93,7 +93,7 @@ function Chip({ text, file = false }: { text: string; file?: boolean }) {
         {...hover.triggerProps}
         title={hover.active ? undefined : text}
         tabIndex={hover.active ? 0 : undefined}
-        className="turn-chip inline-flex min-w-0 items-center gap-1 rounded bg-default px-1.5 py-0.5 font-mono text-[11px] text-muted"
+        className="turn-chip inline-flex min-w-0 items-center gap-1 rounded bg-default px-2 py-0.5 font-mono text-[11px] text-muted"
       >
         {file && <FileTypeIcon path={text} />}
         <span className="min-w-0 truncate">{text}</span>
@@ -146,7 +146,7 @@ const ToolRow = memo(function ToolRow({
         <StepIcon
           busy={(running && (step.ok == null || waiting)) || stillRunning}
         >
-          <Icon className="size-3.5" />
+          <Icon className="size-4" />
         </StepIcon>
         <span title={view.label} className="turn-tool-label min-w-0 truncate">
           {view.label}
@@ -187,7 +187,7 @@ const GroupRow = memo(function GroupRow({
         onClick={() => steady(() => setOpen(!open))}
       >
         <StepIcon busy={false}>
-          <Icon className="size-3.5" />
+          <Icon className="size-4" />
         </StepIcon>
         <span className="min-w-0 truncate">
           {groupLabel(first, steps.length)}
@@ -224,13 +224,13 @@ const ThinkingRow = memo(function ThinkingRow({
         onClick={() => steady(() => setOpen(!open))}
       >
         <StepIcon busy={busy}>
-          <Bulb className="size-3.5" />
+          <Bulb className="size-4" />
         </StepIcon>
         <span className="shrink-0">Thinking</span>
         {open ? (
           <Chevron open />
         ) : (
-          <span className="turn-thinking-text inline-flex min-w-0 rounded bg-default px-1.5 py-0.5 text-[11px] text-muted">
+          <span className="turn-thinking-text inline-flex min-w-0 rounded bg-default px-2 py-0.5 text-[11px] text-muted">
             <span className="min-w-0 truncate">
               {text.replace(/\s+/g, ' ')}
             </span>
@@ -332,7 +332,7 @@ const AgentRow = memo(
           onClick={() => steady(() => setOpen(!open))}
         >
           <StepIcon busy={busy}>
-            <Cpu className="size-3.5" />
+            <Cpu className="size-4" />
           </StepIcon>
           <span title={view.label} className="min-w-0 shrink-0 truncate">
             {view.label}
@@ -417,7 +417,7 @@ const FoldRow = memo(function FoldRow({
           const Icon = KIND_ICON[kind];
           return (
             <span key={kind} data-icon={kind} className="shrink-0">
-              <Icon className="size-3.5" />
+              <Icon className="size-4" />
             </span>
           );
         })}
@@ -677,7 +677,7 @@ export function TurnFooter({
 }
 
 const CHIP =
-  'inline-flex h-6 min-w-0 items-center gap-1 rounded-md border border-separator px-1.5 text-xs text-muted';
+  'inline-flex h-6 min-w-0 items-center gap-1 rounded-md border border-separator px-2 text-xs text-muted';
 
 function TurnFileChip({
   file,
@@ -719,7 +719,7 @@ export const TurnFiles = memo(function TurnFiles({
 }) {
   const { shown, rest } = fileChips(files);
   return (
-    <div className="turn-files flex min-w-0 flex-wrap items-center gap-1.5">
+    <div className="turn-files flex min-w-0 flex-wrap items-center gap-2">
       {shown.map((f) => (
         <TurnFileChip key={f.path} file={f} onOpen={onOpen} />
       ))}

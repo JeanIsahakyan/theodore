@@ -24,7 +24,7 @@ export function BackToHere({ space, reply }: { space: Space; reply: string }) {
       <Button
         size="sm"
         variant="ghost"
-        className="space-rewind h-5 gap-1 px-1.5 text-[11px]"
+        className="space-rewind h-5 gap-1 px-2 text-[11px]"
         isDisabled={!state.ok}
         isPending={busy}
         onPress={() => {
@@ -64,7 +64,7 @@ export function revertItems(space: Space, file: FileDiff): ContextMenuItem[] {
     {
       id: 'revert-base',
       label: 'Revert to base',
-      icon: <ArrowUturnCcwLeft className="size-3.5" />,
+      icon: <ArrowUturnCcwLeft className="size-4" />,
       isDisabled: !!why,
       disabledReason: why,
       onAction: revert('base'),

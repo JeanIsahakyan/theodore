@@ -239,7 +239,7 @@ export const ReviewAgentStatus = observer(function ReviewAgentStatus({
   const grouping = !!store.ephemeral.grouping.get(pr)?.running;
   if (!grouping && !prBusy(store, pr)) return null;
   return (
-    <span className="rv-agent-status flex shrink-0 items-center gap-1.5 text-xs text-muted">
+    <span className="rv-agent-status flex shrink-0 items-center gap-2 text-xs text-muted">
       <PinceNezIndicator
         state={indicatorState({ busy: true })}
         size={20}

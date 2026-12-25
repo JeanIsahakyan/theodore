@@ -97,7 +97,7 @@ function Stage({
   return (
     <div className="stage flex w-full flex-col items-center gap-5 text-center [&_button]:w-full">
       {mark && <div className="grid size-12 place-items-center">{mark}</div>}
-      <div className="flex w-full flex-col items-center gap-1.5">
+      <div className="flex w-full flex-col items-center gap-2">
         <Typography.Heading level={4} className="text-center">
           {title}
         </Typography.Heading>
@@ -158,7 +158,7 @@ export function SignInView({
         mark={roundMark(<CircleCheckFill />, 'text-success')}
         title="You're in"
         text={
-          <span className="inline-flex items-center gap-1.5">
+          <span className="inline-flex items-center gap-2">
             <AccountAvatar user={user} size={18} />
             {accountLabel(user)}
           </span>
@@ -239,7 +239,7 @@ export function SignInView({
           type="button"
           onClick={copy}
           title="Copy"
-          className="rounded-xl bg-default py-3 font-mono text-3xl font-semibold tracking-[0.25em] tabular-nums"
+          className="rounded-xl bg-default py-3 font-mono text-3xl font-medium tracking-[0.25em] tabular-nums"
         >
           {d.userCode}
         </button>

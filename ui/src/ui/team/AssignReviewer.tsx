@@ -55,7 +55,7 @@ export const AssignReviewer = observer(function AssignReviewer({
       <Button
         size="sm"
         variant="tertiary"
-        className="assign-reviewer shrink-0 gap-1.5"
+        className="assign-reviewer shrink-0 gap-2"
         isIconOnly={compact}
         aria-label="Assign reviewer"
       >
@@ -73,9 +73,7 @@ export const AssignReviewer = observer(function AssignReviewer({
             onAction={(k) => assign(assigneeOfKey(String(k)))}
           >
             <Dropdown.Section id="members">
-              <Header className="px-2 pt-1.5 text-xs text-muted">
-                Members
-              </Header>
+              <Header className="px-2 pt-2 text-xs text-muted">Members</Header>
               {members.map((m) => (
                 <Dropdown.Item
                   key={m.user_id}
@@ -88,13 +86,13 @@ export const AssignReviewer = observer(function AssignReviewer({
                   </span>
                   {assigned?.kind === 'user' &&
                     assigned.user_id === m.user_id && (
-                      <Check className="size-3.5 shrink-0" />
+                      <Check className="size-4 shrink-0" />
                     )}
                 </Dropdown.Item>
               ))}
             </Dropdown.Section>
             <Dropdown.Section id="agent">
-              <Header className="px-2 pt-1.5 text-xs text-muted">
+              <Header className="px-2 pt-2 text-xs text-muted">
                 Agent review, run on
               </Header>
               {runners.map((m) => (
@@ -110,7 +108,7 @@ export const AssignReviewer = observer(function AssignReviewer({
                       : `${memberName(members, m.user_id)}’s computer`}
                   </span>
                   {assigned?.kind === 'agent' && runner === m.user_id && (
-                    <Check className="size-3.5 shrink-0" />
+                    <Check className="size-4 shrink-0" />
                   )}
                 </Dropdown.Item>
               ))}

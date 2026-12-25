@@ -82,9 +82,9 @@ function QueuedMessage({ space, m }: { space: Space; m: ChatMessage }) {
   const actionable = !isSending(m);
   return (
     <div className="queued-message flex flex-col gap-1 opacity-70">
-      <span className="flex items-center gap-1.5 text-xs text-muted">
+      <span className="flex items-center gap-2 text-xs text-muted">
         {fromParent(m) ? 'from parent space' : 'you'}
-        <span className="rounded-full bg-default px-1.5 text-[10px]">
+        <span className="rounded-full bg-default px-2 text-[11px]">
           {host
             ? `${held ? 'held' : 'queued'} on ${host}`
             : sendingNow || !actionable
@@ -157,7 +157,7 @@ function QueuedMessage({ space, m }: { space: Space; m: ChatMessage }) {
           {shownText}
         </span>
       ) : (
-        <div className="flex flex-col gap-1.5">
+        <div className="flex flex-col gap-2">
           <TextArea
             aria-label="Edit queued message"
             rows={2}
@@ -176,7 +176,7 @@ function QueuedMessage({ space, m }: { space: Space; m: ChatMessage }) {
               }
             }}
           />
-          <span className="flex justify-end gap-1.5">
+          <span className="flex justify-end gap-2">
             <Button
               size="sm"
               variant="tertiary"

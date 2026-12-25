@@ -98,12 +98,12 @@ const FixCiButton = observer(function FixCiButton({
       <Button
         size="sm"
         variant="ghost"
-        className="fix-ci gap-1.5"
+        className="fix-ci gap-2"
         isDisabled={running}
         isPending={busy}
         onPress={() => void send()}
       >
-        <PaperPlane className="size-3.5" />
+        <PaperPlane className="size-4" />
         Fix with agent
       </Button>
       <Tooltip.Content>
@@ -130,7 +130,7 @@ export const Checks = observer(function Checks({
     <main className="diff min-w-0 overflow-auto bg-background px-6 pb-20 pt-5">
       <div className="checks flex max-w-[900px] flex-col gap-2">
         <div className="flex items-center justify-between">
-          <h3 className="text-sm font-semibold">Checks</h3>
+          <h3 className="text-sm font-medium">Checks</h3>
           <FixCiButton pr={pr} anyFailing={failed.length > 0} />
         </div>
         {sorted.length === 0 ? (
@@ -176,7 +176,7 @@ export const Checks = observer(function Checks({
                 </Accordion.Heading>
                 <Accordion.Panel>
                   <Accordion.Body className="flex flex-col gap-2">
-                    <Toolbar aria-label={c.name} className="flex gap-1.5">
+                    <Toolbar aria-label={c.name} className="flex gap-2">
                       {c.status === 'fail' && (
                         <>
                           <Btn
@@ -277,7 +277,7 @@ export function Commits({ commits }: { commits: Commit[] }) {
                     </Table.Cell>
                     <Table.Cell>{c.title}</Table.Cell>
                     <Table.Cell>
-                      <span className="inline-flex items-center gap-1.5">
+                      <span className="inline-flex items-center gap-2">
                         <Avatar person={c.author} size={16} />
                         {c.author.name ?? c.author.login}
                       </span>
@@ -316,14 +316,14 @@ const REVIEW_COLOR: Record<
 export function ReviewerStrip({ reviewers }: { reviewers: Reviewer[] }) {
   if (!reviewers.length) return null;
   return (
-    <div className="reviewer-strip flex min-w-0 items-center gap-1.5 overflow-x-auto scrollbar-none">
+    <div className="reviewer-strip flex min-w-0 items-center gap-2 overflow-x-auto scrollbar-none">
       {reviewers.map((r, i) => (
         <Tooltip key={r.team ?? r.person.login ?? i}>
           <Chip
             size="sm"
             variant="soft"
             color={REVIEW_COLOR[r.state]}
-            className="person shrink-0 gap-1.5 ps-0.5"
+            className="person shrink-0 gap-2 ps-0.5"
           >
             <Avatar person={r.person} size={18} />
             <span className="font-medium">
@@ -374,7 +374,7 @@ export const ReviewerPicker = observer(function ReviewerPicker({
       <Button
         size="sm"
         variant="tertiary"
-        className="reviewer-picker shrink-0 gap-1.5"
+        className="reviewer-picker shrink-0 gap-2"
         isIconOnly={compact}
         aria-label="Reviewers"
       >

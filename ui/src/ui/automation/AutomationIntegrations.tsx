@@ -251,7 +251,7 @@ const RepoRow = observer(function RepoRow({ row }: { row: AutomationRepo }) {
   const project = store.models.projects.get(`github:${row.repo}`);
   return (
     <div className="repo-row border-b border-separator last:border-b-0">
-      <div className="flex items-center gap-3 px-4 py-2.5">
+      <div className="flex items-center gap-3 px-4 py-3">
         <Toggle
           label={`Automation on ${row.repo}`}
           isSelected={row.enabled}

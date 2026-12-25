@@ -465,7 +465,7 @@ function LoadedCard({
   const answer = value === 'failed' ? null : value;
   return (
     <>
-      <div className="flex min-w-0 items-center gap-1.5 border-b border-separator px-3 py-1.5">
+      <div className="flex min-w-0 items-center gap-2 border-b border-separator px-3 py-2">
         <FileTypeIcon path={path} />
         <span
           className="min-w-0 flex-1 truncate font-mono text-xs"
@@ -564,7 +564,7 @@ function Body({ preview, path }: { preview: FilePreview; path: string }) {
 function MoreLines({ count }: { count: number }) {
   if (count <= 0) return null;
   return (
-    <div className="file-hover-more px-3 py-1.5 text-xs text-muted">
+    <div className="file-hover-more px-3 py-2 text-xs text-muted">
       {count} more {count === 1 ? 'line' : 'lines'}
     </div>
   );
@@ -612,7 +612,7 @@ function TextBody({
       )}
       <MoreLines count={preview.more_lines} />
       {preview.cut && (
-        <div className="file-hover-cut px-3 py-1.5 text-xs text-muted">
+        <div className="file-hover-cut px-3 py-2 text-xs text-muted">
           The file goes on · {formatBytes(Number(preview.bytes))} in all
         </div>
       )}

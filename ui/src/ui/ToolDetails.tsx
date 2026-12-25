@@ -110,7 +110,7 @@ function CopyButton({ value, label }: { value: string; label: string }) {
         setTimeout(() => setCopied(false), 1500);
       }}
     >
-      {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+      {copied ? <Check className="size-4" /> : <Copy className="size-4" />}
     </button>
   );
 }
@@ -567,7 +567,7 @@ export function ToolDetails({
   const { kind } = toolRow(step.name);
   const view = { step, running, payload: state.payload };
   return (
-    <div className="turn-tool-details mt-1.5 flex min-w-0 flex-col gap-1.5 ps-5">
+    <div className="turn-tool-details mt-2 flex min-w-0 flex-col gap-2 ps-5">
       <Shell state={state} step={step}>
         {kind === 'run' ? (
           <CommandView {...view} />

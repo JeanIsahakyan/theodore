@@ -111,7 +111,7 @@ export const MembersTab = observer(function MembersTab({
           {list.map((m) => (
             <div
               key={m.user_id}
-              className="flex items-center gap-3 border-b border-separator px-4 py-2.5 last:border-b-0"
+              className="flex items-center gap-3 border-b border-separator px-4 py-3 last:border-b-0"
             >
               <div className="flex min-w-0 flex-1 flex-col">
                 <span className="truncate text-sm font-medium">
@@ -159,7 +159,7 @@ export const MembersTab = observer(function MembersTab({
             {invites.map((i) => (
               <div
                 key={i.id}
-                className="flex items-center gap-3 border-b border-separator px-4 py-2.5"
+                className="flex items-center gap-3 border-b border-separator px-4 py-3"
               >
                 <span className="min-w-0 flex-1 truncate text-sm">
                   {i.email}
@@ -183,7 +183,7 @@ export const MembersTab = observer(function MembersTab({
               </div>
             ))}
             {invites.length === 0 && (
-              <span className="border-b border-separator px-4 py-2.5 text-sm text-muted">
+              <span className="border-b border-separator px-4 py-3 text-sm text-muted">
                 No pending invites.
               </span>
             )}
@@ -239,10 +239,10 @@ export const MembersTab = observer(function MembersTab({
           <Button
             size="sm"
             variant="ghost"
-            className="org-leave self-start gap-1.5 text-danger"
+            className="org-leave self-start gap-2 text-danger"
             onPress={() => setLeaving(true)}
           >
-            <ArrowRightFromSquare className="size-3.5" />
+            <ArrowRightFromSquare className="size-4" />
             Leave {orgName}
           </Button>
         )}

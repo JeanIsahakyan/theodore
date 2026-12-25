@@ -54,7 +54,7 @@ export function ToolCalls({
           {running ? (
             <Spinner />
           ) : (
-            <CircleCheck className="size-3.5 shrink-0 text-success" />
+            <CircleCheck className="size-4 shrink-0 text-success" />
           )}
           <span className="min-w-0 flex-1 truncate font-medium" title={head}>
             {head}
@@ -66,14 +66,14 @@ export function ToolCalls({
         </Disclosure.Trigger>
       </Disclosure.Heading>
       <Disclosure.Content>
-        <Disclosure.Body className="runlog flex flex-col gap-1 px-3 pb-2.5 pt-0 font-mono text-xs text-muted">
+        <Disclosure.Body className="runlog flex flex-col gap-1 px-3 pb-3 pt-0 font-mono text-xs text-muted">
           {s.groups.map((g, i) =>
             g.kind === 'note' ? (
               <span key={i} className="italic">
                 {g.text}
               </span>
             ) : (
-              <span key={i} className="flex min-w-0 gap-1.5">
+              <span key={i} className="flex min-w-0 gap-2">
                 <span className="shrink-0 text-foreground">
                   {times(g.tool, g.count)}
                 </span>

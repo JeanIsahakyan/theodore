@@ -121,7 +121,7 @@ export const SendAllToAgentFooter = observer(function SendAllToAgentFooter({
         {addressed.length > 0 && (
           <Btn
             tone="tertiary"
-            icon={<Check className="size-3.5" />}
+            icon={<Check className="size-4" />}
             onPress={() => addressed.forEach((f) => ignoreFinding(store, f.id))}
           >
             Dismiss {plural(addressed.length, 'addressed finding')}
@@ -130,7 +130,7 @@ export const SendAllToAgentFooter = observer(function SendAllToAgentFooter({
         {items.length > 0 && (
           <Btn
             tone="primary"
-            icon={<PaperPlane className="size-3.5" />}
+            icon={<PaperPlane className="size-4" />}
             isDisabled={running}
             isPending={busy}
             onPress={() => void send()}

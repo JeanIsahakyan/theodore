@@ -14,7 +14,7 @@ export function WhatsCollectedView({ status }: { status: TelemetryStatus }) {
   return (
     <div className="whats-collected flex flex-col gap-4 text-sm">
       <span className="text-muted">{TELEMETRY_CLAIM}</span>
-      <section className="flex flex-col gap-1.5">
+      <section className="flex flex-col gap-2">
         <span className="font-medium">Usage events</span>
         <ul className="telemetry-events flex flex-col gap-1">
           {status.events.map((e) => (
@@ -27,7 +27,7 @@ export function WhatsCollectedView({ status }: { status: TelemetryStatus }) {
           ))}
         </ul>
       </section>
-      <section className="flex flex-col gap-1.5">
+      <section className="flex flex-col gap-2">
         <span className="font-medium">Never sent</span>
         <ul className="telemetry-never flex list-disc flex-col gap-1 ps-5 text-muted">
           {status.never_sent.map((line) => (

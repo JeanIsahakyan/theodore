@@ -228,7 +228,7 @@ const isImage = (mime: string) => mime.startsWith('image/');
 
 // The height of the composer's other chips (HeroUI's `sm` button).
 const CHIP =
-  'attachment inline-flex h-9 max-w-48 shrink-0 items-center gap-1.5 rounded-full bg-default text-xs md:h-8';
+  'attachment inline-flex h-9 max-w-48 shrink-0 items-center gap-2 rounded-full bg-default text-xs md:h-8';
 
 function ChipLabel({ name, mime }: { name: string; mime: string }) {
   return (
@@ -236,7 +236,7 @@ function ChipLabel({ name, mime }: { name: string; mime: string }) {
       {isImage(mime) ? (
         <Picture
           data-file-type="image"
-          className="size-3.5 shrink-0 text-muted"
+          className="size-4 shrink-0 text-muted"
         />
       ) : (
         <FileTypeIcon path={name} />
@@ -335,7 +335,7 @@ function PhotoCard<T extends HTMLElement>({
     >
       {children}
       {/* No width of its own: the photo sets the card's. */}
-      <div className="w-0 min-w-full truncate border-t border-separator px-3 py-1.5 text-xs text-muted">
+      <div className="w-0 min-w-full truncate border-t border-separator px-3 py-2 text-xs text-muted">
         {caption}
       </div>
     </HoverCard>
@@ -369,14 +369,14 @@ export function PendingChip({
   return (
     <>
       <span
-        className={`${CHIP} pe-1 ps-2.5`}
+        className={`${CHIP} pe-1 ps-3`}
         data-kind={image ? 'image' : 'file'}
         // The card says it for an image; twice is noise.
         title={failure ?? (image ? undefined : p.name)}
         {...hover.hoverProps}
       >
         <span
-          className="flex min-w-0 items-center gap-1.5 rounded-full"
+          className="flex min-w-0 items-center gap-2 rounded-full"
           {...(image ? { role: 'img', 'aria-label': p.name, tabIndex: 0 } : {})}
           {...hover.focusProps}
         >
@@ -403,7 +403,7 @@ export function PendingChip({
 export function AttachmentStrip({ at }: { at: Attachments }) {
   if (!at.items.length) return null;
   return (
-    <div className="attachment-strip flex w-full flex-wrap gap-1.5 px-3 pb-1">
+    <div className="attachment-strip flex w-full flex-wrap gap-2 px-3 pb-1">
       {at.items.map((p) => (
         <PendingChip key={p.key} p={p} onRemove={() => at.remove(p.key)} />
       ))}
@@ -502,7 +502,7 @@ function SentChip({ a }: { a: Attachment }) {
   const [big, setBig] = useState(false);
   if (!image) {
     return (
-      <span className={`${CHIP} px-2.5`} data-kind="file" title={a.name}>
+      <span className={`${CHIP} px-3`} data-kind="file" title={a.name}>
         <ChipLabel name={a.name} mime={a.mime} />
       </span>
     );
@@ -511,7 +511,7 @@ function SentChip({ a }: { a: Attachment }) {
     <>
       <button
         type="button"
-        className={`${CHIP} px-2.5 text-start hover:bg-default-hover`}
+        className={`${CHIP} px-3 text-start hover:bg-default-hover`}
         data-kind="image"
         aria-label={a.name}
         onClick={() => {
@@ -541,7 +541,7 @@ export function MessageAttachments({
   if (!attachments?.length) return null;
   return (
     <div
-      className={`message-attachments flex flex-wrap gap-1.5 ${align === 'end' ? 'justify-end' : ''}`}
+      className={`message-attachments flex flex-wrap gap-2 ${align === 'end' ? 'justify-end' : ''}`}
     >
       {attachments.map((a) => (
         <SentChip key={a.id} a={a} />

@@ -10,7 +10,7 @@ import {
   PersonPlus,
   PersonXmark,
   Persons,
-  Sparkles,
+  PersonWorker,
 } from '@gravity-ui/icons';
 import {
   Chip,
@@ -75,7 +75,7 @@ function StackChips({ repo, stack }: { repo: RepoRef; stack: StackInfo }) {
     ui.go({ name: 'review', pr: prIdFor(repo, number) });
   if (stack.base_pr == null && stack.children.length === 0) return null;
   return (
-    <div className="stack-chips flex flex-wrap items-center gap-1.5 text-xs">
+    <div className="stack-chips flex flex-wrap items-center gap-2 text-xs">
       {stack.base_pr != null && (
         <Btn
           tone="ghost"
@@ -264,11 +264,11 @@ export const Peek = observer(function Peek({ id }: { id: PrId }) {
           {p.title}
         </Typography.Heading>
         {isLinearOn(store) && (
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-2">
             <LinearChips pr={id} />
           </div>
         )}
-        <div className="flex items-center gap-1.5 text-xs text-muted">
+        <div className="flex items-center gap-2 text-xs text-muted">
           <Avatar person={p.author} size={18} /> {mine ? 'you' : p.author.login}{' '}
           · {ago(p.updated_at)} ·{' '}
           <span className="text-success">+{p.additions}</span>{' '}
@@ -362,7 +362,7 @@ export const Peek = observer(function Peek({ id }: { id: PrId }) {
         {host.includes('reviewers') && <ReviewerPicker pr={id} />}
         {mine && openMine.length > 0 && (
           <Btn
-            icon={<Sparkles />}
+            icon={<PersonWorker />}
             onPress={() =>
               openMine.forEach((t) => void delegateTask(store, t.id, 'codex'))
             }
@@ -406,7 +406,7 @@ export const Peek = observer(function Peek({ id }: { id: PrId }) {
         <dt>Opened</dt>
         <dd>{ago(p.created_at ?? p.updated_at)} ago</dd>
         <dt>Checks</dt>
-        <dd className="flex items-center gap-1.5">
+        <dd className="flex items-center gap-2">
           <CheckIcon s={p.checks} />
           {p.checks === 'fail'
             ? 'failed'
@@ -425,7 +425,7 @@ export const Peek = observer(function Peek({ id }: { id: PrId }) {
         {reviewers.length > 0 && (
           <>
             <dt>Reviewers</dt>
-            <dd className="flex flex-wrap gap-1.5">
+            <dd className="flex flex-wrap gap-2">
               {reviewers.map((r) => (
                 <Chip
                   key={r.team ?? r.person.login}

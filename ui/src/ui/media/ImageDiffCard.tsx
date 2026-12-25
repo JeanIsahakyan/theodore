@@ -191,7 +191,7 @@ export function ImageDiffCard({
 
   return (
     <Card className="file image-diff mb-4 gap-0 overflow-hidden p-0">
-      <header className="file-h flex items-center gap-3 border-b border-separator bg-surface px-4 py-2.5 text-sm">
+      <header className="file-h flex items-center gap-3 border-b border-separator bg-surface px-4 py-3 text-sm">
         <FileCode className="size-4 shrink-0 text-muted" />
         <span
           className="min-w-0 truncate font-mono text-[13px]"
@@ -204,7 +204,7 @@ export function ImageDiffCard({
                 {file.old_path}
               </span>
             )}
-            {file.old_path && <span className="px-1.5 text-muted">→</span>}
+            {file.old_path && <span className="px-2 text-muted">→</span>}
             <span className="font-medium">{file.path}</span>
           </span>
         </span>

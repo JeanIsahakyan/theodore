@@ -29,7 +29,7 @@ export function Avatar({
     >
       {person.avatar_url && <HAvatar.Image src={person.avatar_url} />}
       <HAvatar.Fallback
-        className="font-semibold"
+        className="font-medium"
         style={{ fontSize: size * 0.5 }}
       >
         {label[0]?.toUpperCase() ?? '?'}
@@ -73,20 +73,18 @@ export function CheckIcon({ s }: { s: CheckRollup }) {
   if (s === 'pass')
     return (
       <CircleCheckFill
-        className="size-3.5 text-success"
+        className="size-4 text-success"
         aria-label="checks green"
       />
     );
   if (s === 'fail')
     return (
       <CircleXmarkFill
-        className="size-3.5 text-danger"
+        className="size-4 text-danger"
         aria-label="checks failed"
       />
     );
-  return (
-    <Clock className="size-3.5 text-warning" aria-label="checks running" />
-  );
+  return <Clock className="size-4 text-warning" aria-label="checks running" />;
 }
 
 export function Spinner() {
@@ -121,18 +119,13 @@ export function Btn({
   'variant' | 'children'
 > & { children?: ReactNode }) {
   return (
-    <Button
-      size="sm"
-      variant={tone}
-      className={`gap-1.5 ${className}`}
-      {...rest}
-    >
+    <Button size="sm" variant={tone} className={`gap-2 ${className}`} {...rest}>
       {icon}
       {children}
       {kbd && (
         <Kbd
           variant="light"
-          className="ms-0.5 h-4 min-w-4 bg-current/10 px-1 text-[10px] text-current opacity-70"
+          className="ms-0.5 h-4 min-w-4 bg-current/10 px-1 text-[11px] text-current opacity-70"
         >
           {kbd}
         </Kbd>
@@ -219,7 +212,7 @@ export function Empty({
       <span className="grid size-12 place-items-center rounded-full bg-default text-muted [&>svg]:size-5">
         {icon}
       </span>
-      <span className="text-base font-semibold">{title}</span>
+      <span className="text-base font-medium">{title}</span>
       {text && <span className="max-w-sm text-sm text-muted">{text}</span>}
       {action}
     </div>

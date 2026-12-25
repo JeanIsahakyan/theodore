@@ -185,7 +185,7 @@ export function Composer({
           className={
             quiet
               ? 'flex h-auto flex-col gap-2 rounded-3xl py-3 focus-within:border-separator focus-within:ring-0 data-[focus-within=true]:ring-0'
-              : 'flex h-auto flex-col gap-2 rounded-3xl py-2.5'
+              : 'flex h-auto flex-col gap-2 rounded-3xl py-3'
           }
         >
           {strip}
@@ -227,7 +227,7 @@ export function Composer({
               }
             }}
           />
-          <InputGroup.Suffix className="composer-suffix flex w-full items-center gap-1.5 px-2.5 py-0">
+          <InputGroup.Suffix className="composer-suffix flex w-full items-center gap-2 px-3 py-0">
             {attachments && (
               <AttachButton onFiles={attachments.add} isDisabled={disabled} />
             )}
@@ -262,7 +262,7 @@ export function Composer({
                   isDisabled={empty || disabled}
                   onPress={onSendNow}
                 >
-                  <ArrowRightToLine className="send-now-icon size-3.5" />
+                  <ArrowRightToLine className="send-now-icon size-4" />
                   <span className="send-now-label">Send now</span>
                 </Button>
                 <Tooltip.Content>
@@ -298,7 +298,7 @@ export function Composer({
                   className="shrink-0 rounded-full"
                   onPress={onStop}
                 >
-                  <Square className="size-3.5" />
+                  <Square className="size-4" />
                 </Button>
                 <Tooltip.Content>
                   Stop <K>⌘.</K>
@@ -368,7 +368,7 @@ export function ChipMenu<T extends string>({
         variant="tertiary"
         aria-label={ariaLabel}
         isDisabled={isDisabled}
-        className={`gap-1.5 rounded-full px-3 text-xs ${keep ? 'shrink-0' : 'min-w-0 shrink'}`}
+        className={`gap-2 rounded-full px-3 text-xs ${keep ? 'shrink-0' : 'min-w-0 shrink'}`}
       >
         {icon}
         <span className="min-w-0 truncate">{label}</span>

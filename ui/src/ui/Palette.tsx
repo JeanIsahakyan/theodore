@@ -67,7 +67,7 @@ import { refreshProjectTracked } from './project/freshness';
 import { compactNowRule, freshSessionRule } from './space/contextMeter';
 import { sendToSpace } from './space/send';
 import { markSpaceUnseen, spaceSeen } from './space/seen';
-import { Sparkles } from '@gravity-ui/icons';
+import { BookOpen, Comment, PersonWorker } from '@gravity-ui/icons';
 
 export interface Item {
   group?: string;
@@ -151,7 +151,7 @@ export function Palette({
           <input
             ref={input}
             autoFocus
-            className="pal-input w-full border-b border-separator bg-transparent px-4 py-3.5 text-base outline-none placeholder:text-muted"
+            className="pal-input w-full border-b border-separator bg-transparent px-4 py-4 text-base outline-none placeholder:text-muted"
             placeholder={placeholder}
             value={q}
             onChange={(e) => {
@@ -169,7 +169,7 @@ export function Palette({
               e.preventDefault();
             }}
           />
-          <ScrollShadow className="max-h-[52vh] p-1.5" hideScrollBar>
+          <ScrollShadow className="max-h-[52vh] p-2" hideScrollBar>
             <ListBox
               aria-label={title ?? 'Commands'}
               selectionMode="none"
@@ -191,7 +191,7 @@ export function Palette({
                       key={n}
                       id={n}
                       textValue={it.label}
-                      className={`pal-item h-9 min-w-0 gap-2.5 rounded-2xl px-2.5 ${n === i ? 'on bg-default' : ''}`}
+                      className={`pal-item h-9 min-w-0 gap-2 rounded-xl px-3 ${n === i ? 'on bg-default' : ''}`}
                       onHoverStart={() => setI(n)}
                     >
                       <span className="grid w-[18px] shrink-0 place-items-center text-muted">
@@ -256,7 +256,7 @@ export const SnoozeMenu = observer(function SnoozeMenu() {
   return (
     <Palette
       title={`Snooze · ${targetsLabel(store, targets)}`}
-      placeholder="Snooze until…"
+      placeholder="Snooze until"
       digits
       onClose={() => ui.closeModal()}
       items={opts.map((o) => ({
@@ -311,14 +311,14 @@ export const AssignMenu = observer(function AssignMenu() {
   return (
     <Palette
       title={`Assign · ${task.title}`}
-      placeholder="Person or agent…"
+      placeholder="Person or agent"
       digits
       onClose={() => ui.closeModal()}
       items={[
         ...AGENTS.map((a) => ({
           group: 'Agents — fix it in a worktree',
           label: a,
-          icon: <Sparkles className="size-4" />,
+          icon: <PersonWorker className="size-4" />,
           // Same as Delegate: the agent takes the task and starts the fix.
           run: () => void delegateTask(store, task.id, a),
         })),
@@ -400,7 +400,7 @@ export const CommandMenu = observer(function CommandMenu() {
           {
             group: 'This PR',
             label: 'Ask the agent or run a skill',
-            icon: <Sparkles />,
+            icon: <Comment />,
             keys: '/',
             run: press('/'),
           },
@@ -650,7 +650,7 @@ export const CommandMenu = observer(function CommandMenu() {
     {
       group: 'Go to',
       label: 'Skills',
-      icon: <Sparkles />,
+      icon: <BookOpen />,
       keys: 'G K',
       run: () => ui.go({ name: 'skills' }),
     },
@@ -738,7 +738,7 @@ export const CommandMenu = observer(function CommandMenu() {
   return (
     <Palette
       items={items}
-      placeholder="Command or action…"
+      placeholder="Command or action"
       onClose={() => ui.closeModal()}
     />
   );

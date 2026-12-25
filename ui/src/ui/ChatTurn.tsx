@@ -66,7 +66,7 @@ export function ChatLog({
           className="chat-jump absolute bottom-2 left-1/2 z-10 h-7 -translate-x-1/2 gap-1 rounded-full px-3 text-xs shadow-sm"
           onPress={jump}
         >
-          <ArrowDown className="size-3.5" />
+          <ArrowDown className="size-4" />
           Jump to latest
         </Button>
       )}
@@ -146,17 +146,17 @@ export function MessageActions({
     </Tooltip>
   );
   return (
-    <div className="message-actions -ms-1.5 flex items-center gap-0.5">
+    <div className="message-actions -ms-2 flex items-center gap-0.5">
       {act(
         copied ? 'Copied' : 'Copy',
-        copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />,
+        copied ? <Check className="size-4" /> : <Copy className="size-4" />,
         () => {
           void navigator.clipboard?.writeText(text);
           setCopied(true);
           setTimeout(() => setCopied(false), 1500);
         },
       )}
-      {onReport && act('Report this', <Flag className="size-3.5" />, onReport)}
+      {onReport && act('Report this', <Flag className="size-4" />, onReport)}
       {onRetry && (
         <Btn tone="ghost" className="ms-1 h-7 px-2 text-xs" onPress={onRetry}>
           Ask again
@@ -223,12 +223,12 @@ export function UserBubble({
       data-variant="user"
       className={`chat-message msg user flex justify-end ${className}`}
     >
-      <div className="flex max-w-[85%] flex-col items-end gap-1.5">
+      <div className="flex max-w-[85%] flex-col items-end gap-2">
         {badges && (
-          <div className="flex items-center gap-1.5 text-xs">{badges}</div>
+          <div className="flex items-center gap-2 text-xs">{badges}</div>
         )}
         {refs && (
-          <div className="flex max-w-full flex-wrap justify-end gap-1.5">
+          <div className="flex max-w-full flex-wrap justify-end gap-2">
             {refs}
           </div>
         )}
@@ -282,7 +282,7 @@ export function CompactedDivider({
   const label = (
     <>
       {text}
-      {was && <span className="ml-1.5 opacity-70">· {was}</span>}
+      {was && <span className="ml-2 opacity-70">· {was}</span>}
     </>
   );
   return (
@@ -429,7 +429,7 @@ export function ChatMessage({
                 {m.failed}
               </Alert.Description>
               {(onRetryFailed || onReport) && (
-                <div className="mt-2 flex gap-1.5">
+                <div className="mt-2 flex gap-2">
                   {onRetryFailed && (
                     <Button
                       size="sm"
@@ -461,7 +461,7 @@ export function ChatMessage({
                 <Md text={m.text} />
               </div>
             )}
-            {refs && <div className="flex flex-wrap gap-1.5">{refs}</div>}
+            {refs && <div className="flex flex-wrap gap-2">{refs}</div>}
             <MessageAttachments attachments={m.attachments} />
           </>
         )}
@@ -547,7 +547,7 @@ export const ChatLive = observer(function ChatLive({
         {run && tools.length > 0 && (
           <ToolCalls tools={tools} running turn={run} />
         )}
-        <div className="chat-status flex h-5 items-center gap-1.5">
+        <div className="chat-status flex h-5 items-center gap-2">
           <RunIndicator run={run} />
           {timeline && (run != null || since != null) && (
             <LiveTimer run={run} since={since} />

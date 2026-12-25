@@ -7,7 +7,7 @@ import {
   Link,
   Pencil,
   Plus,
-  Sparkles,
+  BookOpen,
   Tray,
   Xmark,
 } from '@gravity-ui/icons';
@@ -49,7 +49,7 @@ function useLabel(r: Route): {
     case 'tasks':
       return { icon: <ListCheck />, title: 'Tasks' };
     case 'skills':
-      return { icon: <Sparkles />, title: 'Skills' };
+      return { icon: <BookOpen />, title: 'Skills' };
     case 'settings':
       return { icon: <Gear />, title: 'Settings' };
     case 'project-settings': {
@@ -275,7 +275,7 @@ const TabItem = observer(function TabItem({
       </span>
       {!!l.drafts && (
         <span
-          className="size-1.5 shrink-0 rounded-full bg-warning"
+          className="size-2 shrink-0 rounded-full bg-warning"
           aria-label={`${l.drafts} pending comments`}
         />
       )}
@@ -288,7 +288,7 @@ const TabItem = observer(function TabItem({
           className="tab-x -me-1 ms-auto size-5 min-w-5 rounded-xl opacity-0 group-hover:opacity-100 group-data-[selected=true]:opacity-100"
           onPress={onClose}
         >
-          <Xmark className="size-3.5" />
+          <Xmark className="size-4" />
         </Button>
       )}
       <Tabs.Indicator />

@@ -107,7 +107,7 @@ export function TerminalToggle({
         className="space-terminal-toggle btn-collapsible"
         onPress={onToggle}
       >
-        <TerminalLine className="size-3.5" />
+        <TerminalLine className="size-4" />
         <span className="btn-label">Terminal</span>
       </Button>
       <Tooltip.Content>Terminal ⌃`</Tooltip.Content>
@@ -159,7 +159,7 @@ export const TerminalDrawer = observer(function TerminalDrawer({
             className="space-terminal-new size-6 min-w-0"
             onPress={openTab}
           >
-            <Plus className="size-3.5" />
+            <Plus className="size-4" />
           </Button>
           <Tooltip.Content>New terminal</Tooltip.Content>
         </Tooltip>
@@ -171,7 +171,7 @@ export const TerminalDrawer = observer(function TerminalDrawer({
           aria-label="Close terminal drawer"
           onPress={onClose}
         >
-          <Xmark className="size-3.5" />
+          <Xmark className="size-4" />
         </Button>
       </div>
       <div className="relative min-h-0 flex-1 bg-background">
@@ -212,7 +212,7 @@ const TerminalTab = observer(function TerminalTab({
     >
       <button
         type="button"
-        className="flex items-center gap-1.5"
+        className="flex items-center gap-2"
         onClick={onSelect}
       >
         <TerminalLine className="size-3" />
@@ -224,7 +224,7 @@ const TerminalTab = observer(function TerminalTab({
         onClick={onClose}
         className="rounded-sm p-0.5 hover:bg-default"
       >
-        <Xmark className="size-2.5" />
+        <Xmark className="size-2" />
       </button>
     </div>
   );

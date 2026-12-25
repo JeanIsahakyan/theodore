@@ -122,7 +122,7 @@ export function SymbolPeek({
             className="size-6 min-w-6"
             onPress={onClose}
           >
-            <Xmark className="size-3.5" />
+            <Xmark className="size-4" />
           </Button>
         </div>
         <Tabs
@@ -184,7 +184,7 @@ export function SymbolPeek({
                           in PR
                         </Chip>
                       ) : (
-                        <ArrowUpRightFromSquare className="size-3.5 text-muted" />
+                        <ArrowUpRightFromSquare className="size-4 text-muted" />
                       )}
                     </span>
                   </button>

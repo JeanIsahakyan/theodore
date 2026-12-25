@@ -117,7 +117,7 @@ export function StageChip({ stage }: { stage: ChildStage }) {
   return (
     <span
       data-stage={stage}
-      className={`turn-space-stage inline-flex shrink-0 items-center gap-1 rounded-full bg-default px-1.5 py-0.5 text-[11px] ${tone}`}
+      className={`turn-space-stage inline-flex shrink-0 items-center gap-1 rounded-full bg-default px-2 py-0.5 text-[11px] ${tone}`}
     >
       {stage === 'running' && <Spinner />}
       {stage === 'merged' && <Check className="size-3" />}
@@ -173,7 +173,7 @@ function MergeDetails({ data }: { data: SpaceToolData }) {
             <li
               key={f.path}
               data-conflict={f.conflict || undefined}
-              className="flex min-w-0 items-center gap-1.5"
+              className="flex min-w-0 items-center gap-2"
             >
               <span className="min-w-0 truncate font-mono text-[11px]">
                 {f.path}
@@ -207,7 +207,7 @@ const Details = observer(function Details({
     (view.tool === 'merge' && view.phase === 'done' && data.result);
   if (!custom) return <ToolDetails step={step} running={running} />;
   return (
-    <div className="turn-tool-details mt-1.5 flex min-w-0 flex-col gap-1.5 ps-5">
+    <div className="turn-tool-details mt-2 flex min-w-0 flex-col gap-2 ps-5">
       {view.tool === 'ask' ? (
         <AskDetails view={view} data={data} />
       ) : (
@@ -271,7 +271,7 @@ export const SpaceToolRow = observer(function SpaceToolRow({
         }}
       >
         <StepIcon busy={view.phase === 'running'}>
-          <Icon className="size-3.5" />
+          <Icon className="size-4" />
         </StepIcon>
         <span className="turn-tool-label shrink-0">
           {view.label}

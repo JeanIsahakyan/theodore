@@ -178,7 +178,7 @@ export function PlanCard({
         className="account-plan-compare self-start"
         onPress={() => openExternal(safeUpgradeUrl(plan.upgrade_url))}
       >
-        Compare plans <ArrowUpRightFromSquare className="size-3.5" />
+        Compare plans <ArrowUpRightFromSquare className="size-4" />
       </Button>
       {error && (
         <span className="account-plan-error text-xs text-danger">{error}</span>

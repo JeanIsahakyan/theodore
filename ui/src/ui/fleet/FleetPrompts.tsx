@@ -170,7 +170,7 @@ function QueueNav({
         isDisabled={index === 0}
         onPress={() => onMove(-1)}
       >
-        <ChevronLeft className="size-3.5" />
+        <ChevronLeft className="size-4" />
       </Button>
       <span className="fleet-prompt-count tabular-nums">
         {index + 1} of {total}
@@ -184,7 +184,7 @@ function QueueNav({
         isDisabled={index === total - 1}
         onPress={() => onMove(1)}
       >
-        <ChevronRight className="size-3.5" />
+        <ChevronRight className="size-4" />
       </Button>
     </div>
   );
@@ -205,7 +205,7 @@ function PromptHead({
         {icon}
       </span>
       <div className="flex min-w-0 flex-col gap-0.5">
-        <Modal.Heading className="text-base font-semibold [overflow-wrap:anywhere]">
+        <Modal.Heading className="text-base font-medium [overflow-wrap:anywhere]">
           {title}
         </Modal.Heading>
         <span className="text-xs text-muted">{sub}</span>
@@ -305,7 +305,7 @@ const ConfirmPrompt = observer(function ConfirmPrompt({
         <Button
           size="sm"
           variant="primary"
-          className="fleet-request-allow gap-1.5"
+          className="fleet-request-allow gap-2"
           isDisabled={busy !== null}
           isPending={busy === 'allow'}
           onPress={() => answer(true)}

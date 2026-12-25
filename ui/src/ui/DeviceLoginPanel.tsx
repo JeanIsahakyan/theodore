@@ -32,7 +32,7 @@ export function DeviceLoginPanel({ state }: { state: DeviceLoginState }) {
     return (
       <div className="flex flex-col gap-3">
         <div className="flex items-center gap-3">
-          <span className="font-mono text-2xl font-semibold tracking-[0.2em]">
+          <span className="font-mono text-2xl font-medium tracking-[0.2em]">
             {device.user_code}
           </span>
           <Button size="sm" variant="ghost" onPress={copyCode}>

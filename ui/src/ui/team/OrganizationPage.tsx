@@ -202,10 +202,10 @@ const CreateTeam = observer(function CreateTeam({
         <Button
           variant="ghost"
           size="sm"
-          className="team-upgrade self-start gap-1.5"
+          className="team-upgrade self-start gap-2"
           onPress={() => openExternal(upgradeUrl)}
         >
-          <ArrowUpRightFromSquare className="size-3.5" />
+          <ArrowUpRightFromSquare className="size-4" />
           Upgrade to Team
         </Button>
       )}

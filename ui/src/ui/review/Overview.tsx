@@ -38,7 +38,7 @@ export const Overview = observer(function Overview({
   return (
     <main className="diff overview min-w-0 overflow-auto bg-surface px-6 pb-20 pt-6">
       <div className="flex max-w-[860px] flex-col gap-5">
-        <div className="flex flex-col gap-1.5">
+        <div className="flex flex-col gap-2">
           <span className="text-sm text-muted">
             {pr.repo.owner}/{pr.repo.name}
             {!branchReview && <> · #{pr.number}</>}
@@ -50,17 +50,17 @@ export const Overview = observer(function Overview({
 
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
           <StatusChip summary={summary} progress={progress} />
-          <span className="flex items-center gap-1.5">
+          <span className="flex items-center gap-2">
             <Avatar person={summary.author} />
             {summary.author.login}
           </span>
-          <span className="flex min-w-0 items-center gap-1.5 font-mono text-xs">
-            <BranchesRight className="size-3.5 shrink-0 text-muted" />
-            <span className="truncate rounded-md bg-default px-1.5 py-0.5">
+          <span className="flex min-w-0 items-center gap-2 font-mono text-xs">
+            <BranchesRight className="size-4 shrink-0 text-muted" />
+            <span className="truncate rounded-md bg-default px-2 py-0.5">
               {summary.head_ref}
             </span>
             <ArrowRight className="size-3 shrink-0 text-muted" />
-            <span className="truncate rounded-md bg-default px-1.5 py-0.5">
+            <span className="truncate rounded-md bg-default px-2 py-0.5">
               {summary.base_ref}
             </span>
           </span>
@@ -87,9 +87,9 @@ export const Overview = observer(function Overview({
                     ? 'success'
                     : 'default'
                 }
-                className="approvals shrink-0 gap-1.5 tabular-nums"
+                className="approvals shrink-0 gap-2 tabular-nums"
               >
-                <CircleCheck className="size-3.5" />
+                <CircleCheck className="size-4" />
                 {summary.required_approvals != null
                   ? `${summary.approvals}/${summary.required_approvals}`
                   : summary.approvals}{' '}
@@ -112,9 +112,9 @@ export const Overview = observer(function Overview({
                 size="sm"
                 variant="soft"
                 color="default"
-                className="shrink-0 gap-1.5 ps-1.5"
+                className="shrink-0 gap-2 ps-2"
               >
-                <Tag className="size-3.5 text-muted" />
+                <Tag className="size-4 text-muted" />
                 <span className="font-medium">{l}</span>
               </Chip>
             ))}

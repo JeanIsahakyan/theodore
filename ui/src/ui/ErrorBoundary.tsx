@@ -27,7 +27,7 @@ export class ErrorBoundary extends Component<Props, State> {
     return (
       <div className="error-screen flex h-full items-center-safe justify-center-safe overflow-auto bg-background p-6 text-foreground">
         <div className="flex w-full max-w-[480px] flex-col gap-4">
-          <h1 className="text-xl font-semibold">Something went wrong</h1>
+          <h1 className="text-xl font-medium">Something went wrong</h1>
           <p className="text-sm text-muted">
             Theodore hit an unexpected error. Reloading usually fixes it.
           </p>

@@ -586,7 +586,7 @@ const ArchivedBanner = observer(function ArchivedBanner({
             void unarchive(store, space).finally(() => setBusy(false));
           }}
         >
-          <ArrowUturnCcwLeft className="size-3.5" />
+          <ArrowUturnCcwLeft className="size-4" />
           Unarchive
         </Button>
       )}
@@ -603,7 +603,7 @@ const ArchivedBanner = observer(function ArchivedBanner({
             );
           }}
         >
-          <ArrowUturnCcwLeft className="size-3.5" />
+          <ArrowUturnCcwLeft className="size-4" />
           {unarchiveWithCopy(subs.length)}
         </Button>
       )}
@@ -681,7 +681,7 @@ const SpaceHeader = observer(function SpaceHeader({
           </span>
         )}
       </div>
-      <div className="ml-auto flex flex-wrap items-center justify-end gap-1.5 [&>button]:shrink-0">
+      <div className="ml-auto flex flex-wrap items-center justify-end gap-2 [&>button]:shrink-0">
         {remote ? (
           // Its worktree, diff, terminal and shipping are on the host:
           // one quiet note instead of buttons that could only fail here.
@@ -805,7 +805,7 @@ const SpaceLocalActions = observer(function SpaceLocalActions({
           aria-label="Open the PR"
           onPress={() => openSpacePr(store, ui, space)}
         >
-          <CodePullRequest className="size-3.5" />
+          <CodePullRequest className="size-4" />
           <span className="btn-label">PR</span>
         </Button>
       )}
@@ -887,7 +887,7 @@ const ShipControls = observer(function ShipControls({
           isPending={busy}
           onPress={() => void ship('push', null)}
         >
-          <ArrowUpFromLine className="size-3.5" />
+          <ArrowUpFromLine className="size-4" />
           <span className="btn-label-narrow">Push</span>
         </Button>
         <Tooltip.Content>
@@ -946,9 +946,9 @@ const ShipControls = observer(function ShipControls({
           onPress={() => start(primary)}
         >
           {local ? (
-            <CodeMerge className="size-3.5" />
+            <CodeMerge className="size-4" />
           ) : (
-            <CodePullRequest className="size-3.5" />
+            <CodePullRequest className="size-4" />
           )}
           {space.shipped?.how === 'pr' ? 'Open PR again' : primary.label}
         </Button>
@@ -958,7 +958,7 @@ const ShipControls = observer(function ShipControls({
           className="w-[380px]"
         >
           <Popover.Dialog className="flex flex-col gap-3 p-4">
-            <Popover.Heading className="text-sm font-semibold">
+            <Popover.Heading className="text-sm font-medium">
               {current.label}
             </Popover.Heading>
             <TextField value={title} onChange={setTitle} autoFocus>
@@ -998,7 +998,7 @@ const ShipControls = observer(function ShipControls({
           aria-label="More ways to ship"
           isDisabled={disabled}
         >
-          <ChevronDown className="size-3.5" />
+          <ChevronDown className="size-4" />
         </Button>
         <Dropdown.Popover placement="bottom end">
           <Dropdown.Menu aria-label="Ship" onAction={() => start(alternate)}>
@@ -1614,7 +1614,7 @@ const SpaceChanges = observer(function SpaceChanges({
   }, [store, space.id, focus, rev]);
   return (
     <>
-      <div className="flex items-center gap-3 border-b border-separator px-5 py-2.5 text-xs text-muted">
+      <div className="flex items-center gap-3 border-b border-separator px-5 py-3 text-xs text-muted">
         <span className="tabular-nums text-foreground">
           {rev ? diffStat(rev.files) : '…'}
         </span>
@@ -1917,13 +1917,13 @@ export const NewSpaceModal = observer(function NewSpaceModal() {
           aria-label="New space"
           className="modal new-space flex w-[680px] max-w-[92vw] flex-col gap-3 p-3"
         >
-          <header className="flex items-center gap-1.5 px-1 text-sm">
+          <header className="flex items-center gap-2 px-1 text-sm">
             {target ? (
               target.projects.length > 1 ? (
                 <ChipMenu
                   ariaLabel="Project"
                   label={remoteProject?.name ?? 'Project'}
-                  icon={<Folder className="size-3.5" />}
+                  icon={<Folder className="size-4" />}
                   items={target.projects.map((p) => ({
                     id: p.id,
                     label: p.name,
@@ -1932,8 +1932,8 @@ export const NewSpaceModal = observer(function NewSpaceModal() {
                   onSelect={setRemoteProjectId}
                 />
               ) : (
-                <span className="flex items-center gap-1.5 px-2 text-xs">
-                  <Folder className="size-3.5 text-muted" />
+                <span className="flex items-center gap-2 px-2 text-xs">
+                  <Folder className="size-4 text-muted" />
                   {remoteProject?.name}
                 </span>
               )
@@ -1941,7 +1941,7 @@ export const NewSpaceModal = observer(function NewSpaceModal() {
               <ChipMenu
                 ariaLabel="Project"
                 label={chosen ? chosen.repo.name : 'Project'}
-                icon={<Folder className="size-3.5" />}
+                icon={<Folder className="size-4" />}
                 items={ready.map((p) => ({
                   id: p.id,
                   label: p.repo.name,
@@ -1951,8 +1951,8 @@ export const NewSpaceModal = observer(function NewSpaceModal() {
                 onSelect={setProject}
               />
             ) : (
-              <span className="flex items-center gap-1.5 px-2 text-xs">
-                <Folder className="size-3.5 text-muted" />
+              <span className="flex items-center gap-2 px-2 text-xs">
+                <Folder className="size-4 text-muted" />
                 {chosen?.repo.name}
               </span>
             )}
@@ -1992,9 +1992,9 @@ export const NewSpaceModal = observer(function NewSpaceModal() {
                     }
                     icon={
                       target && isCloud(target) ? (
-                        <Cloud className="size-3.5" />
+                        <Cloud className="size-4" />
                       ) : (
-                        <Display className="size-3.5" />
+                        <Display className="size-4" />
                       )
                     }
                     items={[
@@ -2077,7 +2077,7 @@ export const NewSpaceModal = observer(function NewSpaceModal() {
                 )}
                 {!target && startKind === 'goal' && chosen?.default_branch && (
                   <span className="flex items-center gap-1 px-2 text-xs text-muted">
-                    <BranchesRight className="size-3.5" />
+                    <BranchesRight className="size-4" />
                     from {chosen.default_branch}
                   </span>
                 )}
@@ -2115,7 +2115,7 @@ export const NewSpaceModal = observer(function NewSpaceModal() {
                 branch or a PR instead.
               </span>
             ) : (
-              <div className="flex flex-wrap items-center gap-1.5 px-2">
+              <div className="flex flex-wrap items-center gap-2 px-2">
                 <TextField
                   value={issueId ? `#${issueId}` : startText}
                   onChange={(v) => {
@@ -2155,7 +2155,7 @@ export const NewSpaceModal = observer(function NewSpaceModal() {
               </div>
             ))}
           {!target && (startKind === 'branch' || startKind === 'pr') && (
-            <div className="flex items-center gap-1.5 px-2">
+            <div className="flex items-center gap-2 px-2">
               <TextField
                 value={startText}
                 onChange={setStartText}

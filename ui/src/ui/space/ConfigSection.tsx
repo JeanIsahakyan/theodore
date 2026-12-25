@@ -9,7 +9,7 @@
  */
 import { useEffect, useState } from 'react';
 
-import { Sparkles, TriangleExclamation, Xmark } from '@gravity-ui/icons';
+import { PersonWorker, TriangleExclamation, Xmark } from '@gravity-ui/icons';
 import { Button, Card, Chip, Typography } from '@heroui/react';
 import { observer } from 'mobx-react-lite';
 import type {
@@ -94,7 +94,7 @@ export const SpaceSetupAssistHint = observer(function SpaceSetupAssistHint({
         isPending={busy}
         onPress={() => void run()}
       >
-        <Sparkles className="size-3.5" />
+        <PersonWorker className="size-4" />
         Set up with agent
       </Button>
       <Button
@@ -204,7 +204,7 @@ export function EffectiveConfigView({ config }: { config: EffectiveConfig }) {
       </ul>
       {config.unknown.length > 0 && (
         <div className="flex items-start gap-2 text-xs text-warning">
-          <TriangleExclamation className="mt-0.5 size-3.5 shrink-0" />
+          <TriangleExclamation className="mt-0.5 size-4 shrink-0" />
           <span>
             Unknown keys (typos, or from a newer version):{' '}
             <span className="font-mono">{config.unknown.join(', ')}</span>

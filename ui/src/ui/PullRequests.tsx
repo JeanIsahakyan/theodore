@@ -167,7 +167,7 @@ export const BranchReviewRow = observer(function BranchReviewRow({
             className="size-6 min-w-6 shrink-0 rounded-xl text-muted opacity-0 group-hover:opacity-100"
             onPress={() => void closeBranchReview(store, id)}
           >
-            <Xmark className="size-3.5" />
+            <Xmark className="size-4" />
           </Button>
           <Tooltip.Content>Close review</Tooltip.Content>
         </Tooltip>
@@ -312,7 +312,7 @@ export const PullRequests = observer(function PullRequests() {
           onSelect={(id) => ui.select(id as PrId)}
           onOpen={(id) => ui.go({ name: 'review', pr: id as PrId })}
           onClose={() => ui.closeListSearch()}
-          placeholder="Search pull requests…"
+          placeholder="Search pull requests"
           reopenToken={ui.listSearchFocusAt}
         />
       )}
