@@ -1047,7 +1047,10 @@ impl Core {
         name: &str,
         kind: Option<CodeSymbolKind>,
     ) -> AppResult<Answer<CodeSymbol>> {
-        self.code_root(scope).await?.find_symbol(name, kind).await
+        code_read(CODE_READ_DEADLINE, async {
+            self.code_root(scope).await?.find_symbol(name, kind).await
+        })
+        .await
     }
 
     /// The symbol and its source text.
@@ -1057,7 +1060,10 @@ impl Core {
         path: &str,
         name: &str,
     ) -> AppResult<(CodeSymbol, String)> {
-        self.code_root(scope).await?.get_symbol(path, name).await
+        code_read(CODE_READ_DEADLINE, async {
+            self.code_root(scope).await?.get_symbol(path, name).await
+        })
+        .await
     }
 
     pub async fn code_definition(
@@ -1066,7 +1072,10 @@ impl Core {
         path: &str,
         at: Position,
     ) -> AppResult<Answer<CodeHit>> {
-        self.code_root(scope).await?.definition(path, at).await
+        code_read(CODE_READ_DEADLINE, async {
+            self.code_root(scope).await?.definition(path, at).await
+        })
+        .await
     }
 
     pub async fn code_references(
@@ -1075,7 +1084,10 @@ impl Core {
         path: &str,
         at: Position,
     ) -> AppResult<Answer<CodeHit>> {
-        self.code_root(scope).await?.references(path, at).await
+        code_read(CODE_READ_DEADLINE, async {
+            self.code_root(scope).await?.references(path, at).await
+        })
+        .await
     }
 
     pub async fn code_diagnostics(
@@ -1083,7 +1095,10 @@ impl Core {
         scope: &CodeScope,
         path: Option<&str>,
     ) -> AppResult<Answer<Diagnostic>> {
-        self.code_root(scope).await?.diagnostics(path).await
+        code_read(CODE_READ_DEADLINE, async {
+            self.code_root(scope).await?.diagnostics(path).await
+        })
+        .await
     }
 
     pub async fn code_status(&self, scope: &CodeScope) -> AppResult<Vec<LanguageStatus>> {
@@ -1153,6 +1168,27 @@ impl Core {
             .await?
             .rename_symbol(path, at, new_name)
             .await
+    }
+}
+
+/// How long a code question may take. The servers and the index have their
+/// own, shorter waits; this is for what has none (git and a text search on
+/// a machine out of memory): one such call once kept an agent waiting for
+/// 17 minutes. Reads only: an edit is never cut off halfway.
+const CODE_READ_DEADLINE: std::time::Duration = std::time::Duration::from_secs(120);
+
+async fn code_read<T>(
+    deadline: std::time::Duration,
+    work: impl std::future::Future<Output = AppResult<T>>,
+) -> AppResult<T> {
+    match tokio::time::timeout(deadline, work).await {
+        Ok(answer) => answer,
+        Err(_) => {
+            tracing::warn!(target: "code_intel", "a code question got no answer in time");
+            Err(AppError::Invalid(
+                "code intelligence is too busy to answer right now: search the text instead".into(),
+            ))
+        }
     }
 }
 
@@ -1574,6 +1610,15 @@ pub(crate) fn same_path(a: &Path, b: &Path) -> bool {
 mod tests {
     use super::*;
     use theodore_ports::Range;
+
+    #[tokio::test]
+    async fn a_code_question_that_never_ends_is_refused_with_a_way_out() {
+        let short = std::time::Duration::from_millis(10);
+        let stuck = code_read::<()>(short, std::future::pending()).await;
+        assert!(matches!(stuck, Err(AppError::Invalid(m)) if m.contains("search the text")));
+        let long = std::time::Duration::from_secs(30);
+        assert_eq!(code_read(long, async { Ok(7) }).await.unwrap(), 7);
+    }
 
     fn pos(line: u32, col: u32) -> Position {
         Position { line, col }

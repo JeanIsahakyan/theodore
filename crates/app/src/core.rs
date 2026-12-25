@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use theodore_contract::{Ephemeral, SyncFrame, models};
 use theodore_domain::{PrId, PrRef, PrSummary, Revision, Sha};
-use theodore_ports::{NewAction, StoreResult, SyncAction};
+use theodore_ports::{NewAction, Store, StoreResult, SyncAction, SyncActionCode};
 use tokio::sync::{Mutex, Notify, RwLock, broadcast};
 use tokio_util::sync::CancellationToken;
 
@@ -209,6 +209,54 @@ pub struct Receivers {
 
 #[derive(Clone)]
 pub struct Core(pub(crate) Arc<Inner>);
+
+/// `actions` without the full PR rows that say what the store already does.
+/// Every refresh rewrites each PR it finds: most have not changed, and each
+/// such write filled the sync log and woke every reader for nothing.
+///
+/// The host knows nothing of `stack` (`refresh_stacks` computes it from the
+/// stored rows and patches what changed), so a rewrite keeps the stored one.
+fn drop_unchanged_prs(store: &dyn Store, actions: Vec<NewAction>) -> StoreResult<Vec<NewAction>> {
+    let mut touched = std::collections::HashSet::new();
+    let mut kept = Vec::with_capacity(actions.len());
+    for mut action in actions {
+        // Written earlier in this batch: the stored row is not what it meets.
+        let first = touched.insert((action.model.clone(), action.model_id.clone()));
+        let refresh = action.action == SyncActionCode::U
+            && (action.model == models::PR || action.model == models::PR_DETAIL);
+        if first
+            && refresh
+            && let Some(data) = action.data.as_mut()
+            && let Some(row) = store.get(&action.model, &action.model_id)?
+        {
+            if action.model == models::PR
+                && data.get("stack").is_none_or(serde_json::Value::is_null)
+                && let Some(stack) = row.data.get("stack").filter(|v| !v.is_null())
+            {
+                data["stack"] = stack.clone();
+            }
+            if same_fields(data, &row.data) {
+                continue;
+            }
+        }
+        kept.push(action);
+    }
+    Ok(kept)
+}
+
+/// Equal, with a null field the same as a missing one (a merge patch
+/// removes the key it sets to null).
+fn same_fields(a: &serde_json::Value, b: &serde_json::Value) -> bool {
+    let (Some(a), Some(b)) = (a.as_object(), b.as_object()) else {
+        return a == b;
+    };
+    let covers = |x: &serde_json::Map<String, serde_json::Value>,
+                  y: &serde_json::Map<String, serde_json::Value>| {
+        x.iter()
+            .all(|(k, v)| y.get(k).unwrap_or(&serde_json::Value::Null) == v)
+    };
+    covers(a, b) && covers(b, a)
+}
 
 impl Core {
     /// Starts the core: an initial `last_sync_id` read from the store, and
@@ -590,9 +638,18 @@ impl Core {
         }
         let _guard = self.0.apply_lock.lock().await;
         let store = self.0.deps.store.clone();
-        let applied = tokio::task::spawn_blocking(move || store.apply(actions))
-            .await
-            .map_err(|e| theodore_ports::StoreError::Db(e.to_string()))??;
+        let applied = tokio::task::spawn_blocking(move || {
+            let actions = drop_unchanged_prs(store.as_ref(), actions)?;
+            if actions.is_empty() {
+                return Ok(Vec::new());
+            }
+            store.apply(actions)
+        })
+        .await
+        .map_err(|e| theodore_ports::StoreError::Db(e.to_string()))??;
+        if applied.is_empty() {
+            return Ok(applied);
+        }
         self.publish(&applied);
         Ok(applied)
     }
