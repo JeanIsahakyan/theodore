@@ -306,6 +306,7 @@ export const mockMirrors: Record<string, SpaceMirror> = {
       ],
       build_mode: 'edit',
       question: null,
+      context: { used: 158_000, window: 200_000, at: T0 + 90_000 },
       created_at: T0,
       updated_at: T0 + 90_000,
     },
@@ -377,7 +378,26 @@ export const mockMirrors: Record<string, SpaceMirror> = {
     subSpaces: {},
   },
   'sp-running': {
-    space: null,
+    space: {
+      id: 'sp-running',
+      name: 'speed-build',
+      goal: 'Speed up the build',
+      title: 'Speed up the build',
+      branch: 'agent/speed-build',
+      base_sha: 'a1b2c3',
+      head_sha: 'a1b2c3',
+      status: 'running',
+      agent: 'claude',
+      mode: 'run',
+      turns: 1,
+      run: null,
+      turn_log: [],
+      build_mode: 'run',
+      question: null,
+      context: { used: 62_000, window: 200_000, at: T0 + 60_000 },
+      created_at: T0,
+      updated_at: T0 + 60_000,
+    },
     messages: {
       r1: msg({
         id: 'r1',
@@ -465,6 +485,7 @@ export const mockSubSpaceReads: Record<string, SubSpaceRead> = {
       { label: 'Fix the imports', state: 'pending' },
     ],
     progressNote: null,
+    context: { used: 182_000, window: 200_000, at: T0 + 40_000 },
     messages: [
       {
         from: 'space:sp-running',

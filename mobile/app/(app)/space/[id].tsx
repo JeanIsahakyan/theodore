@@ -112,7 +112,6 @@ import type {
 import type {
   BlobRef,
   FleetMode,
-  MirroredSubSpace,
   QueuedMessageAction,
 } from '../../../src/gen/fleet';
 import { useServices } from '../../../src/services';
@@ -170,7 +169,6 @@ import {
   spaceTitle,
 } from '../../../src/ui/logic';
 import { contextMeter, longMessageWarning } from '../../../src/ui/contextMeter';
-import { ContextMeterChip } from '../../../src/ui/ContextMeterChip';
 import {
   approving,
   isPendingId,
@@ -198,7 +196,15 @@ import { planStore, secretAskOf } from '../../../src/ui/secretRules';
 import { SecretWarning } from '../../../src/ui/SecretWarning';
 import { PrChip, SourceBadge } from '../../../src/ui/SourceBadge';
 import { prChipUrl, sourceBadge } from '../../../src/ui/source';
-import { SubSpaces } from '../../../src/ui/SubSpaces';
+import {
+  useRegisterContextMeter,
+  useRegisterSpaceTree,
+} from '../../../src/state/spaceTree';
+import {
+  hasSubSpaces,
+  rootState,
+  type TreeSource,
+} from '../../../src/ui/spaceTree';
 import {
   LiveReply,
   MessageRow,
@@ -282,16 +288,8 @@ function Line({ line }: { line: SpaceLine }) {
 }
 
 /** Where it runs and how, at the top of the chat; the "Merged #N" chip, the
- *  space's error, its sub-spaces. */
-function Details({
-  space,
-  subs,
-  chip,
-}: {
-  space: SpaceView;
-  subs: Readonly<Record<string, MirroredSubSpace>> | undefined;
-  chip?: ReactNode;
-}) {
+ *  space's error. Its sub-spaces are in the right drawer. */
+function Details({ space, chip }: { space: SpaceView; chip?: ReactNode }) {
   const p = usePalette();
   const where = [
     space.projectName,
@@ -308,7 +306,6 @@ function Details({
       </Text>
       {chip}
       {space.error ? <Notice tone="danger">{space.error}</Notice> : null}
-      {subs ? <SubSpaces root={space.space} subs={subs} /> : null}
     </View>
   );
 }
@@ -581,6 +578,28 @@ function LiveSpaceScreen({ id }: { id: string }) {
     queued: (chat ? chat.queued.length : 0) + queuedCount(shown),
   };
   const activity = useActivityStrip(stripProps);
+  // The header's ring and the right drawer's tree (docs/mobile.md
+  // "Sub-space drawer").
+  const context = mirror?.space?.context;
+  const meter = useMemo(() => contextMeter(context), [context]);
+  useRegisterContextMeter(meter);
+  const subs = mirror?.subSpaces;
+  const tree = useMemo<TreeSource | null>(
+    () =>
+      space && subs && hasSubSpaces(subs)
+        ? {
+            root: space.space,
+            rootTitle: spaceTitle(space),
+            rootState: rootState(space.status),
+            current: space.space,
+            openFrom: space.space,
+            rootPath: String(spaceHref(space.space)),
+            subs,
+          }
+        : null,
+    [space, subs],
+  );
+  useRegisterSpaceTree(tree);
 
   if (!space) {
     // The web app's /space/<id> from a space link carries the space's id
@@ -866,10 +885,8 @@ function LiveSpaceScreen({ id }: { id: string }) {
       </Text>
     );
 
-  const meter = contextMeter(mirror?.space?.context);
   const longWarning = longMessageWarning(text, meter);
   const notes = [
-    meter ? <ContextMeterChip key="context" meter={meter} /> : null,
     longWarning && meter ? (
       <Text
         key="long-message"
@@ -979,7 +996,6 @@ function LiveSpaceScreen({ id }: { id: string }) {
   const details = (
     <Details
       space={space}
-      subs={mirror?.subSpaces}
       chip={
         sourceChips || chip ? (
           <>

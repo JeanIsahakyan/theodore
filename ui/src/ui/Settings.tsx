@@ -270,6 +270,17 @@ export function isUserMcpAllowed(
   return settingValue(store, 'user', USER_MCP_KEY) !== false;
 }
 
+/** `report.agent_auto`, `user` scope, default `true`: an agent's
+ *  `report_problem` files the GitHub issue itself. Off: it opens the report
+ *  window for the user to review and send. */
+export const REPORT_AGENT_AUTO_KEY = 'report.agent_auto';
+
+export function isReportAgentAuto(
+  store: ReturnType<typeof useRootStore>,
+): boolean {
+  return settingValue(store, 'user', REPORT_AGENT_AUTO_KEY) !== false;
+}
+
 /** A host connected by a pasted token (GitLab, Bitbucket): no device-flow
  *  login, and not the primary host `host_status` reports on. */
 const TokenHostSection = observer(function TokenHostSection({
@@ -772,6 +783,35 @@ const AgentsPage = observer(function AgentsPage() {
             aria-label="Allow my Claude MCP servers in spaces"
             isSelected={isUserMcpAllowed(store)}
             onChange={(v) => setSetting(store, 'user', USER_MCP_KEY, v)}
+          >
+            <Switch.Content>
+              <Switch.Control>
+                <Switch.Thumb />
+              </Switch.Control>
+            </Switch.Content>
+          </Switch>
+        </Card>
+        <Card
+          variant="secondary"
+          className="set-row flex-row items-center gap-4 px-4 py-3"
+        >
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <span className="text-sm font-medium">
+              Let agents report problems directly
+            </span>
+            <span className="text-xs text-muted">
+              When an agent reports a problem with Theodore, the public GitHub
+              issue is filed as you right away, with redacted context, and you
+              get a link. Off: you review each report first.
+            </span>
+          </div>
+          <Switch
+            size="sm"
+            aria-label="Let agents report problems directly"
+            isSelected={isReportAgentAuto(store)}
+            onChange={(v) =>
+              setSetting(store, 'user', REPORT_AGENT_AUTO_KEY, v)
+            }
           >
             <Switch.Content>
               <Switch.Control>

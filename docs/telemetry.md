@@ -317,6 +317,7 @@ the file included.
 | `log.level` | `THEODORE_LOG` | `info` by default; a level or `tracing` directives (`info,theodore_app=debug`); the env wins |
 | — | `THEODORE_LOG_STDERR` | mirror the log to stderr outside debug builds |
 | `report.github_repo` | `THEODORE_FEEDBACK_REPO` (build time only) | where "Report a problem" opens issues, `owner/name`; default `JeanIsahakyan/theodore`; the setting wins |
+| `report.agent_auto` | — | `user` scope, bool, default `true`: an agent's `report_problem` files the issue itself; `false`: it opens the review window |
 
 Each sink resolves from the first source that sets it — env, then setting, then compiled in
 (`option_env!` of the same `THEODORE_*` names; the release workflow passes repository variables
@@ -585,9 +586,16 @@ whole app. Three ways in, one path:
 
 ```text
 "Report this" under a reply ─┐
-/report <what went wrong>  ──┼─▶ draft_report ─▶ ReportDraft (memory) ─▶ report_draft event
-agent ─▶ report_problem (MCP)┘        nothing sent                      └─▶ the dialog, prefilled
+/report <what went wrong>  ──┴─▶ draft_report ─▶ ReportDraft (memory) ─▶ report_draft event
+                                    nothing sent                          └─▶ the dialog, prefilled
 dialog ─▶ preview_issue / submit_issue { context: <draft id> } ─▶ the conversation, read now
+
+agent ─▶ report_problem (MCP) ─▶ report.agent_auto on (default)
+           │                       limits ─▶ draft (redacted, memory) ─▶ the same body as Send
+           │                       ─▶ an open issue, same problem?  yes ─▶ comment on it
+           │                                                        no  ─▶ new issue (label from-app)
+           │                       ─▶ #N + link back to the agent; toast "Open" for you
+           └─ report.agent_auto off, or no tracker (sandbox, fixtures) ─▶ draft_report: the dialog
 ```
 
 - **"Report this"** sits under every stored agent reply (next to Retry on a failed one; not on
@@ -596,17 +604,28 @@ dialog ─▶ preview_issue / submit_issue { context: <draft id> } ─▶ the co
   `report` still does).
 - **`report_problem { title, description, scope, include_logs }`** is a tool on Theodore's MCP
   server for chats only: a space turn (`space-tools`) or an AI panel question (`review-tools`
-  with an `ask:` run); skill and fix runs never see it. The agent drafts — the dialog opens with
-  its title and comment and says "drafted by the agent" — and is told it cannot send. Only the
-  dialog's **Open issue** posts. Against a prompt injection that tells the agent to report:
+  with an `ask:` run); skill and fix runs never see it. **It files the issue itself**: the
+  same `submit_issue` body (app info, the conversation, that run's redacted logs), posted
+  publicly with your GitHub token, and returns `{ number, url, existing }` for the agent to tell
+  you. Title and description are required. **A toast** (`report_update`: "Your agent reported
+  the problem: #N", **Open**; a system notification when the window is in the background) shows
+  the link, and the issue lands in **My reports**. Setting **`report.agent_auto`** (Settings →
+  "Let agents report problems directly", `user` scope, default on): off brings back the review
+  window — the agent drafts, the dialog opens with its title and comment ("drafted by the
+  agent"), the agent is told it cannot send, and only **Open issue** posts. The window is also
+  what a run without a tracker (sandbox, fixtures) gets. Against a prompt injection that tells
+  the agent to report:
 
   | Guard | How |
   |---|---|
-  | One window per turn | a run drafts once; a second call is refused (the last 256 runs remembered) |
-  | Never over your window | with any dialog open, the agent's draft waits: a toast offers it now (**Review**), and it opens by itself when that dialog closes, however it closes — never lost with the toast. Several wait in turn |
-  | No secrets in its text | title and comment redacted (`Redactor::text`) before the form shows them |
+  | One report per turn | a run reports once; a second call is refused (the last 256 runs remembered). A refused call (no title or comment, daily limit) doesn't spend it; a failed filing does |
+  | A daily limit | at most 5 filed (or added) per chat per rolling day (`MAX_FILED_PER_DAY`), in memory: a restart resets it |
+  | No duplicates | before posting, open issues are searched: an error code (`app.start_failed`) in the report's title or comment, else the title's words, in `in:title,body` / `in:title`. A hit whose title or body names the code, or shares 60% of the title words, gets the report as a comment (`Seen again — …`, the same body) instead of a new issue, and the agent is told it was already reported. Nothing is merged or closed. The window's own Send never does this |
+  | Nothing partial | the search, the redaction and the body come first; the one write (the issue or the comment) is last. A failed search, an over-long body or a network error returns `nothing was filed: …` to the agent and posts nothing |
+  | No secrets in its text | title and comment redacted (`Redactor::text`) and stored secrets masked (`••••$NAME`) before they reach the body, like the conversation and the logs |
   | No pings | its comment's `@login`, `#12`, `owner/repo#12`, `GH-12` and issue links become inline code |
   | Bounded | title 256 chars, comment 20,000 |
+  | Never over your window | in the review mode, with any dialog open the draft waits: a toast offers it now (**Review**), and it opens by itself when that dialog closes. Several wait in turn |
 - **Scope**: `turn` (default) — your message as the agent got it (a `/skill` expanded, attached
   files listed by path), the reply, its tool calls one line each (folded), the error; `message`
   — that message alone; `space` / `review` — the conversation's header only, no message text.

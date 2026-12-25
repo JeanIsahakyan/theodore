@@ -354,13 +354,57 @@ impl From<ReportProblemParams> for crate::backend::ReportRequest {
 
 #[derive(Debug, Serialize)]
 pub struct ReportProblemResult {
-    pub draft: String,
-    /// What happens next, for the agent to tell the user.
-    pub note: &'static str,
+    /// The issue's number, once filed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub number: Option<u64>,
+    /// The issue's link, once filed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    /// The issue was already open (the same problem): this report was added
+    /// to it as a comment.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub existing: Option<bool>,
+    /// The review-window draft's id, with the setting off.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub draft: Option<String>,
+    /// What happened, for the agent to tell the user.
+    pub note: String,
 }
 
-/// Said back to the agent: it drafted, the user decides.
-pub const REPORT_NOTE: &str = "The report window is open with your draft. The user reviews it, sees exactly what will be posted, and sends it or not; you cannot send it. Tell the user it is waiting for them.";
+impl From<crate::backend::ReportOutcome> for ReportProblemResult {
+    fn from(o: crate::backend::ReportOutcome) -> Self {
+        use crate::backend::ReportOutcome as O;
+        match o {
+            O::Drafted { draft } => Self {
+                number: None,
+                url: None,
+                existing: None,
+                draft: Some(draft),
+                note: REPORT_DRAFT_NOTE.into(),
+            },
+            O::Filed {
+                number,
+                url,
+                existing,
+            } => Self {
+                note: if existing {
+                    format!(
+                        "This problem was already reported: your report was added as a comment on the open issue #{number} ({url}). Tell the user, with the link."
+                    )
+                } else {
+                    format!("The issue is filed: #{number} ({url}). Tell the user, with the link.")
+                },
+                number: Some(number),
+                url: Some(url),
+                existing: Some(existing),
+                draft: None,
+            },
+        }
+    }
+}
+
+/// Said back to the agent when the user's setting asks to review first.
+pub const REPORT_DRAFT_NOTE: &str = "The report window is open with your draft. The user reviews it, sees exactly what will be posted, and sends it or not; you cannot send it. Tell the user it is waiting for them.";
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct ReadLogsParams {
