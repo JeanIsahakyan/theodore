@@ -256,7 +256,7 @@ export const SnoozeMenu = observer(function SnoozeMenu() {
   return (
     <Palette
       title={`Snooze · ${targetsLabel(store, targets)}`}
-      placeholder="Snooze until…"
+      placeholder="Snooze until"
       digits
       onClose={() => ui.closeModal()}
       items={opts.map((o) => ({
@@ -311,7 +311,7 @@ export const AssignMenu = observer(function AssignMenu() {
   return (
     <Palette
       title={`Assign · ${task.title}`}
-      placeholder="Person or agent…"
+      placeholder="Person or agent"
       digits
       onClose={() => ui.closeModal()}
       items={[
@@ -738,7 +738,7 @@ export const CommandMenu = observer(function CommandMenu() {
   return (
     <Palette
       items={items}
-      placeholder="Command or action…"
+      placeholder="Command or action"
       onClose={() => ui.closeModal()}
     />
   );

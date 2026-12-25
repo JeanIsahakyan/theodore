@@ -154,7 +154,7 @@ export function QuestionCard({
             >
               <Input
                 className="text-sm"
-                placeholder="Other…"
+                placeholder="Other"
                 onKeyDown={(e) => e.key === 'Enter' && send()}
               />
             </TextField>

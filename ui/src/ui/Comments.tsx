@@ -625,7 +625,7 @@ export const ThreadView = observer(function ThreadView({
             rows={1}
             fullWidth
             value={text}
-            placeholder="Reply…"
+            placeholder="Reply"
             className="min-w-0 flex-1 font-sans text-xs"
             onChange={(e) => {
               setText(e.target.value);

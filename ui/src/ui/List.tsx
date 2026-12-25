@@ -1142,7 +1142,7 @@ export const Inbox = observer(function Inbox() {
           onSelect={(id) => ui.select(id as PrId)}
           onOpen={(id) => ui.go({ name: 'review', pr: id as PrId })}
           onClose={() => ui.closeListSearch()}
-          placeholder="Search inbox…"
+          placeholder="Search inbox"
           reopenToken={ui.listSearchFocusAt}
         />
       )}

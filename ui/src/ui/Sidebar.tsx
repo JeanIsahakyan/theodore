@@ -758,7 +758,7 @@ export const Sidebar = observer(function Sidebar() {
               ui.closeListSearch();
             }}
             onClose={() => ui.closeListSearch()}
-            placeholder="Search spaces…"
+            placeholder="Search spaces"
             reopenToken={ui.listSearchFocusAt}
           />
           <div className="flex min-h-0 flex-col overflow-auto px-2 pb-2">

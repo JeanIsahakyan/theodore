@@ -96,7 +96,7 @@ export function FleetQuestionCard({
             >
               <Input
                 className="text-sm"
-                placeholder="Other…"
+                placeholder="Other"
                 onKeyDown={(e) => e.key === 'Enter' && send()}
               />
             </TextField>

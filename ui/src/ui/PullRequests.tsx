@@ -312,7 +312,7 @@ export const PullRequests = observer(function PullRequests() {
           onSelect={(id) => ui.select(id as PrId)}
           onOpen={(id) => ui.go({ name: 'review', pr: id as PrId })}
           onClose={() => ui.closeListSearch()}
-          placeholder="Search pull requests…"
+          placeholder="Search pull requests"
           reopenToken={ui.listSearchFocusAt}
         />
       )}

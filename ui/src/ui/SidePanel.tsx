@@ -1526,7 +1526,7 @@ function ThreadCardInner({ pr, thread }: { pr: PrId; thread: Thread }) {
           >
             <InputGroup fullWidth className="rounded-xl">
               <InputGroup.Input
-                placeholder="Reply…"
+                placeholder="Reply"
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && !e.shiftKey) {
                     e.preventDefault();

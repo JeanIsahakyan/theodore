@@ -443,7 +443,7 @@ export const SkillsPage = observer(function SkillsPage() {
       <ViewHeader title="Skills" count={skills?.length}>
         <TextField aria-label="Search skills" value={q} onChange={setQ}>
           <InputGroup className="w-56 rounded-xl">
-            <InputGroup.Input placeholder="Search skills…" />
+            <InputGroup.Input placeholder="Search skills" />
           </InputGroup>
         </TextField>
         <Button
