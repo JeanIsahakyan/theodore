@@ -20,7 +20,8 @@ import {
   ListCheck,
   Pencil,
   Plus,
-  Sparkles,
+  Comment,
+  PersonWorker,
   Xmark,
 } from '@gravity-ui/icons';
 import {
@@ -154,7 +155,7 @@ export const SidePanel = observer(function SidePanel({ pr }: { pr: PrId }) {
         <Tabs.ListContainer className="mx-4 my-3">
           <Tabs.List aria-label="Review panel" className="w-full">
             <Tabs.Tab id="ai" className="gap-1.5">
-              <Sparkles className="size-4" />
+              <Comment className="size-4" />
               AI
               <CountChip n={open} />
               <Tabs.Indicator />
@@ -437,7 +438,7 @@ const SkillRunView = observer(function SkillRunView({
             </>
           ) : (
             <span className="inline-flex items-center gap-2">
-              <Sparkles className="size-4 shrink-0 animate-pulse text-accent" />
+              <PersonWorker className="size-4 shrink-0 text-muted" />
               <span className="shimmer-text">
                 Running /{r.skill} on {r.agents.join(' + ')}
               </span>
@@ -662,7 +663,7 @@ const FindingCard = observer(function FindingCard({
             </Btn>
             <Btn
               tone="ghost"
-              icon={<Sparkles />}
+              icon={<Comment />}
               onPress={() =>
                 void ask(store, {
                   pr,
@@ -969,7 +970,7 @@ const AiLog = observer(function AiLog({
     return (
       <ChatLog>
         <ChatEmpty
-          icon={<Sparkles />}
+          icon={<Comment />}
           title="Ask about this PR"
           hint="The agent works in a worktree and sees the whole repo."
         >

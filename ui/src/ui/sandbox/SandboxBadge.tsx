@@ -13,7 +13,7 @@ export const SandboxBadge = observer(function SandboxBadge() {
     <Tooltip>
       <Tooltip.Trigger
         aria-label={badge.tooltip}
-        className="sandbox-badge shrink-0 cursor-default rounded-full bg-warning px-2 py-0.5 text-[10px] font-bold tracking-wider text-warning-foreground"
+        className="sandbox-badge shrink-0 cursor-default rounded-full bg-warning px-2 py-0.5 text-[11px] font-medium text-warning-foreground"
       >
         {badge.label}
       </Tooltip.Trigger>

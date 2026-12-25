@@ -958,7 +958,7 @@ const ShipControls = observer(function ShipControls({
           className="w-[380px]"
         >
           <Popover.Dialog className="flex flex-col gap-3 p-4">
-            <Popover.Heading className="text-sm font-semibold">
+            <Popover.Heading className="text-sm font-medium">
               {current.label}
             </Popover.Heading>
             <TextField value={title} onChange={setTitle} autoFocus>

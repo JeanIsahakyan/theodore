@@ -5,7 +5,7 @@ import {
   CircleCheckFill,
   Lock,
   LogoGithub,
-  Sparkles,
+  CircleInfo,
   Terminal,
 } from '@gravity-ui/icons';
 import {
@@ -197,7 +197,7 @@ export const Onboarding = observer(function Onboarding() {
         <div className="flex flex-col gap-4 px-8 pb-6 pt-8">
           <div className="flex items-center gap-2.5">
             <WelcomeLogo size={28} />
-            <span className="font-semibold">Theodore</span>
+            <span className="font-medium">Theodore</span>
             <span className="flex-1" />
             <span className="text-xs text-muted">
               Step {step + 1} of {steps.length}
@@ -246,7 +246,7 @@ export const Onboarding = observer(function Onboarding() {
           {/* The sign-in is its own first step: no pitch above it. */}
           {stepsKnown && step === 0 && id !== 'account' && (
             <div className="onb-welcome flex flex-col gap-0.5 pb-2">
-              <span className="text-lg font-semibold">
+              <span className="text-lg font-medium">
                 Review pull requests by meaning, not by file order.
               </span>
               <span className="text-sm text-muted">
@@ -464,7 +464,7 @@ export const Onboarding = observer(function Onboarding() {
               </div>
               <Alert status="accent">
                 <Alert.Indicator>
-                  <Sparkles className="size-4" />
+                  <CircleInfo className="size-4" />
                 </Alert.Indicator>
                 <Alert.Content>
                   <Alert.Description>

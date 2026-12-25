@@ -67,7 +67,7 @@ import { refreshProjectTracked } from './project/freshness';
 import { compactNowRule, freshSessionRule } from './space/contextMeter';
 import { sendToSpace } from './space/send';
 import { markSpaceUnseen, spaceSeen } from './space/seen';
-import { Sparkles } from '@gravity-ui/icons';
+import { BookOpen, Comment, PersonWorker } from '@gravity-ui/icons';
 
 export interface Item {
   group?: string;
@@ -318,7 +318,7 @@ export const AssignMenu = observer(function AssignMenu() {
         ...AGENTS.map((a) => ({
           group: 'Agents — fix it in a worktree',
           label: a,
-          icon: <Sparkles className="size-4" />,
+          icon: <PersonWorker className="size-4" />,
           // Same as Delegate: the agent takes the task and starts the fix.
           run: () => void delegateTask(store, task.id, a),
         })),
@@ -400,7 +400,7 @@ export const CommandMenu = observer(function CommandMenu() {
           {
             group: 'This PR',
             label: 'Ask the agent or run a skill',
-            icon: <Sparkles />,
+            icon: <Comment />,
             keys: '/',
             run: press('/'),
           },
@@ -650,7 +650,7 @@ export const CommandMenu = observer(function CommandMenu() {
     {
       group: 'Go to',
       label: 'Skills',
-      icon: <Sparkles />,
+      icon: <BookOpen />,
       keys: 'G K',
       run: () => ui.go({ name: 'skills' }),
     },

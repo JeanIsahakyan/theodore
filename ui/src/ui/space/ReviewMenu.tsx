@@ -8,7 +8,7 @@
  * writing agent stays idle while "Reviewing…" shows here.
  */
 import { useEffect, useState } from 'react';
-import { ChevronDown, Eye, Sparkles } from '@gravity-ui/icons';
+import { ChevronDown, Eye, Play } from '@gravity-ui/icons';
 import { Button, Popover } from '@heroui/react';
 import { observer } from 'mobx-react-lite';
 import type { AgentId, Space } from '../../gen/contract';
@@ -120,7 +120,7 @@ export const ReviewMenu = observer(function ReviewMenu({
         </Button>
         <Popover.Content placement="bottom end" offset={8} className="w-80">
           <Popover.Dialog className="flex flex-col gap-3 p-4">
-            <Popover.Heading className="text-sm font-semibold">
+            <Popover.Heading className="text-sm font-medium">
               Review with agent
             </Popover.Heading>
             <span className="text-xs text-muted">
@@ -136,7 +136,7 @@ export const ReviewMenu = observer(function ReviewMenu({
             <div className="flex justify-end">
               <Btn
                 tone="primary"
-                icon={<Sparkles className="size-3.5" />}
+                icon={<Play className="size-3.5" />}
                 isDisabled={!agent || reviewing}
                 isPending={starting}
                 onPress={() => void runWithAgent()}

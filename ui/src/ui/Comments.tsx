@@ -799,7 +799,7 @@ function ComposerInner({
             : anchor.line}
         </span>
         <span>
-          <Kbd className="text-[10px]">⇧</Kbd> + click{' '}
+          <Kbd className="text-[11px]">⇧</Kbd> + click{' '}
           <Plus className="inline size-3" /> on another line —{' '}
           {anchor.start_line != null ? 'extend' : 'range'}
         </span>

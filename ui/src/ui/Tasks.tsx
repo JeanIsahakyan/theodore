@@ -13,7 +13,7 @@ import {
   ArrowUturnCcwLeft,
   Check,
   ListCheck,
-  Sparkles,
+  PersonWorker,
 } from '@gravity-ui/icons';
 import type { AgentId, Task, TaskStatus } from '../gen/contract';
 import { decideTask, delegateTask } from '../actions';
@@ -254,7 +254,7 @@ export const TaskRow = observer(function TaskRow({
         {t.status === 'todo' && (
           <Dropdown>
             <Button size="sm" variant="tertiary" className="gap-1.5">
-              <Sparkles className="size-3.5" />
+              <PersonWorker className="size-3.5" />
               Delegate
             </Button>
             <Dropdown.Popover placement="bottom end">

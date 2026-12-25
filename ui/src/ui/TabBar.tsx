@@ -7,7 +7,7 @@ import {
   Link,
   Pencil,
   Plus,
-  Sparkles,
+  BookOpen,
   Tray,
   Xmark,
 } from '@gravity-ui/icons';
@@ -49,7 +49,7 @@ function useLabel(r: Route): {
     case 'tasks':
       return { icon: <ListCheck />, title: 'Tasks' };
     case 'skills':
-      return { icon: <Sparkles />, title: 'Skills' };
+      return { icon: <BookOpen />, title: 'Skills' };
     case 'settings':
       return { icon: <Gear />, title: 'Settings' };
     case 'project-settings': {

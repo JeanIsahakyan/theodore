@@ -10,7 +10,7 @@ import {
   PersonPlus,
   PersonXmark,
   Persons,
-  Sparkles,
+  PersonWorker,
 } from '@gravity-ui/icons';
 import {
   Chip,
@@ -362,7 +362,7 @@ export const Peek = observer(function Peek({ id }: { id: PrId }) {
         {host.includes('reviewers') && <ReviewerPicker pr={id} />}
         {mine && openMine.length > 0 && (
           <Btn
-            icon={<Sparkles />}
+            icon={<PersonWorker />}
             onPress={() =>
               openMine.forEach((t) => void delegateTask(store, t.id, 'codex'))
             }

@@ -29,7 +29,7 @@ export const NewTab = observer(function NewTab({ route }: { route: Route }) {
   return (
     <div className="flex flex-1 flex-col items-center overflow-y-auto px-6 pt-[18vh]">
       <div className="flex w-full max-w-xl flex-col gap-3">
-        <h1 className="text-lg font-semibold">Open a pull request</h1>
+        <h1 className="text-lg font-medium">Open a pull request</h1>
         <TextField
           aria-label="Pull request link"
           value={url}

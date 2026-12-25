@@ -12,7 +12,7 @@ import {
   Pin,
   PinSlash,
   Plus,
-  Sparkles,
+  BookOpen,
   Tray,
   CodeMerge,
 } from '@gravity-ui/icons';
@@ -388,7 +388,7 @@ export const Sidebar = observer(function Sidebar() {
     },
     skills: {
       key: routeKey({ name: 'skills' }),
-      icon: <Sparkles />,
+      icon: <BookOpen />,
       label: 'Skills',
       route: { name: 'skills' },
     },

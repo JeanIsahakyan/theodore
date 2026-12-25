@@ -86,12 +86,12 @@ export const SpaceMessage = memo(
                   <MentionLinks mentions={m.mentions} />
                 ) : null}
                 {v.plan && (
-                  <span className="space-plan-badge rounded-full bg-default px-1.5 text-[10px] text-accent">
+                  <span className="space-plan-badge rounded-full bg-default px-1.5 text-[11px] text-accent">
                     plan
                   </span>
                 )}
                 {undoneReply && (
-                  <span className="rounded-full bg-default px-1.5 text-[10px] text-muted">
+                  <span className="rounded-full bg-default px-1.5 text-[11px] text-muted">
                     undone
                   </span>
                 )}

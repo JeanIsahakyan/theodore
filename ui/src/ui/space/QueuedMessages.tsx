@@ -84,7 +84,7 @@ function QueuedMessage({ space, m }: { space: Space; m: ChatMessage }) {
     <div className="queued-message flex flex-col gap-1 opacity-70">
       <span className="flex items-center gap-1.5 text-xs text-muted">
         {fromParent(m) ? 'from parent space' : 'you'}
-        <span className="rounded-full bg-default px-1.5 text-[10px]">
+        <span className="rounded-full bg-default px-1.5 text-[11px]">
           {host
             ? `${held ? 'held' : 'queued'} on ${host}`
             : sendingNow || !actionable

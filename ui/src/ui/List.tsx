@@ -14,7 +14,7 @@ import {
   LayoutSideContentRight,
   Persons,
   Sliders,
-  Sparkles,
+  Eye,
 } from '@gravity-ui/icons';
 import {
   Button,
@@ -420,7 +420,7 @@ function StackChips({ repo, stack }: { repo: RepoRef; stack: StackInfo }) {
         <Tooltip>
           <button
             type="button"
-            className="stack-chip shrink-0 rounded-full bg-default px-1.5 py-0.5 text-[10px] text-muted hover:text-foreground"
+            className="stack-chip shrink-0 rounded-full bg-default px-1.5 py-0.5 text-[11px] text-muted hover:text-foreground"
             onClick={() => open(stack.base_pr!)}
           >
             on #{stack.base_pr}
@@ -432,7 +432,7 @@ function StackChips({ repo, stack }: { repo: RepoRef; stack: StackInfo }) {
         <Tooltip>
           <button
             type="button"
-            className="stack-chip shrink-0 rounded-full bg-default px-1.5 py-0.5 text-[10px] text-muted hover:text-foreground"
+            className="stack-chip shrink-0 rounded-full bg-default px-1.5 py-0.5 text-[11px] text-muted hover:text-foreground"
             onClick={() => open(stack.children[0]!)}
           >
             #{stack.children[0]} stacked
@@ -445,7 +445,7 @@ function StackChips({ repo, stack }: { repo: RepoRef; stack: StackInfo }) {
         <Dropdown>
           <button
             type="button"
-            className="stack-chip shrink-0 rounded-full bg-default px-1.5 py-0.5 text-[10px] text-muted hover:text-foreground"
+            className="stack-chip shrink-0 rounded-full bg-default px-1.5 py-0.5 text-[11px] text-muted hover:text-foreground"
           >
             {stack.children.length} stacked
           </button>
@@ -648,7 +648,7 @@ export function BulkBar({
           Snooze
         </Btn>
         <BulkReassign firstPr={firstPr} onReassign={onReassign} />
-        <GatedBtn tone="tertiary" icon={<Sparkles />}>
+        <GatedBtn tone="tertiary" icon={<Eye />}>
           Pre-review
         </GatedBtn>
         <Btn
@@ -741,7 +741,7 @@ function DisplayButton({
       >
         <Popover.Dialog className="display-pop flex flex-col gap-0 p-0">
           <div className="flex items-center justify-between px-4 py-3">
-            <Popover.Heading className="text-sm font-semibold">
+            <Popover.Heading className="text-sm font-medium">
               Display
             </Popover.Heading>
             <Button

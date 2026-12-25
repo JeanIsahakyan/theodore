@@ -18,7 +18,7 @@ import {
   Person,
   Persons,
   PlugConnection,
-  Sparkles,
+  Layers,
   Palette,
 } from '@gravity-ui/icons';
 import {
@@ -111,7 +111,7 @@ const PAGES: { id: Page; title: string; icon: ReactNode }[] = [
   { id: 'automation', title: 'Automation runs', icon: <ListCheck /> },
   { id: 'about', title: 'About & updates', icon: <CircleInfo /> },
   { id: 'sandbox', title: 'Sandbox', icon: <Cubes3 /> },
-  { id: 'spaces', title: 'Spaces', icon: <Sparkles /> },
+  { id: 'spaces', title: 'Spaces', icon: <Layers /> },
   { id: 'experiments', title: 'Labs', icon: <Flask /> },
 ];
 

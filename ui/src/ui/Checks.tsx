@@ -130,7 +130,7 @@ export const Checks = observer(function Checks({
     <main className="diff min-w-0 overflow-auto bg-background px-6 pb-20 pt-5">
       <div className="checks flex max-w-[900px] flex-col gap-2">
         <div className="flex items-center justify-between">
-          <h3 className="text-sm font-semibold">Checks</h3>
+          <h3 className="text-sm font-medium">Checks</h3>
           <FixCiButton pr={pr} anyFailing={failed.length > 0} />
         </div>
         {sorted.length === 0 ? (

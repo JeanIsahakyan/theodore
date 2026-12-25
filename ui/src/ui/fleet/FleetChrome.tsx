@@ -89,7 +89,7 @@ const AutoChip = observer(function AutoChip({
       <Popover.Content placement="bottom end" offset={8} className="w-[360px]">
         <Popover.Dialog className="fleet-auto-pop flex flex-col gap-0 p-0">
           <div className="flex flex-col gap-1 px-4 py-3">
-            <Popover.Heading className="text-sm font-semibold">
+            <Popover.Heading className="text-sm font-medium">
               Auto mode for {CLOUD_CLAUDE}
             </Popover.Heading>
             <span className="text-xs text-muted">

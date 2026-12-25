@@ -27,7 +27,9 @@ import {
   Eye,
   FileCode,
   Plus,
-  Sparkles,
+  Comment,
+  Magnifier,
+  PersonWorker,
   TriangleExclamation,
   Xmark,
 } from '@gravity-ui/icons';
@@ -657,7 +659,7 @@ export const DiffPane = observer(function DiffPane({
             className="outliers mb-4"
           >
             <Alert.Indicator>
-              <Sparkles className="size-4" />
+              <Magnifier className="size-4" />
             </Alert.Indicator>
             <Alert.Content>
               <Alert.Title>
@@ -778,7 +780,7 @@ const GroupCard = observer(function GroupCard({
   return (
     <Card className="gcard mb-5 gap-4 p-5">
       <div className="flex items-center gap-3">
-        <span className="grid size-7 shrink-0 place-items-center rounded-full bg-accent-soft text-sm font-semibold text-accent tabular-nums">
+        <span className="grid size-7 shrink-0 place-items-center rounded-full bg-accent-soft text-sm font-medium text-accent tabular-nums">
           {n}
         </span>
         <Typography.Heading
@@ -817,7 +819,7 @@ const GroupCard = observer(function GroupCard({
         </p>
       )}
       <p className="rich flex max-w-[78ch] gap-2 text-sm leading-relaxed">
-        <Sparkles
+        <PersonWorker
           className="mt-1 size-4 shrink-0 text-accent"
           aria-label="agent explanation"
         />
@@ -2372,7 +2374,7 @@ const Line = memo(function Line(props: LineProps) {
                     referenceLine(store, pr, anchor, { extend: e.shiftKey })
                   }
                 >
-                  <Sparkles className="size-3" />
+                  <Comment className="size-3" />
                 </Button>
               )}
             </>

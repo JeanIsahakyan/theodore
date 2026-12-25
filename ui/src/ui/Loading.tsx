@@ -1,6 +1,6 @@
 /** Loading placeholders: shimmering shapes in the layout of what's coming. */
 import { Skeleton } from '@heroui/react';
-import { Sparkles } from '@gravity-ui/icons';
+import { PersonWorker } from '@gravity-ui/icons';
 
 const W = ['w-11/12', 'w-3/4', 'w-5/6', 'w-2/3', 'w-4/5', 'w-1/2'];
 
@@ -93,7 +93,7 @@ export function RowsSkeleton({ rows = 5 }: { rows?: number }) {
 export function AgentWorking({ text }: { text: string }) {
   return (
     <div className="flex items-center gap-2 text-xs text-muted">
-      <Sparkles className="size-4 animate-pulse text-accent" />
+      <PersonWorker className="size-4 text-muted" />
       <span className="shimmer-text">{text}</span>
     </div>
   );

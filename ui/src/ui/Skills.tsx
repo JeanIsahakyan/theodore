@@ -14,7 +14,7 @@
  * is given (i.e. opened from a review, not from a PR-less context).
  */
 import { useEffect, useMemo, useState } from 'react';
-import { Copy, FloppyDisk, ListCheck, Plus, Sparkles } from '@gravity-ui/icons';
+import { Copy, FloppyDisk, ListCheck, Plus, BookOpen } from '@gravity-ui/icons';
 import {
   Alert,
   Button,
@@ -299,7 +299,7 @@ export const SkillsManagerModal = observer(function SkillsManagerModal({
               />
             ) : (
               <Empty
-                icon={<Sparkles />}
+                icon={<BookOpen />}
                 title="No skills"
                 text="Nothing to edit yet."
               />
@@ -511,7 +511,7 @@ export const SkillsPage = observer(function SkillsPage() {
           <SkillEditorPanel key={sel} id={sel} pr={null} onSaved={reload} />
         ) : (
           <Empty
-            icon={<Sparkles />}
+            icon={<BookOpen />}
             title="No skills yet"
             text="Create one, or wait for repos and built-ins to load."
           />

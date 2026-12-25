@@ -205,7 +205,7 @@ function PromptHead({
         {icon}
       </span>
       <div className="flex min-w-0 flex-col gap-0.5">
-        <Modal.Heading className="text-base font-semibold [overflow-wrap:anywhere]">
+        <Modal.Heading className="text-base font-medium [overflow-wrap:anywhere]">
           {title}
         </Modal.Heading>
         <span className="text-xs text-muted">{sub}</span>

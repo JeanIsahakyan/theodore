@@ -72,7 +72,7 @@ export const FileTypeIcon = memo(function FileTypeIcon({
       aria-hidden
       data-file-type={type}
       data-glyph={GLYPHS[type]}
-      className="inline-grid h-3.5 min-w-3.5 shrink-0 place-items-center rounded-[3px] border border-separator px-px font-mono text-[7px] font-semibold leading-none text-muted before:content-[attr(data-glyph)]"
+      className="inline-grid h-3.5 min-w-3.5 shrink-0 place-items-center rounded-[3px] border border-separator px-px font-mono text-[7px] font-medium leading-none text-muted before:content-[attr(data-glyph)]"
     />
   );
 });

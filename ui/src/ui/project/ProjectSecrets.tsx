@@ -158,9 +158,7 @@ export const ProjectSecrets = observer(function ProjectSecrets({
     list.length === 0 ? null : (
       <div className="secret-section flex flex-col" data-title={title}>
         <div className="flex flex-col px-4 pb-1 pt-2.5">
-          <span className="text-xs font-medium uppercase tracking-wide text-muted">
-            {title}
-          </span>
+          <span className="text-xs font-medium text-muted">{title}</span>
           <span className="text-xs text-muted">{hint}</span>
         </div>
         {list.map((r) => (

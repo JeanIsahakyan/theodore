@@ -127,7 +127,7 @@ export const WorkspaceSwitcher = observer(function WorkspaceSwitcher() {
           </span>
         )}
         <span
-          className={`min-w-0 truncate font-semibold ${syncing ? 'text-muted' : ''}`}
+          className={`min-w-0 truncate font-medium ${syncing ? 'text-muted' : ''}`}
         >
           {syncing ? 'Syncing…' : name}
         </span>

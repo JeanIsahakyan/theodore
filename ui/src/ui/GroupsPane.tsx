@@ -331,7 +331,7 @@ export const GroupsPane = observer(function GroupsPane({
                       )}
                     >
                       <span
-                        className={`relative z-[1] grid size-[30px] shrink-0 place-items-center rounded-full border text-xs font-semibold tabular-nums ${
+                        className={`relative z-[1] grid size-[30px] shrink-0 place-items-center rounded-full border text-xs font-medium tabular-nums ${
                           state === 'done'
                             ? 'border-success bg-success text-success-foreground'
                             : sel
@@ -360,9 +360,7 @@ export const GroupsPane = observer(function GroupsPane({
                       </span>
                       <span className="flex min-w-0 flex-1 flex-col gap-0.5 pt-1">
                         <span className="flex items-start gap-1.5">
-                          <span
-                            className={`gtitle flex-1 text-sm ${sel ? 'font-semibold' : 'font-medium'}`}
-                          >
+                          <span className={`gtitle flex-1 text-sm font-medium`}>
                             {g.title}
                           </span>
                           {g.risk && (
@@ -592,7 +590,7 @@ const Viewed = observer(function Viewed({
       </Checkbox>
       {v?.state === 'dismissed' && (
         <span
-          className="font-bold text-warning"
+          className="font-medium text-warning"
           title="changed after you marked it viewed"
         >
           ↻
@@ -772,7 +770,7 @@ const FileTree = observer(function FileTree({
                 }
               />
               <span
-                className={`w-3 text-center font-mono font-semibold ${color}`}
+                className={`w-3 text-center font-mono font-medium ${color}`}
                 title={f.status}
               >
                 {letter}

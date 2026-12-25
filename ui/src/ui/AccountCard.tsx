@@ -239,7 +239,7 @@ export function SignInView({
           type="button"
           onClick={copy}
           title="Copy"
-          className="rounded-xl bg-default py-3 font-mono text-3xl font-semibold tracking-[0.25em] tabular-nums"
+          className="rounded-xl bg-default py-3 font-mono text-3xl font-medium tracking-[0.25em] tabular-nums"
         >
           {d.userCode}
         </button>
