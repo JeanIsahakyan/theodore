@@ -249,7 +249,7 @@ export const ConfigEditor = observer(function ConfigEditor({
                 isPending={saving}
               >
                 Save to…
-                <ChevronDown className="size-3.5" />
+                <ChevronDown className="size-4" />
               </Button>
               <Dropdown.Popover placement="bottom end">
                 <Dropdown.Menu
@@ -312,7 +312,7 @@ export const ConfigEditor = observer(function ConfigEditor({
                     className={`flex items-start gap-2 text-left text-xs ${p.level === 'error' ? 'text-danger' : 'text-warning'}`}
                     onClick={() => p.line != null && jump(p.line)}
                   >
-                    <TriangleExclamation className="mt-0.5 size-3.5 shrink-0" />
+                    <TriangleExclamation className="mt-0.5 size-4 shrink-0" />
                     {problemText(p)}
                   </button>
                 </li>

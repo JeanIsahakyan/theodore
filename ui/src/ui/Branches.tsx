@@ -146,13 +146,13 @@ const BranchList = observer(function BranchList({
         return (
           <div
             key={b.name}
-            className={`${cols} border-b border-separator px-6 py-2.5 last:border-b-0`}
+            className={`${cols} border-b border-separator px-6 py-3 last:border-b-0`}
           >
             <span
-              className="flex min-w-0 items-center gap-1.5 font-mono text-sm"
+              className="flex min-w-0 items-center gap-2 font-mono text-sm"
               title={b.name}
             >
-              <BranchesRight className="size-3.5 shrink-0 text-muted" />
+              <BranchesRight className="size-4 shrink-0 text-muted" />
               <span className="truncate">{b.name}</span>
               {here && (
                 <Chip
@@ -198,7 +198,7 @@ const BranchList = observer(function BranchList({
                   <Button
                     size="sm"
                     variant="ghost"
-                    className="h-6 px-1.5 font-mono text-xs"
+                    className="h-6 px-2 font-mono text-xs"
                     onPress={() => ui.go({ name: 'review', pr: match.id })}
                   >
                     #{match.pr.number}
@@ -288,7 +288,7 @@ export const Branches = observer(function Branches() {
       {(local || meta.length > 0) && (
         // Every part may shrink (with an ellipsis) so a long path or branch
         // name never pushes the line past the window.
-        <p className="flex min-w-0 shrink-0 items-center gap-1.5 overflow-hidden border-b border-separator px-6 py-2 text-xs text-muted">
+        <p className="flex min-w-0 shrink-0 items-center gap-2 overflow-hidden border-b border-separator px-6 py-2 text-xs text-muted">
           {local && (
             <span
               className="min-w-0 truncate font-mono"

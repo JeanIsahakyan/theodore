@@ -66,9 +66,9 @@ export const TeamInbox = observer(function TeamInbox() {
           onPress={() => setOpen(!open)}
         >
           {open ? (
-            <ChevronDown className="size-3.5" />
+            <ChevronDown className="size-4" />
           ) : (
-            <ChevronRight className="size-3.5" />
+            <ChevronRight className="size-4" />
           )}
         </Button>
         <span className="font-medium">Team</span>
@@ -83,7 +83,7 @@ export const TeamInbox = observer(function TeamInbox() {
           isPending={loading}
           onPress={load}
         >
-          <ArrowRotateLeft className="size-3.5" />
+          <ArrowRotateLeft className="size-4" />
         </Button>
       </div>
       {open && error && (

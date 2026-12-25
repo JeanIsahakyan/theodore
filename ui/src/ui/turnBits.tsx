@@ -5,7 +5,7 @@ import type { ReactNode } from 'react';
 import { ChevronRight, CircleXmarkFill } from '@gravity-ui/icons';
 import { Spinner } from './bits';
 
-export const ROW = 'flex min-w-0 items-center gap-1.5 text-[13px]';
+export const ROW = 'flex min-w-0 items-center gap-2 text-[13px]';
 
 export function StepIcon({
   busy,
@@ -24,7 +24,7 @@ export function StepIcon({
 export function Chevron({ open }: { open: boolean }) {
   return (
     <ChevronRight
-      className={`size-3.5 shrink-0 text-muted ${open ? 'rotate-90' : ''}`}
+      className={`size-4 shrink-0 text-muted ${open ? 'rotate-90' : ''}`}
     />
   );
 }
@@ -32,7 +32,7 @@ export function Chevron({ open }: { open: boolean }) {
 export function Failed() {
   return (
     <span className="turn-tool-failed inline-flex shrink-0 items-center gap-1 text-xs text-danger">
-      <CircleXmarkFill className="size-3.5" />
+      <CircleXmarkFill className="size-4" />
       failed
     </span>
   );

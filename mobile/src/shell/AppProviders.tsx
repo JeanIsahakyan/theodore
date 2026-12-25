@@ -132,6 +132,21 @@ function getClients(): Clients {
       fleet: () => getClients().services.fleet,
       pushToken: getPushToken,
     });
+    // Dev only: `EXPO_PUBLIC_DEMO=1` swaps in the seeded mock (src/dev), to
+    // render every screen without a backend. `__DEV__` is false in release
+    // builds, so the branch and the mock are stripped from them.
+    if (__DEV__ && process.env.EXPO_PUBLIC_DEMO === '1') {
+      const { createMock } =
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        require('../dev/mock') as typeof import('../dev/mock');
+      const { services } = createMock();
+      runtime.__theodoreClients = {
+        services,
+        accounts: services.accounts as MultiAccountClient,
+        hooks,
+      };
+      return runtime.__theodoreClients;
+    }
     const accounts = createAuthClient(hooks);
     const fleet = createFleetClient(accounts);
     runtime.__theodoreClients = {

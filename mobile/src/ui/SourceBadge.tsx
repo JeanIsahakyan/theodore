@@ -92,12 +92,12 @@ const styles = StyleSheet.create({
   pill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
+    gap: 4,
     minHeight: 24,
-    paddingHorizontal: 9,
-    borderRadius: 12,
+    paddingHorizontal: 8,
+    borderRadius: 10,
     borderWidth: StyleSheet.hairlineWidth,
   },
-  glyph: { fontSize: 12 },
-  label: { fontSize: 12, fontWeight: '500' },
+  glyph: { fontSize: 13 },
+  label: { fontSize: 13, fontWeight: '500' },
 });

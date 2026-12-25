@@ -8,7 +8,7 @@
  * ```
  *
  * Read as "Agent: Claude, Opus 4.1, High". Where a new space runs is
- * `where-chips.tsx`; Home's mode is in the computer sheet.
+ * `run-card.tsx`; Home's mode is in the computer sheet.
  */
 import { running, runningA11y, runningParts } from '../../ui/agents';
 import { MODE_LABEL } from '../../ui/logic';

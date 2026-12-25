@@ -106,7 +106,7 @@ export function KindIcon({
             : [CircleInfo, 'text-muted'];
   return (
     <span className={`island-icon ${tone}`} aria-hidden>
-      <Icon className="size-3.5" />
+      <Icon className="size-4" />
     </span>
   );
 }
@@ -598,7 +598,7 @@ export const Island = observer(function Island() {
                     {sum.text}
                   </span>
                   {!single && (
-                    <ChevronDown className="island-chevron size-3.5 shrink-0 text-muted" />
+                    <ChevronDown className="island-chevron size-4 shrink-0 text-muted" />
                   )}
                 </button>
                 {single?.action && (

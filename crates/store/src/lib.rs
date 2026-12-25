@@ -16,6 +16,17 @@ use theodore_ports::{
     SyncAction, SyncActionCode, ToolCallKey,
 };
 
+/// Rows of one PR or space chat, through `idx_models_pr`.
+const QUERY_BY_PR: &str = "SELECT model, id, data, archived FROM models
+     WHERE model = ?1 AND json_extract(data, '$.pr') = ?2";
+
+/// The first (oldest) log row still inside the age window.
+const FIRST_SINCE: &str = "SELECT id FROM sync_log WHERE at >= ?1 ORDER BY id LIMIT 1";
+
+/// The WAL file is cut back to this after a checkpoint: one large
+/// transaction would otherwise leave it at its peak size for good.
+const WAL_KEPT_BYTES: i64 = 16 * 1024 * 1024;
+
 pub struct SqliteStore {
     conn: Mutex<Connection>,
 }
@@ -52,6 +63,22 @@ impl SqliteStore {
         self.conn
             .lock()
             .map_err(|_| StoreError::Db("store mutex poisoned".into()))
+    }
+
+    /// The model rows `sql` selects. Their JSON is parsed after the lock is
+    /// released: every other reader and writer waits on it.
+    fn model_rows(&self, sql: &str, params: impl rusqlite::Params) -> StoreResult<Vec<ModelRow>> {
+        let rows: Vec<(String, String, String, bool)> = {
+            let conn = self.lock()?;
+            let mut stmt = conn.prepare(sql).map_err(de)?;
+            stmt.query_map(params, |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+            })
+            .map_err(de)?
+            .collect::<Result<_, _>>()
+            .map_err(de)?
+        };
+        rows.into_iter().map(row_to_model).collect()
     }
 
     /// Transaction de-dup: has this transaction id already been applied?
@@ -511,40 +538,23 @@ impl Store for SqliteStore {
     }
 
     fn query(&self, model: &str, field: &str, value: &str) -> StoreResult<Vec<ModelRow>> {
-        let conn = self.lock()?;
-        let mut stmt = conn
-            .prepare(
-                "SELECT model, id, data, archived FROM models
-                 WHERE model = ?1 AND CAST(json_extract(data, '$.' || ?2) AS TEXT) = ?3",
-            )
-            .map_err(de)?;
-        let rows = stmt
-            .query_map(params![model, field, value], |row| {
-                Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
-            })
-            .map_err(de)?;
-        let mut out = Vec::new();
-        for row in rows {
-            out.push(row_to_model(row.map_err(de)?)?);
+        if field == "pr" {
+            // Always text, and written exactly as `idx_models_pr` indexes
+            // it: a chat is read from its own rows, not out of every chat.
+            return self.model_rows(QUERY_BY_PR, params![model, value]);
         }
-        Ok(out)
+        self.model_rows(
+            "SELECT model, id, data, archived FROM models
+             WHERE model = ?1 AND CAST(json_extract(data, '$.' || ?2) AS TEXT) = ?3",
+            params![model, field, value],
+        )
     }
 
     fn all(&self, model: &str) -> StoreResult<Vec<ModelRow>> {
-        let conn = self.lock()?;
-        let mut stmt = conn
-            .prepare("SELECT model, id, data, archived FROM models WHERE model = ?1")
-            .map_err(de)?;
-        let rows = stmt
-            .query_map(params![model], |row| {
-                Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
-            })
-            .map_err(de)?;
-        let mut out = Vec::new();
-        for row in rows {
-            out.push(row_to_model(row.map_err(de)?)?);
-        }
-        Ok(out)
+        self.model_rows(
+            "SELECT model, id, data, archived FROM models WHERE model = ?1",
+            params![model],
+        )
     }
 
     fn outbox_push(&self, op: &str, payload: serde_json::Value) -> StoreResult<u64> {
@@ -710,12 +720,11 @@ impl Store for SqliteStore {
         // than the window) means this policy alone would drop everything —
         // `last + 1`, so `min()` below defers to the count policy instead.
         let min_at = now_ms.saturating_sub(keep_duration_ms);
+        // In id order, so it stops at the first match: `MIN(id)` read the
+        // whole log (hundreds of MB) under the lock, every hour.
         let by_age_cutoff: Option<i64> = conn
-            .query_row(
-                "SELECT MIN(id) FROM sync_log WHERE at >= ?1",
-                params![min_at],
-                |r| r.get(0),
-            )
+            .query_row(FIRST_SINCE, params![min_at], |r| r.get(0))
+            .optional()
             .map_err(de)?;
         let by_age_cutoff = by_age_cutoff.unwrap_or(last + 1);
         let cutoff = by_count_cutoff.min(by_age_cutoff);
@@ -811,6 +820,13 @@ fn configure(conn: &Connection) -> StoreResult<()> {
     let _: String = conn
         .query_row("PRAGMA journal_mode = WAL", [], |r| r.get(0))
         .map_err(de)?;
+    let _: i64 = conn
+        .query_row(
+            &format!("PRAGMA journal_size_limit = {WAL_KEPT_BYTES}"),
+            [],
+            |r| r.get(0),
+        )
+        .map_err(de)?;
     conn.pragma_update(None, "foreign_keys", true).map_err(de)?;
     Ok(())
 }
@@ -843,4 +859,37 @@ pub(crate) fn de(e: rusqlite::Error) -> StoreError {
 
 pub(crate) fn se(e: serde_json::Error) -> StoreError {
     StoreError::Serde(e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn plan(store: &SqliteStore, sql: &str, params: impl rusqlite::Params) -> String {
+        let conn = store.lock().unwrap();
+        let mut stmt = conn.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap();
+        let steps: Vec<String> = stmt
+            .query_map(params, |r| r.get(3))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        steps.join("; ")
+    }
+
+    #[test]
+    fn a_chat_is_read_through_the_pr_index() {
+        let store = SqliteStore::open_in_memory().unwrap();
+        let plan = plan(&store, QUERY_BY_PR, params!["chat_message", "space:a"]);
+        assert!(
+            plan.contains("idx_models_pr (model=? AND <expr>=?)"),
+            "{plan}"
+        );
+    }
+
+    #[test]
+    fn the_age_cutoff_walks_the_log_in_id_order() {
+        let store = SqliteStore::open_in_memory().unwrap();
+        let plan = plan(&store, FIRST_SINCE, params![0]);
+        assert!(!plan.contains("TEMP B-TREE"), "{plan}");
+    }
 }

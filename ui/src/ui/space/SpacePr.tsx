@@ -149,11 +149,11 @@ export const SpacePrPane = observer(function SpacePrPane({
     >
       <Tabs.ListContainer className="mx-3 my-2">
         <Tabs.List aria-label="Space pane" className="w-fit">
-          <Tabs.Tab id="changes" className="px-2.5">
+          <Tabs.Tab id="changes" className="px-3">
             Changes
             <Tabs.Indicator />
           </Tabs.Tab>
-          <Tabs.Tab id="threads" className="px-2.5">
+          <Tabs.Tab id="threads" className="px-3">
             Threads
             {unresolved > 0 && (
               <Chip size="sm" variant="soft" color="warning" className="ml-1">
@@ -162,8 +162,8 @@ export const SpacePrPane = observer(function SpacePrPane({
             )}
             <Tabs.Indicator />
           </Tabs.Tab>
-          <Tabs.Tab id="checks" className="gap-1.5 px-2.5">
-            <span className="grid size-3.5 place-items-center [&>svg]:size-3.5">
+          <Tabs.Tab id="checks" className="gap-2 px-3">
+            <span className="grid size-4 place-items-center [&>svg]:size-4">
               <PrGlyph pr={summary} />
             </span>
             Checks
@@ -367,7 +367,7 @@ export const SpaceMergeButton = observer(function SpaceMergeButton({
           isPending={busy}
           onPress={() => void merge(null)}
         >
-          <CodeMerge className="size-3.5" />
+          <CodeMerge className="size-4" />
           {label}
         </Button>
         <Tooltip.Content>
@@ -385,7 +385,7 @@ export const SpaceMergeButton = observer(function SpaceMergeButton({
           aria-label="Merge options"
           isDisabled={busy}
         >
-          <ChevronDown className="size-3.5" />
+          <ChevronDown className="size-4" />
         </Button>
         <Dropdown.Popover placement="bottom end">
           <Dropdown.Menu
@@ -522,11 +522,11 @@ export const MergedChip = observer(function MergedChip({
         <Button
           size="sm"
           variant="ghost"
-          className="space-merged-chip h-6 min-w-0 gap-1.5 px-2 text-xs"
+          className="space-merged-chip h-6 min-w-0 gap-2 px-2 text-xs"
           aria-label={`${label}: actions`}
           isPending={busy}
         >
-          <span className="size-1.5 rounded-full bg-success" aria-hidden />
+          <span className="size-2 rounded-full bg-success" aria-hidden />
           {label}
         </Button>
         <Dropdown.Popover

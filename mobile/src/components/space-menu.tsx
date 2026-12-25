@@ -134,11 +134,11 @@ const styles = StyleSheet.create({
   item: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 12,
     paddingHorizontal: 12,
     paddingVertical: 8,
     marginHorizontal: 4,
     borderRadius: 6,
   },
-  label: { fontSize: 14 },
+  label: { fontSize: 15 },
 });

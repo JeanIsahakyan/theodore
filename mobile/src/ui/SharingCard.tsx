@@ -113,10 +113,10 @@ export function SharingCard() {
 
 const styles = StyleSheet.create({
   wrap: { paddingHorizontal: 16, paddingTop: 8 },
-  card: { padding: 14, gap: 6 },
-  title: { fontSize: 16, fontWeight: '600', marginBottom: 2 },
-  link: { paddingVertical: 6 },
-  linkText: { fontSize: 14, fontWeight: '500' },
+  card: { padding: 16, gap: 8 },
+  title: { fontSize: 16, fontWeight: '500', marginBottom: 2 },
+  link: { paddingVertical: 8 },
+  linkText: { fontSize: 15, fontWeight: '500' },
   actions: {
     flexDirection: 'row',
     justifyContent: 'flex-end',

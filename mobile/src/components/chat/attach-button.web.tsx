@@ -97,7 +97,7 @@ const styles = StyleSheet.create({
     minWidth: 220,
     borderRadius: 14,
     borderWidth: StyleSheet.hairlineWidth,
-    paddingVertical: 6,
+    paddingVertical: 8,
   },
   row: { paddingHorizontal: 16, paddingVertical: 12 },
   label: { fontSize: 15 },

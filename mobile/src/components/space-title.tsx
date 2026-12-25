@@ -40,7 +40,7 @@ export function TitleStack({
       >
         {title}
       </Text>
-      <Text numberOfLines={1} style={{ color: p.muted, fontSize: 12 }}>
+      <Text numberOfLines={1} style={{ color: p.muted, fontSize: 13 }}>
         {subtitle}
       </Text>
     </View>

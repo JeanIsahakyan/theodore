@@ -18,7 +18,7 @@ export function userText(text: string): ReactNode {
           <Text
             key={i}
             testID="secret-chip"
-            className="font-mono text-[15px] font-semibold text-accent"
+            className="font-mono text-[15px] font-medium text-accent"
           >
             {part.text}
           </Text>

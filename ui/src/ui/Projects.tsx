@@ -159,7 +159,7 @@ function RepoRow({
     <span className="flex min-w-0 flex-1 flex-col">
       <span className="flex min-w-0 items-center gap-2 text-sm font-medium">
         <span className="min-w-0 truncate">{r.repo.name}</span>
-        {r.private && <Lock className="size-3.5 shrink-0 text-muted" />}
+        {r.private && <Lock className="size-4 shrink-0 text-muted" />}
       </span>
       {sub && <span className="truncate text-xs text-muted">{sub}</span>}
     </span>
@@ -167,7 +167,7 @@ function RepoRow({
 
   if (already) {
     return (
-      <div className="flex items-center gap-3 rounded-2xl px-3 py-2 opacity-70">
+      <div className="flex items-center gap-3 rounded-xl px-3 py-2 opacity-70">
         <span className="grid size-[18px] shrink-0 place-items-center rounded-md border border-separator text-muted">
           <Check className="size-3" />
         </span>
@@ -190,7 +190,7 @@ function RepoRow({
         value={repoKey(r.repo)}
         isSelected={selected}
         onChange={rangeEvents.onCheckboxChange}
-        className="mt-0 rounded-2xl px-3 py-2 hover:bg-default/50"
+        className="mt-0 rounded-xl px-3 py-2 hover:bg-default/50"
       >
         <Checkbox.Content className="w-full">
           <Checkbox.Control>

@@ -70,7 +70,7 @@ export function SkillMenu({
   footer?: ReactNode;
 }) {
   return (
-    <Card className="slash-menu min-w-0 gap-0 p-1.5 shadow-overlay">
+    <Card className="slash-menu min-w-0 gap-0 p-2 shadow-overlay">
       <ListBox
         aria-label="Skills"
         selectionMode="none"
@@ -86,7 +86,7 @@ export function SkillMenu({
             id={s.id}
             textValue={s.title}
             onHoverStart={() => onHover(i)}
-            className={`min-w-0 flex-col items-start gap-0.5 rounded-2xl px-3 py-2 ${i === Math.min(hi, matches.length - 1) ? 'bg-default' : ''}`}
+            className={`min-w-0 flex-col items-start gap-0.5 rounded-xl px-3 py-2 ${i === Math.min(hi, matches.length - 1) ? 'bg-default' : ''}`}
           >
             <span className="flex w-full min-w-0 items-center gap-2">
               <span className="truncate font-mono text-sm">/{s.id}</span>

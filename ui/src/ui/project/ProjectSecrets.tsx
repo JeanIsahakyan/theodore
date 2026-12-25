@@ -157,16 +157,14 @@ export const ProjectSecrets = observer(function ProjectSecrets({
   const section = (title: string, hint: string, list: Row[]) =>
     list.length === 0 ? null : (
       <div className="secret-section flex flex-col" data-title={title}>
-        <div className="flex flex-col px-4 pb-1 pt-2.5">
-          <span className="text-xs font-medium uppercase tracking-wide text-muted">
-            {title}
-          </span>
+        <div className="flex flex-col px-4 pb-1 pt-3">
+          <span className="text-xs font-medium text-muted">{title}</span>
           <span className="text-xs text-muted">{hint}</span>
         </div>
         {list.map((r) => (
           <div
             key={key(r)}
-            className="secret-row flex flex-col gap-2 px-4 py-2.5"
+            className="secret-row flex flex-col gap-2 px-4 py-3"
             data-scope={r.scope}
           >
             <div className="flex items-center gap-2">
@@ -235,7 +233,7 @@ export const ProjectSecrets = observer(function ProjectSecrets({
       {adding ? (
         <div className="flex flex-col gap-2">
           <select
-            className="secret-scope rounded-lg bg-default px-2 py-1.5 text-sm"
+            className="secret-scope rounded-lg bg-default px-2 py-2 text-sm"
             aria-label="Scope"
             value={choice}
             onChange={(e) => {

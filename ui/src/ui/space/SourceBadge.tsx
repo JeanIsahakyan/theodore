@@ -59,7 +59,7 @@ export function SourceBadge({ source }: { source: BadgeSource }) {
           isDisabled={!href}
           onPress={() => href && openExternal(href)}
         >
-          <Icon className="size-3.5" />
+          <Icon className="size-4" />
         </Button>
         <Tooltip.Content>{hint}</Tooltip.Content>
       </Tooltip>

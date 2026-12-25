@@ -34,7 +34,7 @@ export function Message({
     return (
       <AnimatedView
         accessibilityLabel={accessibilityLabel}
-        className="max-w-[80%] self-end rounded-[20px] bg-user-bubble px-3.5 py-2.5"
+        className="max-w-[80%] self-end rounded-[20px] bg-user-bubble px-4 py-3"
         style={{ borderCurve: 'continuous', opacity: dim ? 0.5 : 1 }}
       >
         {typeof children === 'string' ? (

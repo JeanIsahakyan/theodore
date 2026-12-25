@@ -97,7 +97,7 @@ export const RepoAutomationForm = observer(function RepoAutomationForm({
           <Radio
             key={v}
             value={v}
-            className={`run-on flex-1 rounded-2xl border p-2.5 ${d.run_on === v ? 'border-accent bg-accent-soft' : 'border-separator'}`}
+            className={`run-on flex-1 rounded-2xl border p-3 ${d.run_on === v ? 'border-accent bg-accent-soft' : 'border-separator'}`}
           >
             <Radio.Content>
               <Radio.Control>

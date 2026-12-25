@@ -54,8 +54,8 @@ export function SecretWarning({
 }
 
 const styles = StyleSheet.create({
-  box: { gap: 6 },
-  title: { fontSize: 14, fontWeight: '600' },
-  hint: { fontSize: 12, lineHeight: 17 },
+  box: { gap: 8 },
+  title: { fontSize: 15, fontWeight: '500' },
+  hint: { fontSize: 13, lineHeight: 17 },
   buttons: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
 });

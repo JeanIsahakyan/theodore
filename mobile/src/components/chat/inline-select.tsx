@@ -154,7 +154,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingTop: 8,
     paddingBottom: 8,
-    gap: 6,
+    gap: 8,
   },
   field: {
     fontSize: 16,
@@ -167,7 +167,7 @@ const styles = StyleSheet.create({
   code: { fontSize: 13, lineHeight: 18 },
   bar: { flexDirection: 'row', alignItems: 'center', gap: 16 },
   hint: { flex: 1 },
-  note: { fontSize: 12 },
+  note: { fontSize: 13 },
   action: { fontSize: 15 },
-  strong: { fontWeight: '600' },
+  strong: { fontWeight: '500' },
 });

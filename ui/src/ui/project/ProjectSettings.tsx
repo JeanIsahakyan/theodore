@@ -15,7 +15,7 @@ import {
   Key,
   ListCheck,
   Sliders,
-  Sparkles,
+  Layers,
 } from '@gravity-ui/icons';
 import { Button, Card, ListBox, Typography } from '@heroui/react';
 import { observer } from 'mobx-react-lite';
@@ -51,7 +51,7 @@ export const SECTION_INFO: Record<
   spaces: {
     title: 'Spaces',
     sub: 'The commands this project’s spaces run, and its own limits and auto-archive.',
-    icon: <Sparkles />,
+    icon: <Layers />,
   },
   secrets: {
     title: 'Secrets',

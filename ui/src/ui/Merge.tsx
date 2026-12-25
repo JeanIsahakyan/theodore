@@ -337,7 +337,7 @@ export const MergeDialog = observer(function MergeDialog({
                 </Alert.Content>
               </Alert>
             )}
-            <div className="merge-gates flex flex-col gap-1.5 text-sm">
+            <div className="merge-gates flex flex-col gap-2 text-sm">
               {gates.map((g) => (
                 <div
                   key={g.label}
@@ -370,7 +370,7 @@ export const MergeDialog = observer(function MergeDialog({
                         : 'Merge conflicts'
                       : 'Behind the base branch'}
                   </Alert.Title>
-                  <Alert.Description className="flex flex-col gap-1.5">
+                  <Alert.Description className="flex flex-col gap-2">
                     {info?.state === 'dirty' &&
                       conflictFiles &&
                       conflictFiles.length > 0 && (
@@ -378,7 +378,7 @@ export const MergeDialog = observer(function MergeDialog({
                           {conflictFiles.map((f) => (
                             <li
                               key={f.path}
-                              className="flex flex-wrap items-baseline gap-1.5 text-xs"
+                              className="flex flex-wrap items-baseline gap-2 text-xs"
                             >
                               {onOpenFile ? (
                                 <button
@@ -400,7 +400,7 @@ export const MergeDialog = observer(function MergeDialog({
                           ))}
                         </ul>
                       )}
-                    <div className="flex flex-wrap items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-2">
                       {info?.state === 'dirty'
                         ? conflictFiles === null
                           ? 'GitHub reports this PR has conflicts with the base branch.'
@@ -461,7 +461,7 @@ export const MergeDialog = observer(function MergeDialog({
               value={method}
               onChange={(v) => setMethod(v as MergeMethod)}
               aria-label="Merge method"
-              className="merge-method gap-1.5"
+              className="merge-method gap-2"
             >
               {(Object.keys(METHOD) as MergeMethod[]).map((m) => (
                 <Radio

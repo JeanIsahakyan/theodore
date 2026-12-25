@@ -302,7 +302,7 @@ export const GroupsPane = observer(function GroupsPane({
                   )}
                   <Accordion.Heading>
                     <Accordion.Trigger
-                      className="grp-h flex w-full items-start gap-3 rounded-2xl px-2 py-2 text-left hover:bg-default/50"
+                      className={`grp-h flex w-full items-start gap-3 rounded-xl px-2 py-2 text-left ${sel ? 'bg-default shadow-[inset_3px_0_0_var(--accent)]' : 'hover:bg-default/50'}`}
                       onContextMenu={contextMenuHandler(
                         ui,
                         (): ContextMenuItem[] => [
@@ -331,7 +331,7 @@ export const GroupsPane = observer(function GroupsPane({
                       )}
                     >
                       <span
-                        className={`relative z-[1] grid size-[30px] shrink-0 place-items-center rounded-full border text-xs font-semibold tabular-nums ${
+                        className={`relative z-[1] grid size-8 shrink-0 place-items-center rounded-full border text-xs font-medium tabular-nums ${
                           state === 'done'
                             ? 'border-success bg-success text-success-foreground'
                             : sel
@@ -342,33 +342,31 @@ export const GroupsPane = observer(function GroupsPane({
                         {state === 'done' ? <Check className="size-4" /> : n}
                         {state === 'part' && (
                           <svg
-                            className="absolute -inset-px size-[30px] -rotate-90"
-                            viewBox="0 0 30 30"
+                            className="absolute -inset-px size-8 -rotate-90"
+                            viewBox="0 0 32 32"
                             aria-hidden
                           >
                             <circle
-                              cx="15"
-                              cy="15"
-                              r="14"
+                              cx="16"
+                              cy="16"
+                              r="15"
                               fill="none"
                               stroke="var(--warning)"
                               strokeWidth="2"
-                              strokeDasharray={`${(read / hs.length) * 88} 88`}
+                              strokeDasharray={`${(read / hs.length) * 94} 94`}
                             />
                           </svg>
                         )}
                       </span>
                       <span className="flex min-w-0 flex-1 flex-col gap-0.5 pt-1">
-                        <span className="flex items-start gap-1.5">
-                          <span
-                            className={`gtitle flex-1 text-sm ${sel ? 'font-semibold' : 'font-medium'}`}
-                          >
+                        <span className="flex items-start gap-2">
+                          <span className="gtitle flex-1 text-sm font-medium">
                             {g.title}
                           </span>
                           {g.risk && (
                             <Tooltip>
                               <Tooltip.Trigger>
-                                <TriangleExclamation className="mt-0.5 size-3.5 text-warning" />
+                                <TriangleExclamation className="mt-0.5 size-4 text-warning" />
                               </Tooltip.Trigger>
                               <Tooltip.Content>{g.risk}</Tooltip.Content>
                             </Tooltip>
@@ -411,7 +409,7 @@ export const GroupsPane = observer(function GroupsPane({
                           aria-label={`Files in group ${n}`}
                           selectionMode="none"
                           onAction={(k) => onOpenFile?.(g.id, String(k))}
-                          className={`p-0 pb-1.5 ${files.length > BIG ? 'h-72 overflow-auto' : ''}`}
+                          className={`p-0 pb-2 ${files.length > BIG ? 'h-72 overflow-auto' : ''}`}
                         >
                           {files.map((f) => {
                             const elsewhere = (hunksOfPath.get(f) ?? []).filter(
@@ -429,7 +427,7 @@ export const GroupsPane = observer(function GroupsPane({
                                 key={f}
                                 id={f}
                                 textValue={base(f)}
-                                className="min-h-6 gap-1.5 px-1.5 py-0.5 text-xs"
+                                className="min-h-6 gap-2 px-2 py-0.5 text-xs"
                               >
                                 <Viewed
                                   pr={pr}
@@ -592,7 +590,7 @@ const Viewed = observer(function Viewed({
       </Checkbox>
       {v?.state === 'dismissed' && (
         <span
-          className="font-bold text-warning"
+          className="font-medium text-warning"
           title="changed after you marked it viewed"
         >
           ↻
@@ -726,15 +724,15 @@ const FileTree = observer(function FileTree({
                 key={row.key}
                 id={row.key}
                 textValue={row.dir.name}
-                className="tree-dir min-h-7 gap-1.5 pe-1.5 text-xs"
+                className="tree-dir min-h-7 gap-2 pe-2 text-xs"
                 style={pad}
               >
                 {closed[row.dir.path] ? (
-                  <ChevronRight className="size-3.5 text-muted" />
+                  <ChevronRight className="size-4 text-muted" />
                 ) : (
-                  <ChevronDown className="size-3.5 text-muted" />
+                  <ChevronDown className="size-4 text-muted" />
                 )}
-                <Folder className="size-3.5 text-muted" />
+                <Folder className="size-4 text-muted" />
                 <span className="min-w-0 flex-1 truncate font-mono">
                   {row.dir.name}
                 </span>
@@ -760,7 +758,7 @@ const FileTree = observer(function FileTree({
               key={row.key}
               id={row.key}
               textValue={f.path}
-              className="min-h-7 gap-1.5 pe-1.5 text-xs"
+              className="min-h-7 gap-2 pe-2 text-xs"
               style={pad}
             >
               <Viewed
@@ -772,7 +770,7 @@ const FileTree = observer(function FileTree({
                 }
               />
               <span
-                className={`w-3 text-center font-mono font-semibold ${color}`}
+                className={`w-3 text-center font-mono font-medium ${color}`}
                 title={f.status}
               >
                 {letter}

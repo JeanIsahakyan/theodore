@@ -59,14 +59,14 @@ const styles = StyleSheet.create({
     padding: 24,
     backgroundColor: '#F2F2F7',
   },
-  title: { fontSize: 20, fontWeight: '600', color: '#111' },
-  hint: { fontSize: 14, textAlign: 'center', color: '#555', maxWidth: 320 },
+  title: { fontSize: 22, fontWeight: '500', color: '#111' },
+  hint: { fontSize: 15, textAlign: 'center', color: '#555', maxWidth: 320 },
   button: {
     marginTop: 8,
     paddingHorizontal: 20,
-    paddingVertical: 10,
+    paddingVertical: 12,
     borderRadius: 999,
     backgroundColor: '#2F74C8',
   },
-  label: { color: '#fff', fontSize: 16, fontWeight: '600' },
+  label: { color: '#fff', fontSize: 16, fontWeight: '500' },
 });

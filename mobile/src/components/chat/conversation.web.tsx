@@ -115,7 +115,7 @@ export function ConversationScrollButton() {
         boxShadow: '0 2px 8px rgba(0,0,0,0.08)',
       }}
     >
-      <Text className="text-xs leading-none text-muted-foreground">↓</Text>
+      <Text className="text-[13px] leading-none text-muted-foreground">↓</Text>
     </Pressable>
   );
 }
@@ -131,11 +131,11 @@ export function ConversationEmptyState({
   return (
     <View className="flex flex-col items-center gap-2 px-4 py-16">
       <SymbolImage name="chat" size={36} color={p.muted} />
-      <Text className="text-center text-2xl font-semibold tracking-tight text-foreground">
+      <Text className="text-center text-[22px] font-medium text-foreground">
         {title}
       </Text>
       {description ? (
-        <Text className="text-center text-sm text-muted-foreground">
+        <Text className="text-center text-[15px] text-muted-foreground">
           {description}
         </Text>
       ) : null}

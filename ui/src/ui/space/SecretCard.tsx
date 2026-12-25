@@ -75,7 +75,7 @@ export function SecretForm({
   return (
     <Card
       variant="secondary"
-      className={`space-secret flex flex-col gap-2.5 px-4 py-3 ${className}`}
+      className={`space-secret flex flex-col gap-2 px-4 py-3 ${className}`}
       data-question={questionId}
     >
       <span className="text-xs font-medium text-muted">
@@ -98,7 +98,7 @@ export function SecretForm({
           onKeyDown={(e) => e.key === 'Enter' && send(true)}
         />
       </TextField>
-      <div className="flex flex-wrap items-center gap-1.5">
+      <div className="flex flex-wrap items-center gap-2">
         <Button
           size="sm"
           variant="primary"

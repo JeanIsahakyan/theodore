@@ -186,7 +186,7 @@ export function SubagentLine({
         title={task?.note ?? agent.description}
         onClick={onOpen}
       >
-        <span className="grid size-3.5 shrink-0 place-items-center text-muted">
+        <span className="grid size-4 shrink-0 place-items-center text-muted">
           {live ? (
             <Spinner />
           ) : agent.status === 'failed' ? (
@@ -250,7 +250,7 @@ export const SubSpaceLine = observer(function SubSpaceLine({
         title={spaceTitle(space)}
         onClick={onOpen}
       >
-        <span className="grid size-3.5 shrink-0 place-items-center text-muted [&>svg]:size-3">
+        <span className="grid size-4 shrink-0 place-items-center text-muted [&>svg]:size-3">
           <SpaceMark
             spaceId={space.id}
             size={14}
@@ -310,7 +310,7 @@ export function RemoteSubSpaceLine({
         className="flex w-full min-w-0 items-center gap-2 rounded-md px-1 py-0.5"
         title={`${sub.title} · ${place}`}
       >
-        <span className="grid size-3.5 shrink-0 place-items-center text-muted [&>svg]:size-3">
+        <span className="grid size-4 shrink-0 place-items-center text-muted [&>svg]:size-3">
           <RemoteStageMark stage={stage} />
         </span>
         <span
@@ -437,7 +437,7 @@ export const SpaceAgents = observer(function SpaceAgents({
   };
   return (
     <div
-      className="space-agents flex min-w-0 flex-col gap-1 rounded-lg border border-separator px-3 py-1.5 text-xs"
+      className="space-agents flex min-w-0 flex-col gap-1 rounded-lg border border-separator px-3 py-2 text-xs"
       aria-label="Agents"
     >
       <button
@@ -547,7 +547,7 @@ export const SubSpaceBanner = observer(function SubSpaceBanner({
   const since = !merged && everMerged(space);
   return (
     <div
-      className="space-subspace-banner flex min-w-0 shrink-0 items-center gap-1.5 border-b border-separator px-6 py-1 text-xs text-muted"
+      className="space-subspace-banner flex min-w-0 shrink-0 items-center gap-2 border-b border-separator px-6 py-1 text-xs text-muted"
       data-merged={merged || undefined}
     >
       <span className="shrink-0">Sub-space of</span>{' '}

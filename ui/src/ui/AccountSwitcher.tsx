@@ -76,7 +76,7 @@ function Item({
     <Dropdown.Item
       id={id}
       textValue={label}
-      className={`gap-2.5 ${className ?? ''}`}
+      className={`gap-2 ${className ?? ''}`}
     >
       {icon !== undefined && (
         <span className="grid size-4 shrink-0 place-items-center text-muted [&>svg]:size-4">
@@ -108,7 +108,7 @@ function AccountSection({
       className="account-section"
       aria-label={accountLabel(entry.user)}
     >
-      <Header className="account-header flex items-center gap-2 px-2 pb-0.5 pt-1.5 text-xs">
+      <Header className="account-header flex items-center gap-2 px-2 pb-0.5 pt-2 text-xs">
         <Avatar person={personOf(entry)} size={18} />
         <span
           className="min-w-0 truncate font-medium text-foreground"

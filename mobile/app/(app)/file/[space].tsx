@@ -300,11 +300,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
     paddingHorizontal: 16,
-    paddingVertical: 10,
+    paddingVertical: 12,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
   metaText: { flex: 1, gap: 2 },
-  title: { fontSize: 15, fontWeight: '600' },
+  title: { fontSize: 15, fontWeight: '500' },
   subtitle: { fontSize: 13 },
   body: { flex: 1 },
   centered: {

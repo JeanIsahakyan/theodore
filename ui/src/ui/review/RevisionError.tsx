@@ -37,7 +37,7 @@ export function RevisionError({
       )}
       <Btn
         tone="secondary"
-        icon={<ArrowRotateRight className="size-3.5" />}
+        icon={<ArrowRotateRight className="size-4" />}
         onPress={onRetry}
         className="mt-1"
       >

@@ -13,7 +13,7 @@ import {
   ArrowUturnCcwLeft,
   Check,
   ListCheck,
-  Sparkles,
+  PersonWorker,
 } from '@gravity-ui/icons';
 import type { AgentId, Task, TaskStatus } from '../gen/contract';
 import { decideTask, delegateTask } from '../actions';
@@ -159,7 +159,7 @@ export const TaskRow = observer(function TaskRow({
       {t.status === 'progress' && <TaskLive task={t.id} />}
       {t.fix?.patch && t.status === 'review' && (
         <div
-          className="task-patch mt-1.5 max-w-[720px]"
+          className="task-patch mt-2 max-w-[720px]"
           onClick={(e) => e.stopPropagation()}
         >
           <PatchView patch={t.fix.patch} status={t.fix.status} />
@@ -167,7 +167,7 @@ export const TaskRow = observer(function TaskRow({
       )}
       {rejecting && (
         <div
-          className="mt-1.5 flex items-center gap-1.5"
+          className="mt-2 flex items-center gap-2"
           onClick={(e) => e.stopPropagation()}
         >
           <TextField
@@ -178,7 +178,7 @@ export const TaskRow = observer(function TaskRow({
             autoFocus
           >
             <input
-              className="w-full rounded-xl border border-separator bg-background px-2.5 py-1 text-xs outline-none"
+              className="w-full rounded-xl border border-separator bg-background px-3 py-1 text-xs outline-none"
               placeholder="Why (goes back to the agent)…"
               onKeyDown={(e) => {
                 if (e.key === 'Enter') sendReject();
@@ -200,7 +200,7 @@ export const TaskRow = observer(function TaskRow({
   return (
     <div
       id={`T-${t.id}`}
-      className={`taskrow group flex min-h-12 w-full items-center gap-2.5 py-1.5 ${compact ? 'flex-wrap' : ''} ${sel ? 'sel' : ''}`}
+      className={`taskrow group flex min-h-12 w-full items-center gap-2 py-2 ${compact ? 'flex-wrap' : ''} ${sel ? 'sel' : ''}`}
       onContextMenu={rowMenu}
     >
       <TaskIcon status={t.status} />
@@ -212,7 +212,7 @@ export const TaskRow = observer(function TaskRow({
           {t.title}
         </div>
         {!compact && pr && (
-          <div className="mt-0.5 flex min-w-0 items-center gap-2.5 text-xs text-muted">
+          <div className="mt-0.5 flex min-w-0 items-center gap-2 text-xs text-muted">
             <span
               className="inline-flex min-w-0 cursor-pointer items-center gap-1 truncate font-mono hover:text-accent"
               title={`#${pr.pr.number} ${pr.title}`}
@@ -253,8 +253,8 @@ export const TaskRow = observer(function TaskRow({
         )}
         {t.status === 'todo' && (
           <Dropdown>
-            <Button size="sm" variant="tertiary" className="gap-1.5">
-              <Sparkles className="size-3.5" />
+            <Button size="sm" variant="tertiary" className="gap-2">
+              <PersonWorker className="size-4" />
               Delegate
             </Button>
             <Dropdown.Popover placement="bottom end">
@@ -277,7 +277,7 @@ export const TaskRow = observer(function TaskRow({
           </Dropdown>
         )}
       </span>
-      <span className="flex min-w-[50px] shrink-0 items-center justify-end gap-1.5">
+      <span className="flex min-w-[50px] shrink-0 items-center justify-end gap-2">
         {t.status === 'progress' && <Spinner />}
         {t.assignee.kind === 'agent' ? (
           <AgentTag id={t.assignee.id} />

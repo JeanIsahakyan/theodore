@@ -72,7 +72,7 @@ export const ReposTab = observer(function ReposTab({
         {repos.map((r) => (
           <div
             key={r}
-            className="flex items-center gap-3 border-b border-separator px-4 py-2.5"
+            className="flex items-center gap-3 border-b border-separator px-4 py-3"
           >
             <span className="min-w-0 flex-1 truncate font-mono text-xs">
               {r}
@@ -95,7 +95,7 @@ export const ReposTab = observer(function ReposTab({
           </div>
         ))}
         {repos.length === 0 && (
-          <span className="border-b border-separator px-4 py-2.5 text-sm text-muted">
+          <span className="border-b border-separator px-4 py-3 text-sm text-muted">
             No repos shared yet.
           </span>
         )}
@@ -168,7 +168,7 @@ export const SkillsTab = observer(function SkillsTab({
           <button
             type="button"
             key={s.name}
-            className={`flex flex-col items-start gap-0.5 border-b border-separator px-4 py-2.5 text-left last:border-b-0 ${sel === s.name ? 'bg-default' : ''}`}
+            className={`flex flex-col items-start gap-0.5 border-b border-separator px-4 py-3 text-left last:border-b-0 ${sel === s.name ? 'bg-default' : ''}`}
             onClick={() => setSel(s.name)}
           >
             <span className="font-mono text-sm">/org:{s.name}</span>
@@ -178,7 +178,7 @@ export const SkillsTab = observer(function SkillsTab({
           </button>
         ))}
         {skills.length === 0 && (
-          <span className="px-4 py-2.5 text-sm text-muted">
+          <span className="px-4 py-3 text-sm text-muted">
             No org skills yet.
           </span>
         )}
@@ -395,7 +395,7 @@ export const ConfigTab = observer(function ConfigTab({
         <ul className="config-problems flex flex-col gap-1">
           {warnings.map((w, i) => (
             <li key={i} className="flex items-start gap-2 text-xs text-warning">
-              <TriangleExclamation className="mt-0.5 size-3.5 shrink-0" />
+              <TriangleExclamation className="mt-0.5 size-4 shrink-0" />
               {w}
             </li>
           ))}

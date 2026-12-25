@@ -12,7 +12,7 @@ import {
   Pin,
   PinSlash,
   Plus,
-  Sparkles,
+  BookOpen,
   Tray,
   CodeMerge,
 } from '@gravity-ui/icons';
@@ -285,7 +285,7 @@ function SubCount({
         </span>
       )}
       {stats.asking > 0 && collapsed && (
-        <span className="size-1.5 rounded-full bg-accent" aria-hidden="true" />
+        <span className="size-2 rounded-full bg-accent" aria-hidden="true" />
       )}
       {stats.total}
       <ChevronRight
@@ -388,7 +388,7 @@ export const Sidebar = observer(function Sidebar() {
     },
     skills: {
       key: routeKey({ name: 'skills' }),
-      icon: <Sparkles />,
+      icon: <BookOpen />,
       label: 'Skills',
       route: { name: 'skills' },
     },
@@ -476,7 +476,7 @@ export const Sidebar = observer(function Sidebar() {
                         // where it went, in the row's own mark.
                         parentId(s) && childStage(s) === 'merged' ? (
                           <CodeMerge
-                            className="size-3.5 text-muted"
+                            className="size-4 text-muted"
                             aria-label="Merged into its parent"
                           />
                         ) : s.pr && g === 'idle' ? (
@@ -565,7 +565,7 @@ export const Sidebar = observer(function Sidebar() {
       <Toolbar
         aria-label="Workspace"
         data-tauri-drag-region
-        className="flex w-full items-center gap-1.5 pb-3 pe-4 ps-3.5 pt-[calc(var(--controls-bottom)+0.75rem)]"
+        className="flex w-full items-center gap-2 pb-3 pe-4 ps-4 pt-[calc(var(--controls-bottom)+0.75rem)]"
       >
         <WorkspaceSwitcher />
         <Tooltip>
@@ -573,7 +573,7 @@ export const Sidebar = observer(function Sidebar() {
             size="sm"
             variant="ghost"
             aria-label="Commands"
-            className="h-7 gap-1.5 px-2 text-muted"
+            className="h-7 gap-2 px-2 text-muted"
             onPress={() => ui.openModal('cmdk')}
           >
             <Magnifier className="size-4" />
@@ -599,11 +599,11 @@ export const Sidebar = observer(function Sidebar() {
         {groups.map((g) => (
           <ListBox.Section key={g.id} id={g.id}>
             {g.title && (
-              <Header className="flex items-center justify-between pb-1.5 pe-1 ps-3 pt-6 text-xs text-muted">
+              <Header className="flex items-center justify-between pb-2 pe-1 ps-3 pt-6 text-xs text-muted">
                 {g.title}
                 {g.action && (
                   // -my: the 28px button doesn't make the header taller.
-                  <span className="-my-1.5">
+                  <span className="-my-2">
                     <IconBtn label={g.action.label} onPress={g.action.onPress}>
                       {g.action.icon}
                     </IconBtn>
@@ -685,7 +685,7 @@ export const Sidebar = observer(function Sidebar() {
                     // React Aria's press stops at the button, and the click
                     // is stopped too so no row handler sees it.
                     <span
-                      className="space-archive absolute inset-y-0 end-0 flex items-center rounded-e-2xl bg-linear-to-l from-default from-70% to-transparent pe-1.5 ps-6 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 group-data-[focus-visible=true]:opacity-100"
+                      className="space-archive absolute inset-y-0 end-0 flex items-center rounded-e-2xl bg-linear-to-l from-default from-70% to-transparent pe-2 ps-6 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 group-data-[focus-visible=true]:opacity-100"
                       onClick={(e) => e.stopPropagation()}
                     >
                       {i.sub && (
@@ -704,7 +704,7 @@ export const Sidebar = observer(function Sidebar() {
                             onPress={i.sub.onToggle}
                           >
                             <ChevronRight
-                              className={`size-3.5 transition-transform ${i.sub.collapsed ? '' : 'rotate-90'}`}
+                              className={`size-4 transition-transform ${i.sub.collapsed ? '' : 'rotate-90'}`}
                             />
                           </Button>
                           <Tooltip.Content>
@@ -724,7 +724,7 @@ export const Sidebar = observer(function Sidebar() {
                             isDisabled={i.archiveDisabled}
                             onPress={i.onArchive}
                           >
-                            <Archive className="size-3.5" />
+                            <Archive className="size-4" />
                           </Button>
                           <Tooltip.Content>
                             {i.archiveDisabled
@@ -746,9 +746,7 @@ export const Sidebar = observer(function Sidebar() {
 
       {spaces && spacesQuery !== null && (
         <div className="spaces-search flex min-h-0 flex-col border-t border-separator">
-          <Header className="px-3 pb-1.5 pt-2 text-xs text-muted">
-            Spaces
-          </Header>
+          <Header className="px-3 pb-2 pt-2 text-xs text-muted">Spaces</Header>
           <ListSearchBar
             query={spacesQuery}
             onQueryChange={(q) => ui.setListSearchQuery(q)}
@@ -760,7 +758,7 @@ export const Sidebar = observer(function Sidebar() {
               ui.closeListSearch();
             }}
             onClose={() => ui.closeListSearch()}
-            placeholder="Search spaces…"
+            placeholder="Search spaces"
             reopenToken={ui.listSearchFocusAt}
           />
           <div className="flex min-h-0 flex-col overflow-auto px-2 pb-2">
@@ -768,7 +766,7 @@ export const Sidebar = observer(function Sidebar() {
               <button
                 key={s.id}
                 type="button"
-                className={`nav flex items-center gap-3 rounded-lg px-3 py-1.5 text-start text-sm hover:bg-default ${
+                className={`nav flex items-center gap-3 rounded-lg px-3 py-2 text-start text-sm hover:bg-default ${
                   spaceHi === s.id ? 'bg-default font-medium' : ''
                 }`}
                 onClick={() => {
@@ -804,7 +802,7 @@ export const Sidebar = observer(function Sidebar() {
       <Separator />
       <Toolbar
         aria-label="App"
-        className="flex w-full items-center gap-1 px-5 pb-3 pt-2.5"
+        className="flex w-full items-center gap-1 px-5 pb-3 pt-3"
       >
         <AccountSwitcher />
         <SandboxBadge />

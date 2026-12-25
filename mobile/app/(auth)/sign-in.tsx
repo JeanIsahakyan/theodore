@@ -144,8 +144,7 @@ const styles = StyleSheet.create({
   logo: { width: 120, height: 120 },
   titleIos: {
     fontSize: 34,
-    fontWeight: '700',
-    letterSpacing: 0.4,
+    fontWeight: '500',
     textAlign: 'center',
   },
   titleAndroid: { fontSize: 32, fontWeight: '400', textAlign: 'center' },

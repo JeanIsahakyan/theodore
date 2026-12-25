@@ -236,7 +236,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
   },
   mark: { width: 20, alignItems: 'center', justifyContent: 'center' },
-  glyph: { fontSize: 14, fontWeight: '600' },
+  glyph: { fontSize: 15, fontWeight: '500' },
   label: { flex: 1, fontSize: 15 },
   struck: { textDecorationLine: 'line-through', opacity: 0.7 },
   value: { fontSize: 13 },

@@ -274,19 +274,19 @@ function LanguageRow({
             )}
           </span>
         </span>
-        <span className="flex flex-wrap items-center gap-1.5 text-xs text-muted">
+        <span className="flex flex-wrap items-center gap-2 text-xs text-muted">
           Grammar
           <StateChip view={grammar} />
           {lang.server ? (
             <>
-              <span className="ml-1.5 min-w-0 break-all font-mono">
+              <span className="ml-2 min-w-0 break-all font-mono">
                 {lang.server.name}
               </span>
               <StateChip view={server!} />
               {serverReady && running && <StateChip view={running} />}
             </>
           ) : (
-            <span className="ml-1.5">no language server</span>
+            <span className="ml-2">no language server</span>
           )}
         </span>
         {download && <DownloadBar download={download} />}
@@ -312,7 +312,7 @@ function LanguageRow({
       </div>
       <div className="ml-auto flex shrink-0 items-center justify-end gap-1">
         {busy ? (
-          <span className="flex items-center gap-1.5 text-xs text-muted">
+          <span className="flex items-center gap-2 text-xs text-muted">
             <Spinner /> {downloading && !download && 'Downloading…'}
           </span>
         ) : (

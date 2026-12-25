@@ -181,7 +181,7 @@ function NavItem({
     >
       <SymbolImage name={icon} size={android ? 24 : 20} color={p.text} />
       <Text
-        className={`text-base text-foreground ${active ? 'font-semibold' : ''}`}
+        className={`text-base text-foreground ${active ? 'font-medium' : ''}`}
       >
         {label}
       </Text>
@@ -254,7 +254,7 @@ function SpaceItem({
           className={
             android
               ? `mx-3 h-14 flex-row items-center gap-2 overflow-hidden rounded-full px-4 ${active ? 'bg-primary/15' : ''}`
-              : `mx-2 flex-row items-center gap-2 rounded-[10px] px-4 py-2.5 active:bg-accent ${active ? 'bg-muted' : ''}`
+              : `mx-2 flex-row items-center gap-2 rounded-[10px] px-4 py-3 active:bg-accent ${active ? 'bg-muted' : ''}`
           }
           style={online ? undefined : { opacity: 0.5 }}
         >
@@ -266,7 +266,10 @@ function SpaceItem({
               {title}
             </Text>
             {detail ? (
-              <Text numberOfLines={1} className="text-xs text-muted-foreground">
+              <Text
+                numberOfLines={1}
+                className="text-[13px] text-muted-foreground"
+              >
                 {detail}
               </Text>
             ) : null}
@@ -312,7 +315,7 @@ function ComputerItem({
       className={
         android
           ? `mx-3 h-14 flex-row items-center gap-2 overflow-hidden rounded-full px-4 ${active ? 'bg-primary/15' : ''}`
-          : `mx-2 flex-row items-center gap-2 rounded-[10px] px-4 py-2.5 active:bg-accent ${active ? 'bg-muted' : ''}`
+          : `mx-2 flex-row items-center gap-2 rounded-[10px] px-4 py-3 active:bg-accent ${active ? 'bg-muted' : ''}`
       }
       style={space.online ? undefined : { opacity: 0.5 }}
     >
@@ -323,7 +326,7 @@ function ComputerItem({
         >
           {title}
         </Text>
-        <Text numberOfLines={1} className="text-xs text-muted-foreground">
+        <Text numberOfLines={1} className="text-[13px] text-muted-foreground">
           {rowDetail(space.hostName, space.online, subs)}
         </Text>
       </View>
@@ -347,7 +350,7 @@ function SearchField({
       className={
         android
           ? 'mx-3 mb-2 h-12 flex-row items-center gap-2 rounded-full bg-muted px-4'
-          : 'mx-4 mb-2 h-9 flex-row items-center gap-1.5 rounded-[10px] bg-muted px-2'
+          : 'mx-4 mb-2 h-9 flex-row items-center gap-2 rounded-[10px] bg-muted px-2'
       }
     >
       <SymbolImage name="search" size={android ? 22 : 16} color={p.muted} />
@@ -393,17 +396,17 @@ function AccountLine({ onPress }: { onPress: () => void }) {
       }Accounts`}
       testID="drawer-account"
       android_ripple={{ color: p.border, borderless: false }}
-      className="flex-1 flex-row items-center gap-2.5 overflow-hidden rounded-full p-1.5 active:opacity-60"
+      className="flex-1 flex-row items-center gap-3 overflow-hidden rounded-full p-2 active:opacity-60"
     >
       <View className="h-8 w-8 items-center justify-center rounded-full bg-muted">
-        <Text className="text-[13px] font-semibold text-foreground">
+        <Text className="text-[13px] font-medium text-foreground">
           {active?.initials ?? initials(session?.name, session?.email)}
         </Text>
       </View>
-      <Text numberOfLines={1} className="flex-1 text-sm text-foreground">
+      <Text numberOfLines={1} className="flex-1 text-[15px] text-foreground">
         {who}
         {org ? (
-          <Text className="text-sm text-muted-foreground">{` · ${org}`}</Text>
+          <Text className="text-[15px] text-muted-foreground">{` · ${org}`}</Text>
         ) : null}
       </Text>
       <SymbolImage name="switch" size={16} color={p.muted} />
@@ -488,7 +491,7 @@ export function DrawerContent({
           className={
             android
               ? 'text-[22px] text-foreground'
-              : 'text-[28px] font-bold text-foreground'
+              : 'text-[28px] font-medium text-foreground'
           }
         >
           Theodore Code
@@ -502,7 +505,7 @@ export function DrawerContent({
           accessibilityRole="alert"
           className={
             android
-              ? 'px-7 pt-2 text-sm text-muted-foreground'
+              ? 'px-7 pt-2 text-[15px] text-muted-foreground'
               : 'px-6 pt-2 text-[13px] text-muted-foreground'
           }
         >
@@ -530,8 +533,8 @@ export function DrawerContent({
             accessibilityRole="header"
             className={
               android
-                ? 'px-7 pt-5 pb-2 text-sm font-medium text-muted-foreground'
-                : 'px-6 pt-5 pb-1.5 text-[13px] font-semibold text-muted-foreground'
+                ? 'px-7 pt-5 pb-2 text-[15px] font-medium text-muted-foreground'
+                : 'px-6 pt-5 pb-2 text-[13px] font-medium text-muted-foreground'
             }
           >
             {section.title}

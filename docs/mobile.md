@@ -622,7 +622,7 @@ route change ─▶ to a page: the drawer closes   to or from a sheet route: it 
 | What you did before the host answered: sends, Approve, answers, a start (rules: `src/ui/pending.ts`) | `src/state/pending.ts`, `PendingRow` in `src/ui/SpaceChat.tsx` |
 | The activity strip above a space's composer and its sheet (rules: `src/ui/activity.ts`) | `src/ui/ActivityStrip.tsx`, `src/ui/ActivitySheet{.android,}.tsx`, route `app/(app)/activity-sheet.tsx` |
 | A sub-space's screen and a computer's own space's (words: `src/ui/subSpaceScreen.ts`) | `src/components/remote-space.tsx`; routes `app/(app)/sub-space/[space]/[child].tsx` (pushed, Back), `app/(app)/computer/[device]/[space].tsx` (root, ☰) |
-| Composer chip, Home's where chips and picker sheets (computer + Mode, project, agent · model · effort + a space's Mode; the same `useSheet` opens Activity and Accounts) | `src/components/pickers/` (`sheet-chip.*` a chip per platform, `sheet-host.*` opens a sheet per platform, `where-chips.tsx`), routes `app/(app)/model-picker.tsx`, `computer-picker.tsx`, `project-picker.tsx`; logic `src/ui/modelPicker.ts`, `src/ui/homeDraft.ts`, `modeRows` in `src/ui/logic.ts`; picks `src/state/compose.ts` |
+| Composer chip, Home's run card and picker sheets (computer + Mode, project, agent · model · effort + a space's Mode; the same `useSheet` opens Activity and Accounts) | `src/components/pickers/` (`sheet-chip.*` a chip per platform, `sheet-host.*` opens a sheet per platform, `run-card.tsx`; copy `src/ui/runCard.ts`), routes `app/(app)/model-picker.tsx`, `computer-picker.tsx`, `project-picker.tsx`; logic `src/ui/modelPicker.ts`, `src/ui/homeDraft.ts`, `modeRows` in `src/ui/logic.ts`; picks `src/state/compose.ts` |
 | Icons: SF Symbols (iOS), Material Symbols (Android), Lucide (web) | `src/components/symbol-image.tsx` |
 | Settings and Devices: rows, sections, account / fingerprint / device cards | `src/components/settings/` (below) |
 
@@ -960,22 +960,30 @@ drafts{list} ─▶ writer pinned (own key for own) ─▶ opened ─▶ newer (
   `src/components/chat/use-draft.ts`, hint `draft-hint.tsx`, sync in
   `src/fleet/client.ts`.
 
-### New space: where chips, the model chip and the sheets
+### New space: the run card, the model row and the sheets
 
 ```text
-Home            It runs on your computer; follow it from here.
-                   ( 📁 theodore ⌄ )  on  ( 🖥 mac-A ⌄ )    project sheet · computer sheet (+ Mode)
-                ╭──────────────────────────────────────────╮  centered; wraps as two lines,
-                │ What should the agent work on?           │  "on" with the computer chip
-                ╰ (Opus 4.1 High ⌄)                    (↑) ╯  the model chip, effort muted
+Home            Runs on your computer. Follow it from here.
+                ╭──────────────────────────────────────────╮  RunCard: three rows, the
+                │ Runs on   ● mac-A                Edit  ›│  current choice read at a
+                ├──────────────────────────────────────────┤  glance, one tap opens
+                │ Project   theodore                     ›│  its sheet
+                ├──────────────────────────────────────────┤
+                │ Model     Opus 4.1        Claude · High ›│
+                ╰──────────────────────────────────────────╯
+                ╭──────────────────────────────────────────╮  top-aligned: the keyboard
+                │ What should the agent work on?        (↑)│  never pushes it off
+                ╰──────────────────────────────────────────╯
 space composer  (Opus 4.1 High ⌄)                             the space's pick, kept per space;
                                                               its sheet holds the next message's Mode
-chip ─▶ iOS      router.push(/model-picker[?space=id] | /computer-picker | /project-picker)
+
+row ─▶ iOS      router.push(/model-picker[?space=id] | /computer-picker | /project-picker)
                  formSheet, detents 0.5 / 1, grabber; iOS 26+: no background, the glass sheet
         Android  Compose ModalBottomSheet in place (drag handle, scrim, Back), Compose rows
         web      a modal card over the window
-the computer's only project ─▶ the project chip has no ⌄, opens nothing
-the computer chip always opens: its sheet holds the mode
+the computer's only project ─▶ the project row has no ›, opens nothing
+the computer row always opens: its sheet holds the mode (shown muted on the row)
+a host that lists nothing to choose ─▶ no model row
 ```
 
 | Sheet | Content | A tap |

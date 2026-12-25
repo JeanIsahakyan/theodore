@@ -48,7 +48,7 @@ export function StopTask({
     <Button
       size="sm"
       variant="ghost"
-      className="background-task-stop h-5 min-w-0 shrink-0 px-1.5 text-xs"
+      className="background-task-stop h-5 min-w-0 shrink-0 px-2 text-xs"
       isDisabled={stopping}
       aria-label={`Stop ${task.description}`}
       onPress={stop}
@@ -79,7 +79,7 @@ export function BackgroundTaskRow({
       className="background-task flex min-w-0 items-center gap-2 px-1 py-0.5"
       title={task.note ?? task.description}
     >
-      <span className="grid size-3.5 shrink-0 place-items-center text-muted">
+      <span className="grid size-4 shrink-0 place-items-center text-muted">
         <Icon className="size-3" />
       </span>
       <span className="min-w-0 flex-1 truncate">{task.description}</span>

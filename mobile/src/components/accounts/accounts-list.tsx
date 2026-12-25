@@ -32,13 +32,13 @@ function AccountHead({
         .filter(Boolean)
         .join(', ')}
       testID={`account-${row.userId}`}
-      className="flex-row items-center gap-3.5 px-5 pt-4 pb-1"
+      className="flex-row items-center gap-4 px-5 pt-4 pb-1"
     >
       <View
         className={`h-9 w-9 items-center justify-center rounded-full ${row.active ? 'bg-primary' : 'bg-muted'}`}
       >
         <Text
-          className={`text-[14px] font-semibold ${row.active ? 'text-primary-foreground' : 'text-foreground'}`}
+          className={`text-[15px] font-medium ${row.active ? 'text-primary-foreground' : 'text-foreground'}`}
         >
           {row.initials}
         </Text>
@@ -46,7 +46,7 @@ function AccountHead({
       <View className="flex-1">
         <Text
           numberOfLines={1}
-          className="text-[17px] font-semibold text-foreground"
+          className="text-[17px] font-medium text-foreground"
         >
           {row.label}
         </Text>

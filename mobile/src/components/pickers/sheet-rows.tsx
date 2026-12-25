@@ -22,7 +22,7 @@ export function SheetTitle({
       <Text
         accessibilityRole="header"
         numberOfLines={1}
-        className="flex-1 text-[20px] font-semibold text-foreground"
+        className="flex-1 text-[22px] font-medium text-foreground"
       >
         {children}
       </Text>
@@ -62,7 +62,7 @@ export function SheetHeading({ children }: { children: string }) {
     <Text
       accessibilityRole="header"
       numberOfLines={1}
-      className="px-5 pt-4 pb-1 text-[13px] font-semibold text-muted-foreground uppercase"
+      className="px-5 pt-4 pb-1 text-[13px] font-medium text-muted-foreground"
     >
       {children}
     </Text>
@@ -125,7 +125,7 @@ export function SheetRow({
       }}
       testID={testID}
       android_ripple={{ color: p.border }}
-      className={`min-h-12 flex-row items-center gap-3.5 px-5 py-2.5 active:bg-muted ${disabled ? 'opacity-40' : ''}`}
+      className={`min-h-12 flex-row items-center gap-4 px-5 py-3 active:bg-muted ${disabled ? 'opacity-40' : ''}`}
     >
       {dot ? (
         <View
