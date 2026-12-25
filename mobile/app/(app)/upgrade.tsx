@@ -86,7 +86,7 @@ function UpgradeWeb() {
       <View style={{ padding: 24, gap: 16, maxWidth: 480 }}>
         <Text
           accessibilityRole="header"
-          style={{ color: p.text, fontSize: 24, fontWeight: '600' }}
+          style={{ color: p.text, fontSize: 24, fontWeight: '500' }}
         >
           Upgrade to {planName(wish.plan)}
         </Text>

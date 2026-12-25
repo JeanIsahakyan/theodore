@@ -15,7 +15,10 @@ export function DraftHint({
 }) {
   return (
     <View className="flex-row items-center gap-1 px-2" testID="draft-hint">
-      <Text className="shrink text-xs text-muted-foreground" numberOfLines={1}>
+      <Text
+        className="shrink text-[13px] text-muted-foreground"
+        numberOfLines={1}
+      >
         {draftHintText(from)} ·
       </Text>
       <Pressable
@@ -25,7 +28,7 @@ export function DraftHint({
         hitSlop={8}
         className="active:opacity-60"
       >
-        <Text className="text-xs font-semibold text-primary">Use</Text>
+        <Text className="text-[13px] font-medium text-primary">Use</Text>
       </Pressable>
     </View>
   );

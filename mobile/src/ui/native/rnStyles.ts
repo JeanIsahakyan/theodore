@@ -2,18 +2,16 @@
 import { StyleSheet } from 'react-native';
 
 export const webStyles = StyleSheet.create({
-  form: { padding: 16, gap: 22 },
-  section: { gap: 6 },
+  form: { padding: 16, gap: 24 },
+  section: { gap: 8 },
   sectionTitle: {
     fontSize: 13,
-    fontWeight: '600',
-    textTransform: 'uppercase',
-    letterSpacing: 0.4,
+    fontWeight: '500',
     paddingHorizontal: 16,
   },
   footer: { fontSize: 13, paddingHorizontal: 16 },
   card: {
-    borderRadius: 12,
+    borderRadius: 10,
     borderCurve: 'continuous',
     overflow: 'hidden',
   },
@@ -21,7 +19,7 @@ export const webStyles = StyleSheet.create({
   row: {
     minHeight: 44,
     paddingHorizontal: 16,
-    paddingVertical: 10,
+    paddingVertical: 12,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
@@ -31,5 +29,5 @@ export const webStyles = StyleSheet.create({
   rowDetail: { fontSize: 13 },
   rowValue: { fontSize: 17, flexShrink: 1, textAlign: 'right' },
   chevron: { fontSize: 22, lineHeight: 22 },
-  slot: { paddingHorizontal: 16, paddingVertical: 10 },
+  slot: { paddingHorizontal: 16, paddingVertical: 12 },
 });

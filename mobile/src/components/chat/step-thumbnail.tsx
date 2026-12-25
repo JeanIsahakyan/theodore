@@ -271,5 +271,5 @@ const styles = StyleSheet.create({
   image: { width: '100%', height: '100%' },
   center: { alignItems: 'center', justifyContent: 'center' },
   line: { marginLeft: 24, minHeight: 20, justifyContent: 'center' },
-  note: { fontSize: 12 },
+  note: { fontSize: 13 },
 });

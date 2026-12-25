@@ -203,14 +203,14 @@ export function ConversationEmptyState({
       <SymbolImage name="chat" size={40} color={p.muted} />
       <Animated.Text
         entering={FadeIn}
-        style={{ color: p.text, fontSize: 18, fontWeight: '600' }}
+        style={{ color: p.text, fontSize: 17, fontWeight: '500' }}
       >
         {title}
       </Animated.Text>
       {description ? (
         <Animated.Text
           entering={FadeIn}
-          style={{ color: p.muted, fontSize: 14, textAlign: 'center' }}
+          style={{ color: p.muted, fontSize: 15, textAlign: 'center' }}
         >
           {description}
         </Animated.Text>

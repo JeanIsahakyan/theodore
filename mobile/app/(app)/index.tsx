@@ -291,7 +291,7 @@ export default function NewSpaceScreen() {
       >
         {device && project ? (
           <>
-            <Text className="px-1 pb-1 text-sm text-muted-foreground">
+            <Text className="px-1 pb-1 text-[15px] text-muted-foreground">
               {HINT}
             </Text>
             <RunCard />
@@ -306,11 +306,11 @@ export default function NewSpaceScreen() {
             <SymbolImage name="computer" size={44} color={p.muted} />
             <Text
               accessibilityRole="header"
-              className="text-center text-xl font-semibold text-foreground"
+              className="text-center text-[22px] font-medium text-foreground"
             >
               No computer can take a space right now
             </Text>
-            <Text className="max-w-xs text-center text-sm text-muted-foreground">
+            <Text className="max-w-xs text-center text-[15px] text-muted-foreground">
               It has to be one you trust, online, and set to let trusted devices
               run spaces. Trust it under Devices.
             </Text>
@@ -410,12 +410,12 @@ function FirstConnect({
           accessibilityLiveRegion="polite"
           className="mt-3 items-center gap-1"
         >
-          <Text className="text-center text-[15px] font-semibold text-foreground">
+          <Text className="text-center text-[15px] font-medium text-foreground">
             {UNREACHABLE_TITLE}
           </Text>
           <Text
             selectable
-            className="max-w-xs text-center text-sm text-muted-foreground"
+            className="max-w-xs text-center text-[15px] text-muted-foreground"
           >
             {unreachableHint(error)}
           </Text>

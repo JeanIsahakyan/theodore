@@ -121,7 +121,7 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     gap: 2,
   },
-  small: { fontSize: 12 },
+  small: { fontSize: 13 },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -130,5 +130,5 @@ const styles = StyleSheet.create({
   },
   pressed: { opacity: 0.6 },
   title: { flex: 1, fontSize: 13 },
-  mode: { fontSize: 12, minWidth: 28, textAlign: 'right' },
+  mode: { fontSize: 13, minWidth: 28, textAlign: 'right' },
 });

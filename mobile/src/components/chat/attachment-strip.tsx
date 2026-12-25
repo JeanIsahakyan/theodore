@@ -196,22 +196,22 @@ export function SentFiles({ files }: { files: readonly SentFile[] }) {
 }
 
 const styles = StyleSheet.create({
-  strip: { gap: 6, paddingHorizontal: 10, paddingTop: 10 },
-  row: { flexDirection: 'row', gap: 10, paddingRight: 6, paddingTop: 6 },
+  strip: { gap: 8, paddingHorizontal: 12, paddingTop: 12 },
+  row: { flexDirection: 'row', gap: 12, paddingRight: 8, paddingTop: 8 },
   end: { flexWrap: 'wrap', justifyContent: 'flex-end' },
   tile: { position: 'relative' },
   frame: {
     width: THUMB,
     height: THUMB,
-    borderRadius: 12,
+    borderRadius: 10,
     borderCurve: 'continuous',
     borderWidth: StyleSheet.hairlineWidth,
     overflow: 'hidden',
   },
   thumb: { width: THUMB, height: THUMB },
   doc: { alignItems: 'center', justifyContent: 'center', gap: 2, padding: 4 },
-  docName: { fontSize: 10, maxWidth: THUMB - 8 },
-  docSize: { fontSize: 9 },
+  docName: { fontSize: 11, maxWidth: THUMB - 8 },
+  docSize: { fontSize: 11 },
   overlay: {
     position: 'absolute',
     left: 0,
@@ -219,7 +219,7 @@ const styles = StyleSheet.create({
     top: 0,
     bottom: 0,
     justifyContent: 'flex-end',
-    padding: 6,
+    padding: 8,
   },
   retry: {
     alignItems: 'center',
@@ -244,9 +244,9 @@ const styles = StyleSheet.create({
     right: -6,
     width: 18,
     height: 18,
-    borderRadius: 9,
+    borderRadius: 8,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  notice: { fontSize: 12, paddingBottom: 2 },
+  notice: { fontSize: 13, paddingBottom: 2 },
 });

@@ -31,7 +31,7 @@ export function SheetChip({
         testID={testID}
         disabled={disabled || fixed}
         onPress={s.open}
-        className={`h-[30px] max-w-60 flex-row items-center gap-1 rounded-full bg-secondary px-2.5 ${fixed ? '' : 'hover:opacity-90 active:opacity-75'} ${disabled ? 'opacity-45' : ''}`}
+        className={`h-[30px] max-w-60 flex-row items-center gap-1 rounded-full bg-secondary px-3 ${fixed ? '' : 'hover:opacity-90 active:opacity-75'} ${disabled ? 'opacity-45' : ''}`}
       >
         {icon ? <SymbolImage name={icon} size={13} color={p.text} /> : null}
         <Text

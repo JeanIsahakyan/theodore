@@ -6,7 +6,7 @@
  * AGENTS
  * Claude   Connected · updated Dec 1, 2026     › ─▶ Replace / Remove
  * Codex    Not connected                       › ─▶ the secure field
- * GITHUB   Link GitHub from the desktop app.
+ * GITHUB   Link GitHub from the desktop app
  * USAGE    2.1 of 40 h used this month · Pro · 1 of 5 running
  * ```
  *
@@ -137,7 +137,7 @@ export default function CloudSettingsScreen() {
                       accessibilityRole="radio"
                       accessibilityState={{ selected: kind === k }}
                       onPress={() => setKind(k)}
-                      className={`rounded-full px-3 py-1.5 ${kind === k ? 'bg-foreground' : 'bg-muted'}`}
+                      className={`rounded-full px-3 py-2 ${kind === k ? 'bg-foreground' : 'bg-muted'}`}
                     >
                       <Text
                         className={`text-[13px] ${kind === k ? 'text-background' : 'text-foreground'}`}
@@ -170,7 +170,7 @@ export default function CloudSettingsScreen() {
                   disabled={busy || !value.trim()}
                   onPress={() => save(r.agent)}
                 >
-                  <Text className="text-[15px] font-semibold text-foreground">
+                  <Text className="text-[15px] font-medium text-foreground">
                     {r.connected ? 'Replace' : 'Connect'}
                   </Text>
                 </Pressable>
@@ -196,7 +196,7 @@ export default function CloudSettingsScreen() {
 
       <SectionDivider />
       <SectionHeader title="GitHub" />
-      <SectionNote>Link GitHub from the desktop app.</SectionNote>
+      <SectionNote>Link GitHub from the desktop app</SectionNote>
 
       {usage ? (
         <>

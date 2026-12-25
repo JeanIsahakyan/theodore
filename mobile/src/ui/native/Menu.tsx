@@ -135,15 +135,15 @@ export function Menu({
 const styles = StyleSheet.create({
   pill: {
     minHeight: 36,
-    paddingHorizontal: 14,
-    borderRadius: 18,
+    paddingHorizontal: 16,
+    borderRadius: 10,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 8,
     maxWidth: 220,
   },
   label: { fontSize: 15, fontWeight: '500', flexShrink: 1 },
-  compact: { minHeight: 30, paddingHorizontal: 10, borderRadius: 15 },
+  compact: { minHeight: 30, paddingHorizontal: 12, borderRadius: 15 },
   compactLabel: { fontSize: 13 },
   backdrop: {
     flex: 1,
@@ -152,6 +152,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     padding: 24,
   },
-  sheet: { width: '100%', maxWidth: 360, maxHeight: '80%', paddingBottom: 6 },
+  sheet: { width: '100%', maxWidth: 360, maxHeight: '80%', paddingBottom: 8 },
   heading: { paddingTop: 12, paddingBottom: 4 },
 });

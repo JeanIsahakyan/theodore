@@ -602,15 +602,15 @@ export function RemoteSpaceScreen({
 }
 
 const styles = StyleSheet.create({
-  row: { paddingBottom: 18, gap: 4 },
-  tail: { gap: 18, paddingBottom: 4 },
-  details: { gap: 8, paddingBottom: 18, alignItems: 'center' },
-  goal: { fontSize: 14, lineHeight: 20, textAlign: 'center' },
+  row: { paddingBottom: 20, gap: 4 },
+  tail: { gap: 20, paddingBottom: 4 },
+  details: { gap: 8, paddingBottom: 20, alignItems: 'center' },
+  goal: { fontSize: 15, lineHeight: 20, textAlign: 'center' },
   small: { fontSize: 13 },
   center: { textAlign: 'center' },
   end: { textAlign: 'right' },
   running: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  runningText: { flexShrink: 1, flex: 1, fontSize: 14 },
-  loading: { paddingVertical: 24, alignItems: 'center', gap: 10 },
+  runningText: { flexShrink: 1, flex: 1, fontSize: 15 },
+  loading: { paddingVertical: 24, alignItems: 'center', gap: 12 },
   notes: { gap: 8, padding: 12, marginBottom: 8 },
 });

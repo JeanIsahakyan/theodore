@@ -147,12 +147,15 @@ export function Chip({
   );
 }
 
+/** A state: a tone dot and quiet text, never a colored pill. */
 export function Badge({ label, tone }: { label: string; tone: Tone }) {
   const p = usePalette();
-  const c = toneColor(p, tone);
   return (
-    <View style={[styles.badge, { borderColor: c }]}>
-      <Text style={[styles.badgeText, { color: c }]}>{label}</Text>
+    <View style={styles.badge}>
+      <View
+        style={[styles.badgeDot, { backgroundColor: toneColor(p, tone) }]}
+      />
+      <Text style={[styles.badgeText, { color: p.muted }]}>{label}</Text>
     </View>
   );
 }
@@ -308,67 +311,65 @@ export const styles = StyleSheet.create({
     borderRadius: 14,
     borderCurve: 'continuous',
     borderWidth: StyleSheet.hairlineWidth,
-    padding: 14,
+    padding: 16,
     gap: 8,
   },
   section: {
     fontSize: 13,
-    fontWeight: '600',
-    textTransform: 'uppercase',
-    letterSpacing: 0.4,
+    fontWeight: '500',
     paddingHorizontal: 4,
   },
   button: {
     minHeight: 44,
     paddingHorizontal: 16,
-    borderRadius: 12,
+    borderRadius: 10,
     borderCurve: 'continuous',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  buttonText: { fontSize: 16, fontWeight: '600' },
+  buttonText: { fontSize: 16, fontWeight: '500' },
   chip: {
     minHeight: 36,
-    paddingHorizontal: 14,
-    borderRadius: 18,
+    paddingHorizontal: 16,
+    borderRadius: 10,
     borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
     justifyContent: 'center',
   },
   chipText: { fontSize: 15, fontWeight: '500' },
   badge: {
-    borderWidth: 1,
-    borderRadius: 10,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
     alignSelf: 'flex-start',
   },
-  badgeText: { fontSize: 12, fontWeight: '600' },
+  badgeDot: { width: 6, height: 6, borderRadius: 3 },
+  badgeText: { fontSize: 13 },
   dot: { width: 10, height: 10, borderRadius: 5 },
   field: {
     minHeight: 44,
     borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: 12,
+    borderRadius: 10,
     borderCurve: 'continuous',
     paddingHorizontal: 12,
-    paddingVertical: 10,
+    paddingVertical: 12,
     fontSize: 16,
   },
   notice: {
     borderWidth: 1,
-    borderRadius: 12,
+    borderRadius: 10,
     borderCurve: 'continuous',
     paddingHorizontal: 12,
     paddingVertical: 8,
   },
-  noticeText: { fontSize: 14 },
-  empty: { alignItems: 'center', gap: 10, padding: 32 },
-  emptyTitle: { fontSize: 18, fontWeight: '600', textAlign: 'center' },
+  noticeText: { fontSize: 15 },
+  empty: { alignItems: 'center', gap: 12, padding: 32 },
+  emptyTitle: { fontSize: 17, fontWeight: '500', textAlign: 'center' },
   emptyHint: { fontSize: 15, textAlign: 'center' },
   fingerprint: {
     fontSize: 13,
     paddingHorizontal: 8,
-    paddingVertical: 3,
+    paddingVertical: 4,
     borderRadius: 6,
     alignSelf: 'flex-start',
     overflow: 'hidden',
@@ -377,14 +378,14 @@ export const styles = StyleSheet.create({
     fontSize: 22,
     lineHeight: 32,
     paddingHorizontal: 12,
-    paddingVertical: 10,
+    paddingVertical: 12,
     borderRadius: 10,
     overflow: 'hidden',
     textAlign: 'center',
   },
   confirm: {
     borderWidth: 1,
-    borderRadius: 12,
+    borderRadius: 10,
     borderCurve: 'continuous',
     padding: 12,
     gap: 8,

@@ -49,7 +49,7 @@ export interface SettingsRowProps {
 /** The row's look, shared with the toggle and menu rows. */
 export const ROW_CLASS = android
   ? 'flex-row items-center gap-4 px-4 py-2'
-  : 'flex-row items-center gap-4 px-5 py-3.5';
+  : 'flex-row items-center gap-4 px-5 py-4';
 
 export const ROW_ICON_SIZE = android ? 24 : 20;
 export const LABEL_CLASS = android
@@ -59,7 +59,7 @@ const DANGER_LABEL_CLASS = android
   ? 'text-base text-danger'
   : 'text-[17px] text-danger';
 export const SUBTITLE_CLASS = android
-  ? 'text-sm leading-5 text-muted-foreground'
+  ? 'text-[15px] leading-5 text-muted-foreground'
   : 'text-[13px] leading-snug text-muted-foreground';
 
 export function SettingsRow({

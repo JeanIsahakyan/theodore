@@ -56,13 +56,13 @@ export function kindSymbol(kind: string): SymbolName {
 function OnlinePill({ online }: { online: boolean }) {
   return (
     <View
-      className={`flex-row items-center gap-1.5 rounded-full px-2.5 py-1 ${online ? 'bg-success/15' : 'bg-background'}`}
+      className={`flex-row items-center gap-2 rounded-full px-3 py-1 ${online ? 'bg-success/15' : 'bg-background'}`}
     >
       <View
         className={`h-1.5 w-1.5 rounded-full ${online ? 'bg-success' : 'bg-muted-foreground'}`}
       />
       <Text
-        className={`text-xs font-medium ${online ? 'text-success' : 'text-muted-foreground'}`}
+        className={`text-[13px] font-medium ${online ? 'text-success' : 'text-muted-foreground'}`}
       >
         {online ? 'Online' : 'Offline'}
       </Text>
@@ -100,7 +100,7 @@ export function DeviceCard({ device }: { device: FleetDeviceView }) {
         <View className="flex-1 gap-0.5">
           <Text
             numberOfLines={1}
-            className="text-[17px] font-semibold text-foreground"
+            className="text-[17px] font-medium text-foreground"
           >
             {device.name}
           </Text>
@@ -125,7 +125,7 @@ export function DeviceCard({ device }: { device: FleetDeviceView }) {
 
       <View className="flex-row items-center justify-between gap-3">
         {device.trusted ? (
-          <View className="flex-row items-center gap-1.5">
+          <View className="flex-row items-center gap-2">
             <SymbolImage name="trusted" size={16} color={p.success} />
             <Text className="text-[15px] font-medium text-success">
               Trusted

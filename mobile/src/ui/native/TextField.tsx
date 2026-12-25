@@ -66,10 +66,10 @@ export function TextField({
 const styles = StyleSheet.create({
   field: {
     minHeight: 44,
-    borderRadius: 12,
+    borderRadius: 10,
     borderCurve: 'continuous',
     paddingHorizontal: 12,
-    paddingVertical: 10,
+    paddingVertical: 12,
     fontSize: 16,
     lineHeight: 22,
   },

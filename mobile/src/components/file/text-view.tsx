@@ -31,6 +31,6 @@ export function TextView({ bytes, name }: { bytes: Uint8Array; name: string }) {
 
 const styles = StyleSheet.create({
   body: { padding: 12, gap: 8 },
-  code: { fontSize: 12, lineHeight: 17 },
-  note: { fontSize: 12, textAlign: 'center' },
+  code: { fontSize: 13, lineHeight: 17 },
+  note: { fontSize: 13, textAlign: 'center' },
 });
