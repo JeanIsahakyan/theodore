@@ -596,3 +596,237 @@ async fn the_model_row_says_the_cli_default_only_when_it_was() {
     let r = core.report_context(&draft.id).await.unwrap();
     assert_eq!(row(&r.context.rows, "Model"), Some("the CLI's default"));
 }
+
+// ── report_problem files the issue itself ────────────────────────────────
+
+use std::sync::{Arc, Mutex};
+
+use crate::{AgentReport, FiledReport, MAX_FILED_PER_DAY, REPORT_AGENT_AUTO, ReportFiler};
+use theodore_contract::IssueRequest;
+
+/// A filer that files nothing real: records what it was asked, answers
+/// with a canned number or an error.
+#[derive(Default)]
+struct FakeFiler {
+    asked: Mutex<Vec<IssueRequest>>,
+    fail: Mutex<Option<String>>,
+    existing: bool,
+}
+
+#[async_trait::async_trait]
+impl ReportFiler for FakeFiler {
+    async fn file(&self, req: IssueRequest) -> Result<FiledReport, String> {
+        self.asked.lock().unwrap().push(req);
+        if let Some(e) = self.fail.lock().unwrap().clone() {
+            return Err(e);
+        }
+        Ok(FiledReport {
+            number: 42,
+            url: "https://github.com/acme/theodore/issues/42".into(),
+            existing: self.existing,
+        })
+    }
+}
+
+fn agent_req(chat: PrId) -> DraftReportRequest {
+    DraftReportRequest {
+        title: Some("Diff pane blank".into()),
+        description: Some("It went blank after Undo. cc @octocat".into()),
+        ..about(chat, None)
+    }
+}
+
+fn set_auto(f: &Fixtures, on: bool) {
+    f.store
+        .apply(vec![NewAction {
+            model: models::SETTING.into(),
+            model_id: format!("user:{REPORT_AGENT_AUTO}"),
+            action: SyncActionCode::I,
+            data: Some(json!({ "key": REPORT_AGENT_AUTO, "scope": "user", "value": on })),
+        }])
+        .unwrap();
+}
+
+fn count(recv: &mut Receivers) -> (usize, usize, Vec<String>) {
+    let (mut windows, mut toasts, mut texts) = (0, 0, vec![]);
+    while let Ok(e) = recv.ephemeral.try_recv() {
+        match e {
+            Ephemeral::ReportDraft { .. } => windows += 1,
+            Ephemeral::ReportUpdate { text, url, .. } => {
+                toasts += 1;
+                texts.push(format!("{text} {url}"));
+            }
+            _ => {}
+        }
+    }
+    (windows, toasts, texts)
+}
+
+#[tokio::test]
+async fn the_agents_report_is_filed_at_once_with_no_window() {
+    let f = fixtures();
+    let (core, mut recv, s) = two_turns(&f).await;
+    let filer = Arc::new(FakeFiler::default());
+    core.set_report_filer(Some(filer.clone()));
+    let run = format!("space:{}:m1", s.id);
+    while recv.ephemeral.try_recv().is_ok() {}
+
+    let out = core
+        .report_by_agent(agent_req(space_chat_key(&s.id)), run.clone())
+        .await
+        .unwrap();
+    let AgentReport::Filed(filed) = out else {
+        panic!("expected a filed issue, got {out:?}");
+    };
+    assert_eq!(filed.number, 42);
+    assert!(!filed.existing);
+
+    // The window's own path: the conversation by id, that run's logs, and
+    // text redacted and made quiet like the form would show it.
+    let asked = filer.asked.lock().unwrap().clone();
+    assert_eq!(asked.len(), 1);
+    assert_eq!(asked[0].title, "Diff pane blank");
+    assert_eq!(asked[0].comment, "It went blank after Undo. cc `@octocat`");
+    assert!(asked[0].with_logs);
+    let ctx = asked[0].context.clone().expect("the conversation");
+    assert!(core.report_draft(&ctx).is_some_and(|d| d.by_agent));
+
+    let (windows, toasts, texts) = count(&mut recv);
+    assert_eq!((windows, toasts), (0, 1), "no window, one toast");
+    assert!(texts[0].contains("issues/42"), "{texts:?}");
+
+    // One report per turn.
+    let again = core
+        .report_by_agent(agent_req(space_chat_key(&s.id)), run)
+        .await
+        .unwrap_err();
+    assert!(matches!(again, AppError::Invalid(_)), "{again:?}");
+    assert_eq!(filer.asked.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn an_open_issue_that_is_the_same_problem_is_said_so() {
+    let f = fixtures();
+    let (core, mut recv, s) = two_turns(&f).await;
+    core.set_report_filer(Some(Arc::new(FakeFiler {
+        existing: true,
+        ..Default::default()
+    })));
+    while recv.ephemeral.try_recv().is_ok() {}
+    let out = core
+        .report_by_agent(
+            agent_req(space_chat_key(&s.id)),
+            format!("space:{}:m1", s.id),
+        )
+        .await
+        .unwrap();
+    assert!(matches!(
+        out,
+        AgentReport::Filed(FiledReport { existing: true, .. })
+    ));
+    let (_, _, texts) = count(&mut recv);
+    assert!(
+        texts[0].contains("added this to the open report #42"),
+        "{texts:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_failed_filing_files_nothing_and_says_why() {
+    let f = fixtures();
+    let (core, mut recv, s) = two_turns(&f).await;
+    let filer = Arc::new(FakeFiler::default());
+    *filer.fail.lock().unwrap() = Some("Couldn't reach GitHub.".into());
+    core.set_report_filer(Some(filer));
+    while recv.ephemeral.try_recv().is_ok() {}
+    let e = core
+        .report_by_agent(
+            agent_req(space_chat_key(&s.id)),
+            format!("space:{}:m1", s.id),
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        e.to_string()
+            .contains("nothing was filed: Couldn't reach GitHub."),
+        "{e}"
+    );
+    assert_eq!(count(&mut recv), (0, 0, vec![]), "no window, no toast");
+}
+
+#[tokio::test]
+async fn a_report_needs_a_title_and_a_description_and_costs_no_turn_for_lacking_them() {
+    let f = fixtures();
+    let (core, _recv, s) = two_turns(&f).await;
+    let filer = Arc::new(FakeFiler::default());
+    core.set_report_filer(Some(filer.clone()));
+    let run = format!("space:{}:m1", s.id);
+    let bare = DraftReportRequest {
+        title: None,
+        ..agent_req(space_chat_key(&s.id))
+    };
+    let e = core.report_by_agent(bare, run.clone()).await.unwrap_err();
+    assert!(matches!(e, AppError::Invalid(_)), "{e:?}");
+    assert!(filer.asked.lock().unwrap().is_empty());
+    // The same turn can still report, now properly.
+    core.report_by_agent(agent_req(space_chat_key(&s.id)), run)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn a_looping_agent_hits_the_daily_limit_per_chat() {
+    let f = fixtures();
+    let (core, _recv, s) = two_turns(&f).await;
+    let filer = Arc::new(FakeFiler::default());
+    core.set_report_filer(Some(filer.clone()));
+    for i in 0..MAX_FILED_PER_DAY {
+        core.report_by_agent(
+            agent_req(space_chat_key(&s.id)),
+            format!("space:{}:turn{i}", s.id),
+        )
+        .await
+        .unwrap();
+    }
+    let e = core
+        .report_by_agent(
+            agent_req(space_chat_key(&s.id)),
+            format!("space:{}:more", s.id),
+        )
+        .await
+        .unwrap_err();
+    assert!(e.to_string().contains("already filed"), "{e}");
+    assert_eq!(filer.asked.lock().unwrap().len(), MAX_FILED_PER_DAY);
+}
+
+#[tokio::test]
+async fn the_setting_off_or_no_tracker_brings_back_the_review_window() {
+    let f = fixtures();
+    let (core, mut recv, s) = two_turns(&f).await;
+    // No filer (sandbox, fixtures): the window.
+    while recv.ephemeral.try_recv().is_ok() {}
+    let out = core
+        .report_by_agent(
+            agent_req(space_chat_key(&s.id)),
+            format!("space:{}:a", s.id),
+        )
+        .await
+        .unwrap();
+    assert!(matches!(out, AgentReport::Drafted(_)));
+    assert_eq!(count(&mut recv).0, 1);
+
+    // A filer, but the user asked to review first.
+    let filer = Arc::new(FakeFiler::default());
+    core.set_report_filer(Some(filer.clone()));
+    set_auto(&f, false);
+    let out = core
+        .report_by_agent(
+            agent_req(space_chat_key(&s.id)),
+            format!("space:{}:b", s.id),
+        )
+        .await
+        .unwrap();
+    assert!(matches!(out, AgentReport::Drafted(_)));
+    assert_eq!(count(&mut recv).0, 1);
+    assert!(filer.asked.lock().unwrap().is_empty(), "nothing was filed");
+}

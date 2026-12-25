@@ -1,6 +1,6 @@
 //! `report_problem` (docs/telemetry.md "Report from a chat"): listed for a
 //! chat run only — a space turn or an AI panel question, never a skill or
-//! fix run — and it drafts, never sends.
+//! fix run — and it files the issue and says where, or (setting off) drafts.
 
 use std::sync::{Arc, Mutex};
 
@@ -14,12 +14,17 @@ use serde_json::{Value, json};
 use theodore_domain::{AgentId, FindingId, PrId, RunId};
 use theodore_mcp::{
     BackendError, CodeTools, GroupWithHunks, McpServer, NewFinding, NewPatch, NoSpaceTools,
-    PrContext, REPORT_TOOL, ReportRequest, ReportScope, ReviewToolsBackend, RunContext, ToolSet,
+    PrContext, REPORT_TOOL, ReportOutcome, ReportRequest, ReportScope, ReviewToolsBackend,
+    RunContext, ToolSet,
 };
 
-/// Records each draft with the run that made it.
+/// Records each report with the run that made it; answers as filed, or as
+/// drafted when `review` is set (the user's setting).
 #[derive(Default)]
-struct Drafts(Mutex<Vec<(String, ReportRequest)>>);
+struct Drafts {
+    seen: Mutex<Vec<(String, ReportRequest)>>,
+    review: bool,
+}
 
 #[async_trait]
 impl ReviewToolsBackend for Drafts {
@@ -42,9 +47,17 @@ impl ReviewToolsBackend for Drafts {
         &self,
         run: &RunContext,
         req: ReportRequest,
-    ) -> Result<String, BackendError> {
-        self.0.lock().unwrap().push((run.run_id.0.clone(), req));
-        Ok("d1".into())
+    ) -> Result<ReportOutcome, BackendError> {
+        self.seen.lock().unwrap().push((run.run_id.0.clone(), req));
+        Ok(if self.review {
+            ReportOutcome::Drafted { draft: "d1".into() }
+        } else {
+            ReportOutcome::Filed {
+                number: 42,
+                url: "https://github.com/acme/theodore/issues/42".into(),
+                existing: false,
+            }
+        })
     }
 }
 
@@ -112,7 +125,7 @@ async fn chats_may_draft_a_report_and_other_runs_never_see_it() {
 }
 
 #[tokio::test]
-async fn the_agent_drafts_and_hears_that_the_user_sends() {
+async fn the_agent_files_and_hears_the_issue_number_and_link() {
     let drafts = Arc::new(Drafts::default());
     let handle = McpServer::start_with_spaces(drafts.clone(), Arc::new(NoSpaceTools))
         .await
@@ -129,19 +142,19 @@ async fn the_agent_drafts_and_hears_that_the_user_sends() {
     assert_eq!(r.is_error, Some(false), "{r:?}");
     let body: Value =
         serde_json::from_str(&r.content[0].as_text().expect("text").text).expect("json");
-    assert_eq!(body["draft"], "d1");
+    assert_eq!(body["number"], 42);
+    assert_eq!(body["url"], "https://github.com/acme/theodore/issues/42");
+    assert_eq!(body["existing"], false);
+    assert!(body.get("draft").is_none(), "{body}");
     assert!(
-        body["note"]
-            .as_str()
-            .unwrap()
-            .contains("you cannot send it"),
+        body["note"].as_str().unwrap().contains("issues/42"),
         "{body}"
     );
     // Nothing asked for: the defaults are the backend's (the run's turn).
     let r = call(&client, json!({})).await;
     assert_eq!(r.is_error, Some(false), "{r:?}");
 
-    let seen = drafts.0.lock().unwrap().clone();
+    let seen = drafts.seen.lock().unwrap().clone();
     assert_eq!(seen.len(), 2);
     assert_eq!(
         seen[0].0, "space:s1:m1",
@@ -164,6 +177,33 @@ async fn the_agent_drafts_and_hears_that_the_user_sends() {
             scope: None,
             include_logs: None,
         }
+    );
+    drop(client);
+    handle.shutdown().await;
+}
+
+#[tokio::test]
+async fn with_the_setting_off_it_drafts_and_the_agent_cannot_send() {
+    let drafts = Arc::new(Drafts {
+        review: true,
+        ..Default::default()
+    });
+    let handle = McpServer::start_with_spaces(drafts, Arc::new(NoSpaceTools))
+        .await
+        .unwrap();
+    let endpoint = handle.register_run(space_run());
+    let client = connect(&endpoint.url, &endpoint.token).await;
+    let r = call(&client, json!({ "title": "t", "description": "d" })).await;
+    let body: Value =
+        serde_json::from_str(&r.content[0].as_text().expect("text").text).expect("json");
+    assert_eq!(body["draft"], "d1");
+    assert!(body.get("number").is_none(), "{body}");
+    assert!(
+        body["note"]
+            .as_str()
+            .unwrap()
+            .contains("you cannot send it"),
+        "{body}"
     );
     drop(client);
     handle.shutdown().await;

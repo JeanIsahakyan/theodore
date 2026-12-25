@@ -9,9 +9,10 @@ use theodore_domain::{
 };
 use theodore_host_http::{HttpClient, TokenSource};
 use theodore_ports::{
-    Capabilities, Changes, Clock, CreatedIssue, Fetched, HostAdapter, HostError, HostResult,
-    InboxSection, IssueCloser, IssueStatus, IssueTracker, MergeMethod, MergeState, MergeStatus,
-    NewIssue, NewPr, ReviewComment, ReviewSubmission, Searched, SubmittedReview, TrackedIssue,
+    Capabilities, Changes, Clock, CreatedIssue, Fetched, FoundIssue, HostAdapter, HostError,
+    HostResult, InboxSection, IssueCloser, IssueStatus, IssueTracker, MergeMethod, MergeState,
+    MergeStatus, NewIssue, NewPr, ReviewComment, ReviewSubmission, Searched, SubmittedReview,
+    TrackedIssue,
 };
 
 use crate::pr_etag::PrEtag;
@@ -932,6 +933,34 @@ impl IssueTracker for GithubAdapter {
 
     async fn login(&self) -> HostResult<String> {
         Ok(graphql::viewer(&self.graphql).await?.login)
+    }
+
+    async fn find_open_issues(
+        &self,
+        owner: &str,
+        name: &str,
+        query: &str,
+    ) -> HostResult<Vec<FoundIssue>> {
+        let found = rest::search_open_issues(&self.rest, owner, name, query, 10).await?;
+        Ok(found
+            .into_iter()
+            .map(|i| FoundIssue {
+                number: i.number,
+                title: i.title,
+                url: i.html_url,
+                body: i.body.unwrap_or_default().chars().take(4_000).collect(),
+            })
+            .collect())
+    }
+
+    async fn comment_issue(
+        &self,
+        owner: &str,
+        name: &str,
+        number: u64,
+        body: &str,
+    ) -> HostResult<()> {
+        rest::comment_issue(&self.rest, owner, name, number, body).await
     }
 
     async fn create_issue(

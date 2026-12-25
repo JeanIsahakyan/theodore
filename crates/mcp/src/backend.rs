@@ -387,8 +387,8 @@ pub enum ReportScope {
     Review,
 }
 
-/// An agent's draft of a problem report (`report_problem`). The user sees
-/// it in the report window, edits it and decides whether to send it.
+/// An agent's problem report (`report_problem`). Filed right away, or, with
+/// the setting off, drafted in the report window for the user to send.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReportRequest {
     pub title: Option<String>,
@@ -397,6 +397,20 @@ pub struct ReportRequest {
     pub scope: Option<ReportScope>,
     /// Default: on (that run's log lines only).
     pub include_logs: Option<bool>,
+}
+
+/// What `report_problem` did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ReportOutcome {
+    /// The report window is open on a draft (id); the user decides.
+    Drafted { draft: String },
+    /// The issue is filed: a new one, or (`existing`) a comment on the open
+    /// issue that is the same problem.
+    Filed {
+        number: u64,
+        url: String,
+        existing: bool,
+    },
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -432,14 +446,15 @@ pub trait ReviewToolsBackend: Send + Sync {
         finding: NewFinding,
     ) -> Result<FindingId, BackendError>;
     async fn propose_patch(&self, run: &RunContext, patch: NewPatch) -> Result<(), BackendError>;
-    /// Drafts a problem report about `run`'s chat and opens the report
-    /// window on it; returns the draft's id. Never sends it: only the
-    /// user does, from the window.
+    /// Reports a problem about `run`'s chat: files the GitHub issue (or
+    /// comments on the open one that is the same problem) and returns its
+    /// number and link; with the setting off, drafts it in the report
+    /// window instead and returns the draft's id. Nothing partial on error.
     async fn report_problem(
         &self,
         run: &RunContext,
         req: ReportRequest,
-    ) -> Result<String, BackendError> {
+    ) -> Result<ReportOutcome, BackendError> {
         let _ = (run, req);
         Err(BackendError::Invalid(
             "reporting isn't available here".into(),

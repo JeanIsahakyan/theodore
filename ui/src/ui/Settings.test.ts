@@ -6,7 +6,13 @@ import { SyncClient } from '../sync/SyncClient';
 import { EphemeralStore } from '../stores/EphemeralStore';
 import type { RootStore } from '../stores/RootStore';
 import { setSetting } from '../actions';
-import { isAgentEnabled, isUserMcpAllowed, USER_MCP_KEY } from './Settings';
+import {
+  isAgentEnabled,
+  isReportAgentAuto,
+  isUserMcpAllowed,
+  REPORT_AGENT_AUTO_KEY,
+  USER_MCP_KEY,
+} from './Settings';
 
 /** Same fake wiring as `actions.test.ts` — only `sync`/`models` are read by
  *  `isAgentEnabled`/`setSetting`. */
@@ -68,5 +74,19 @@ describe('isUserMcpAllowed', () => {
     const store = fakeStore();
     setSetting(store, 'repo:acme/app', USER_MCP_KEY, false);
     expect(isUserMcpAllowed(store)).toBe(true);
+  });
+});
+
+describe('isReportAgentAuto', () => {
+  it('defaults to filing directly', () => {
+    expect(isReportAgentAuto(fakeStore())).toBe(true);
+  });
+
+  it('is off once report.agent_auto is false (review window), on with true', () => {
+    const store = fakeStore();
+    setSetting(store, 'user', REPORT_AGENT_AUTO_KEY, false);
+    expect(isReportAgentAuto(store)).toBe(false);
+    setSetting(store, 'user', REPORT_AGENT_AUTO_KEY, true);
+    expect(isReportAgentAuto(store)).toBe(true);
   });
 });

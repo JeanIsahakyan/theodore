@@ -15,9 +15,9 @@ use theodore_mcp::{
     AppStatus, BackendError, BaseChange, CheckOutcome, CodeEditOutcome, CodeTools,
     CodeToolsBackend, FileSummary, FleetTools, GroupSummary, GroupWithHunks, LogKind, LogTail,
     McpHandle, McpServer, NewFinding, NewPatch, NewReviewComment, PrContext, ProgressStep,
-    ReportRequest, ReportScope, ReviewItem, ReviewToolsBackend, RunContext, ShipOutcome,
-    ShipToolAction, SpaceDiff, SpaceInfo, SpaceToolError, SpaceToolsBackend, TerminalTail,
-    TheodoreVersion, ToolSet, TurnMode, UpdateStart,
+    ReportOutcome, ReportRequest, ReportScope, ReviewItem, ReviewToolsBackend, RunContext,
+    ShipOutcome, ShipToolAction, SpaceDiff, SpaceInfo, SpaceToolError, SpaceToolsBackend,
+    TerminalTail, TheodoreVersion, ToolSet, TurnMode, UpdateStart,
 };
 use theodore_ports::{
     Answer, CodeHit, CodeSymbol, CodeSymbolKind, Diagnostic, LanguageStatus, McpEndpoint, Position,
@@ -182,7 +182,7 @@ impl ReviewToolsBackend for CoreTools {
         &self,
         run: &RunContext,
         req: ReportRequest,
-    ) -> Result<String, BackendError> {
+    ) -> Result<ReportOutcome, BackendError> {
         // The server lists it only for chats; said again here.
         if !run.is_chat() {
             return Err(BackendError::Invalid(
@@ -195,8 +195,9 @@ impl ReviewToolsBackend for CoreTools {
             ReportScope::Space => theodore_contract::ReportScope::Space,
             ReportScope::Review => theodore_contract::ReportScope::Review,
         });
-        self.core()?
-            .draft_report(
+        let outcome = self
+            .core()?
+            .report_by_agent(
                 theodore_contract::DraftReportRequest {
                     chat: run.pr.clone(),
                     message: None,
@@ -205,11 +206,18 @@ impl ReviewToolsBackend for CoreTools {
                     scope,
                     include_logs: req.include_logs,
                 },
-                Some(run.run_id.0.clone()),
+                run.run_id.0.clone(),
             )
             .await
-            .map(|d| d.id)
-            .map_err(|e| BackendError::Invalid(e.to_string()))
+            .map_err(|e| BackendError::Invalid(e.to_string()))?;
+        Ok(match outcome {
+            theodore_app::AgentReport::Drafted(d) => ReportOutcome::Drafted { draft: d.id },
+            theodore_app::AgentReport::Filed(f) => ReportOutcome::Filed {
+                number: f.number,
+                url: f.url,
+                existing: f.existing,
+            },
+        })
     }
 }
 

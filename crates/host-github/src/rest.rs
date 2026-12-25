@@ -366,6 +366,47 @@ pub(crate) async fn create_issue(
         .value)
 }
 
+#[derive(Debug, Deserialize)]
+struct SearchIssues {
+    #[serde(default)]
+    items: Vec<GhIssueFull>,
+}
+
+/// `GET /search/issues`: open issues of `owner/repo` matching `query`,
+/// best match first, pull requests left out, at most `limit`.
+pub(crate) async fn search_open_issues(
+    http: &HttpClient,
+    owner: &str,
+    repo: &str,
+    query: &str,
+    limit: usize,
+) -> HostResult<Vec<GhIssueFull>> {
+    let q = format!("repo:{owner}/{repo} is:issue is:open {query}");
+    let path = format!("search/issues?q={}&per_page={limit}", urlencode(&q));
+    let found = http.get::<SearchIssues>(&path).await?.value;
+    Ok(found
+        .items
+        .into_iter()
+        .filter(|i| i.pull_request.is_none())
+        .take(limit)
+        .collect())
+}
+
+/// `POST /repos/{owner}/{repo}/issues/{number}/comments`.
+pub(crate) async fn comment_issue(
+    http: &HttpClient,
+    owner: &str,
+    repo: &str,
+    number: u64,
+    body: &str,
+) -> HostResult<()> {
+    let path = format!("repos/{owner}/{repo}/issues/{number}/comments");
+    let _: theodore_host_http::HttpResponse<serde_json::Value> = http
+        .post_json(&path, &serde_json::json!({ "body": body }))
+        .await?;
+    Ok(())
+}
+
 /// The bits of a REST issue object `get_issue` / `list_assigned_issues`
 /// read; `pull_request` is `Some` when the issues endpoint handed back a
 /// pull request (GitHub models PRs as issues too), filtered out by callers.

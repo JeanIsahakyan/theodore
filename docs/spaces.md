@@ -1690,7 +1690,7 @@ configured commands, never a shell of the agent's choosing.
 | `update_progress` | the turn's plan as steps (pending · active · done) above the composer |
 | `ask_user` | asks you 1–3 multiple-choice questions and waits for the answer (§5 Questions) |
 | `secret_request` | asks you for a secret (an environment variable's name and why) in a masked field; the value goes to the keychain, the agent gets "stored as $NAME" (§5 Secrets) |
-| `report_problem` | drafts a problem report about Theodore from this turn (title, description, scope, logs) and opens the report window on it; you review and send it, never the agent (docs/telemetry.md "Report from a chat") |
+| `report_problem` | reports a problem about Theodore from this turn (title, description, scope, logs): files the public GitHub issue right away — or comments on the open one that is the same problem — and returns its number and link; with `report.agent_auto` off it opens the report window on a draft instead, and you send it (docs/telemetry.md "Report from a chat") |
 | `fleet_devices`, `fleet_wait`, `fleet_read` | spaces on your other devices trusted here: list the devices, wait for and read the spaces this space started. Only while the fleet is on and connected (docs/fleet.md "Agents use it too") |
 | `fleet_start_space`, `fleet_send`, `fleet_stop` | start one (this space is its parent, mode at most the turn's), message it (at most the turn's mode), stop it — only spaces this space started. Only in an Edit or Run turn, and never in a space hosted here for another device |
 | `spaces_list`, `space_read`, `space_ask` | the other spaces on this computer: list, read, ask a question its own agent answers, read only (below, "Sub-spaces"). Never in a space hosted here for another device |
