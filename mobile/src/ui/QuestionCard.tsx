@@ -217,11 +217,11 @@ export function QuestionCard({
 const styles = StyleSheet.create({
   head: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   dot: { width: 8, height: 8, borderRadius: 4 },
-  from: { fontSize: 13, fontWeight: '600', flexShrink: 1 },
-  answered: { fontSize: 14, flexShrink: 1 },
-  item: { gap: 10 },
-  question: { fontSize: 16, fontWeight: '600', lineHeight: 22 },
+  from: { fontSize: 13, fontWeight: '500', flexShrink: 1 },
+  answered: { fontSize: 15, flexShrink: 1 },
+  item: { gap: 12 },
+  question: { fontSize: 16, fontWeight: '500', lineHeight: 22 },
   options: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  hint: { fontSize: 12 },
+  hint: { fontSize: 13 },
   card: { padding: 16, gap: 12, borderCurve: 'continuous' },
 });

@@ -72,9 +72,9 @@ export function PromptInput({
   return (
     <View testID={testID} className="w-full gap-2">
       {error ? (
-        <View className="flex-row items-center gap-2 rounded-xl bg-card px-3 py-2.5">
+        <View className="flex-row items-center gap-2 rounded-xl bg-card px-3 py-3">
           <View className="h-2 w-2 rounded-full bg-danger" />
-          <Text selectable className="flex-1 text-xs text-muted-foreground">
+          <Text selectable className="flex-1 text-[13px] text-muted-foreground">
             {error}
           </Text>
         </View>
@@ -100,7 +100,7 @@ export function PromptInput({
           maxLength={maxLength}
           multiline
           onKeyPress={onKeyPress}
-          className="min-h-20 w-full bg-transparent px-4 pt-3.5 pb-1.5 text-[15px] leading-relaxed text-foreground"
+          className="min-h-20 w-full bg-transparent px-4 pt-4 pb-2 text-[15px] leading-relaxed text-foreground"
           style={
             { maxHeight: 200, resize: 'none', outlineStyle: 'none' } as object
           }

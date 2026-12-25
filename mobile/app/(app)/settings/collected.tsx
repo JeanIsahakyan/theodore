@@ -49,8 +49,8 @@ export default function WhatsCollectedScreen() {
 }
 
 const styles = StyleSheet.create({
-  list: { paddingHorizontal: 20, gap: 6, paddingBottom: 8 },
+  list: { paddingHorizontal: 20, gap: 8, paddingBottom: 8 },
   listAndroid: { paddingHorizontal: 16 },
-  event: { fontSize: 12, lineHeight: 17 },
-  never: { fontSize: 14, lineHeight: 20 },
+  event: { fontSize: 13, lineHeight: 17 },
+  never: { fontSize: 15, lineHeight: 20 },
 });

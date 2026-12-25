@@ -52,7 +52,7 @@ export function SettingsMenuRow<T extends string>({
               accessibilityRole="radio"
               accessibilityLabel={c.accessibilityLabel ?? c.label}
               accessibilityState={{ checked: c.value === value }}
-              className="flex-row items-center gap-4 py-2.5 pr-5 pl-[60px] active:bg-muted"
+              className="flex-row items-center gap-4 py-3 pr-5 pl-[60px] active:bg-muted"
             >
               <Text
                 className={`flex-1 text-[15px] ${c.value === value ? 'text-primary' : 'text-foreground'}`}

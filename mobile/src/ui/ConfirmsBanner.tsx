@@ -80,7 +80,7 @@ export function ConfirmsBanner({
 
 const styles = StyleSheet.create({
   wrap: { gap: 8, paddingHorizontal: 16, paddingTop: 8, paddingBottom: 12 },
-  titleIos: { fontSize: 13, letterSpacing: 0.2, paddingHorizontal: 4 },
-  titleAndroid: { fontSize: 14, fontWeight: '500', paddingHorizontal: 4 },
+  titleIos: { fontSize: 13, paddingHorizontal: 4 },
+  titleAndroid: { fontSize: 15, fontWeight: '500', paddingHorizontal: 4 },
   error: { gap: 4, alignItems: 'center' },
 });

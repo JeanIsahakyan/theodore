@@ -36,14 +36,14 @@ export function AccountCard({ account }: { account: AccountView }) {
       style={{ borderCurve: 'continuous' }}
     >
       <View className="h-14 w-14 items-center justify-center rounded-full bg-primary">
-        <Text className="text-xl font-semibold text-primary-foreground">
+        <Text className="text-[22px] font-medium text-primary-foreground">
           {account.initials}
         </Text>
       </View>
       <View className="flex-1 gap-0.5">
         <Text
           numberOfLines={1}
-          className="text-xl font-semibold text-foreground"
+          className="text-[22px] font-medium text-foreground"
         >
           {account.title}
         </Text>
@@ -57,7 +57,7 @@ export function AccountCard({ account }: { account: AccountView }) {
           </Text>
         ) : null}
         {org ? (
-          <View className="mt-0.5 flex-row items-center gap-1.5">
+          <View className="mt-0.5 flex-row items-center gap-2">
             <SymbolImage name="organization" size={13} color={p.muted} />
             <Text
               numberOfLines={1}

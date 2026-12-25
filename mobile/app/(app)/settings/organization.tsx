@@ -216,7 +216,7 @@ function TeamPart({
 
       <SectionHeader title="Assigned to me" />
       {assigned.length === 0 ? (
-        <SectionNote>No reviews assigned to you.</SectionNote>
+        <SectionNote>No reviews assigned to you</SectionNote>
       ) : (
         assigned.map((a) => (
           <SettingsRow
@@ -234,7 +234,7 @@ function TeamPart({
       {activity === null ? (
         <SectionNote>Loading…</SectionNote>
       ) : activity.length === 0 ? (
-        <SectionNote>Nothing in the last 30 days.</SectionNote>
+        <SectionNote>Nothing in the last 30 days</SectionNote>
       ) : (
         activity.map((e) => (
           <SettingsRow

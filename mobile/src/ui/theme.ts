@@ -22,32 +22,33 @@ export interface Palette {
 }
 
 export const light: Palette = {
-  background: '#F2F2F7',
+  // Paper: a barely warm neutral ramp, so the content carries the color.
+  background: '#F6F5F2',
   surface: '#FFFFFF',
-  surfaceMuted: '#E9E9EF',
-  border: '#D8D8DE',
-  text: '#111114',
-  muted: '#6B6B76',
+  surfaceMuted: '#ECEBE7',
+  border: '#DCDAD4',
+  text: '#1A1917',
+  muted: '#6B6862',
   // The logo's blue (assets/src), dark enough for white text (4.7:1).
   accent: '#2F74C8',
   onAccent: '#FFFFFF',
-  success: '#1F9D55',
-  warning: '#B7791F',
-  danger: '#D93025',
+  success: '#2A7F57',
+  warning: '#A66A10',
+  danger: '#C23A30',
 };
 
 export const dark: Palette = {
-  background: '#000000',
-  surface: '#1C1C1E',
-  surfaceMuted: '#2C2C2E',
-  border: '#38383A',
-  text: '#F5F5F7',
-  muted: '#9A9AA5',
+  background: '#121211',
+  surface: '#1B1B1A',
+  surfaceMuted: '#272725',
+  border: '#34332F',
+  text: '#ECEAE5',
+  muted: '#9A978F',
   accent: '#6AA7EC',
   onAccent: '#0B0B0F',
-  success: '#4CC38A',
-  warning: '#F0B54A',
-  danger: '#FF6B61',
+  success: '#5BBE92',
+  warning: '#E3B25A',
+  danger: '#F1786E',
 };
 
 /**

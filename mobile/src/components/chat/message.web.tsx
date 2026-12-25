@@ -25,7 +25,7 @@ export function Message({
         className="flex flex-col items-end gap-2"
         style={dim ? { opacity: 0.5 } : null}
       >
-        <View className="max-w-[min(80%,56ch)] overflow-hidden rounded-2xl rounded-br-lg border border-border/30 bg-user-bubble px-3.5 py-2">
+        <View className="max-w-[min(80%,56ch)] overflow-hidden rounded-2xl rounded-br-lg border border-border/30 bg-user-bubble px-4 py-2">
           {typeof children === 'string' ? (
             <Text
               selectable

@@ -126,9 +126,9 @@ export function ConfirmCard({
 const styles = StyleSheet.create({
   head: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   dot: { width: 8, height: 8, borderRadius: 4 },
-  title: { fontSize: 13, fontWeight: '600', flexShrink: 1 },
+  title: { fontSize: 13, fontWeight: '500', flexShrink: 1 },
   text: { fontSize: 16, lineHeight: 22 },
-  deadline: { fontSize: 12 },
+  deadline: { fontSize: 13 },
   actions: { flexDirection: 'row', gap: 8 },
   action: { flex: 1 },
   card: { padding: 16, gap: 12, borderCurve: 'continuous' },

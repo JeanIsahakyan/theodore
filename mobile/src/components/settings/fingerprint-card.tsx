@@ -47,12 +47,12 @@ const STATUS_TEXT: Record<ConnectionState, string> = {
 export function ConnectionPill({ state }: { state: ConnectionState }) {
   return (
     <View
-      className={`flex-row items-center gap-1.5 rounded-full px-2.5 py-1 ${STATUS_CLASS[state]}`}
+      className={`flex-row items-center gap-2 rounded-full px-3 py-1 ${STATUS_CLASS[state]}`}
     >
       <View
         className={`h-1.5 w-1.5 rounded-full ${state === 'connected' ? 'bg-success' : state === 'connecting' ? 'bg-warning' : state === 'error' ? 'bg-danger' : 'bg-muted-foreground'}`}
       />
-      <Text className={`text-xs font-medium ${STATUS_TEXT[state]}`}>
+      <Text className={`text-[13px] font-medium ${STATUS_TEXT[state]}`}>
         {CONNECTION_LABEL[state]}
       </Text>
     </View>
@@ -87,7 +87,7 @@ function CopyButton({ value }: { value: string }) {
       className={
         android
           ? 'h-10 flex-row items-center gap-2 self-start overflow-hidden rounded-full bg-secondary px-5'
-          : 'h-9 flex-row items-center gap-1.5 self-start rounded-full bg-background px-4 active:opacity-60'
+          : 'h-9 flex-row items-center gap-2 self-start rounded-full bg-background px-4 active:opacity-60'
       }
     >
       <SymbolImage
@@ -96,7 +96,7 @@ function CopyButton({ value }: { value: string }) {
         color={done ? p.success : p.text}
       />
       <Text
-        className={`text-sm font-medium ${done ? 'text-success' : 'text-foreground'}`}
+        className={`text-[15px] font-medium ${done ? 'text-success' : 'text-foreground'}`}
       >
         {done ? 'Copied' : 'Copy'}
       </Text>
@@ -135,14 +135,14 @@ export function FingerprintCard({
         </View>
         <Text
           numberOfLines={1}
-          className="flex-1 text-[17px] font-semibold text-foreground"
+          className="flex-1 text-[17px] font-medium text-foreground"
         >
           {name}
         </Text>
         <ConnectionPill state={connection} />
       </View>
-      <View className="gap-1.5">
-        <Text className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
+      <View className="gap-2">
+        <Text className="text-[13px] font-medium text-muted-foreground">
           Fingerprint
         </Text>
         <Text

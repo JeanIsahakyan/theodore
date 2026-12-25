@@ -120,10 +120,10 @@ const styles = StyleSheet.create({
   pill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 8,
     minHeight: 26,
-    paddingHorizontal: 10,
-    borderRadius: 13,
+    paddingHorizontal: 12,
+    borderRadius: 12,
     borderWidth: StyleSheet.hairlineWidth,
   },
   dot: { width: 7, height: 7, borderRadius: 3.5 },
@@ -135,6 +135,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     padding: 24,
   },
-  sheet: { width: '100%', maxWidth: 320, paddingBottom: 6 },
+  sheet: { width: '100%', maxWidth: 320, paddingBottom: 8 },
   heading: { paddingTop: 12, paddingBottom: 4 },
 });

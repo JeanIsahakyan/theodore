@@ -61,13 +61,13 @@ function PromptInputError({ message }: { message: string }) {
   return (
     <Animated.View className="px-1 pb-2">
       <View
-        className="flex-row items-center gap-2 rounded-xl bg-card px-3 py-2.5"
+        className="flex-row items-center gap-2 rounded-xl bg-card px-3 py-3"
         style={{ borderCurve: 'continuous' }}
       >
         <View className="h-2 w-2 rounded-full bg-danger" />
         <Text
           selectable
-          className="flex-1 text-xs text-muted-foreground"
+          className="flex-1 text-[13px] text-muted-foreground"
           numberOfLines={3}
         >
           {message}
@@ -206,7 +206,7 @@ export function PromptInput({
           multiline
           cursorColor={p.accent}
           selectionColor={p.accent}
-          className="max-h-36 min-h-12 px-4 pt-3.5 pb-1 text-foreground"
+          className="max-h-36 min-h-12 px-4 pt-4 pb-1 text-foreground"
           style={{ fontSize: android ? 16 : 17 }}
         />
         <View className="min-h-12 flex-row items-center gap-2 pr-2 pb-2 pl-2">

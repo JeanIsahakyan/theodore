@@ -249,7 +249,7 @@ function Line({ line }: { line: SpaceLine }) {
           style={[styles.continuous, { borderColor: p.warning }]}
         >
           <Text selectable style={[styles.body, { color: p.text }]}>
-            <Text style={{ color: p.warning, fontWeight: '600' }}>Asked </Text>
+            <Text style={{ color: p.warning, fontWeight: '500' }}>Asked </Text>
             {line.text}
           </Text>
         </View>
@@ -402,7 +402,7 @@ function StartingScreen({ id }: { id: string }) {
         <MainHeader title="Space" />
         <Empty
           title="This space isn't here any more"
-          hint="It was started, or it was not."
+          hint="Check the list: it may have started"
         />
       </View>
     );
@@ -862,7 +862,7 @@ function LiveSpaceScreen({ id }: { id: string }) {
         {space.lastReply ??
           (space.status === 'starting'
             ? 'Waiting for the other device to start it.'
-            : 'Nothing said yet.')}
+            : 'Nothing said yet')}
       </Text>
     );
 
@@ -1100,24 +1100,24 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 8,
   },
-  row: { paddingBottom: 18 },
-  tail: { gap: 18, paddingBottom: 4 },
+  row: { paddingBottom: 20 },
+  tail: { gap: 20, paddingBottom: 4 },
   userRow: { alignItems: 'flex-end' },
-  userGap: { gap: 6 },
+  userGap: { gap: 8 },
   status: { flexDirection: 'row', alignItems: 'center', minHeight: 22 },
-  details: { gap: 8, paddingBottom: 18, alignItems: 'center' },
+  details: { gap: 8, paddingBottom: 20, alignItems: 'center' },
   continuous: { borderCurve: 'continuous' },
   body: { fontSize: 16, lineHeight: 22 },
   small: { fontSize: 13 },
   center: { textAlign: 'center' },
-  tool: { fontSize: 12 },
-  ended: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  tool: { fontSize: 13 },
+  ended: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   rule: { flex: 1, height: StyleSheet.hairlineWidth },
   gap: {
     borderWidth: 1,
     borderStyle: 'dashed',
     borderRadius: 10,
-    paddingVertical: 6,
+    paddingVertical: 8,
     alignItems: 'center',
   },
   notes: { gap: 8, padding: 12, marginBottom: 8 },

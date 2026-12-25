@@ -97,14 +97,14 @@ const styles = StyleSheet.create({
   button: {
     minHeight: 44,
     paddingHorizontal: 16,
-    borderRadius: 12,
+    borderRadius: 10,
     borderCurve: 'continuous',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
   },
-  pill: { minHeight: 36, borderRadius: 999, paddingHorizontal: 14 },
+  pill: { minHeight: 36, borderRadius: 999, paddingHorizontal: 16 },
   full: { alignSelf: 'stretch' },
-  text: { fontSize: 16, fontWeight: '600' },
+  text: { fontSize: 16, fontWeight: '500' },
 });

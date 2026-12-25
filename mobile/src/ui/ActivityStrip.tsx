@@ -173,7 +173,7 @@ const styles = StyleSheet.create({
   },
   pressed: { opacity: 0.6 },
   mark: { width: 18, alignItems: 'center', justifyContent: 'center' },
-  glyph: { fontSize: 13, fontWeight: '700' },
+  glyph: { fontSize: 13, fontWeight: '500' },
   text: { flex: 1, fontSize: 13 },
-  timer: { fontSize: 12, fontVariant: ['tabular-nums'] },
+  timer: { fontSize: 13, fontVariant: ['tabular-nums'] },
 });

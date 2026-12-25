@@ -59,7 +59,7 @@ export function Segmented<T extends string>({
 const styles = StyleSheet.create({
   track: {
     flexDirection: 'row',
-    borderRadius: 9,
+    borderRadius: 8,
     borderCurve: 'continuous',
     padding: 2,
     gap: 2,
@@ -74,5 +74,5 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: 8,
   },
-  text: { fontSize: 14 },
+  text: { fontSize: 15 },
 });

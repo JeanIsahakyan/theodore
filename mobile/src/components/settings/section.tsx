@@ -67,8 +67,8 @@ export function SectionHeader({
       <Text
         className={
           android
-            ? 'text-sm font-medium text-primary'
-            : 'text-[15px] font-semibold text-foreground'
+            ? 'text-[15px] font-medium text-primary'
+            : 'text-[15px] font-medium text-foreground'
         }
       >
         {title}

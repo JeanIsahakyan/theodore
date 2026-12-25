@@ -43,7 +43,7 @@ function NoDevices() {
       <View className="mb-1 h-12 w-12 items-center justify-center rounded-full bg-muted">
         <SymbolImage name="devices" size={24} color={p.muted} />
       </View>
-      <Text className="text-[17px] font-semibold text-foreground">
+      <Text className="text-[17px] font-medium text-foreground">
         No other devices yet
       </Text>
       <Text className="text-center text-[15px] leading-snug text-muted-foreground">
@@ -72,7 +72,7 @@ export default function DevicesScreen() {
         icon={kindSymbol(me?.kind ?? 'mobile')}
         connection={connection}
         value={fingerprint}
-        hint="Show this on your computer to trust this device."
+        hint="Show this on your computer to trust this device"
       />
 
       {groups.length === 0 ? (
