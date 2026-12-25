@@ -1,22 +1,22 @@
 /**
  * Home: start a new space, in the chat template's empty-chat style. The
- * goal is the first message; where it runs is two chips under the hint,
- * the model a chip in the composer, the mode in the computer's sheet
+ * goal is the first message; where it runs and with what is the run card
+ * (computer, project, model rows), the mode in the computer's sheet
  * (docs/mobile.md "New space").
  *
  * ```text
  * [☰]            New space           [🔔][✎]
  *  (questions waiting, connection)
  *
- *                  ⌘  New space
- *       It runs on your computer; follow it from here.
+ *  Runs on your computer. Follow it from here.
+ *  ╭ Runs on  ● mac-A               Edit ›╮   RunCard: computer sheet (+ Mode),
+ *  │ Project  theodore                  ›│   project sheet, model sheet
+ *  ╰ Model    Opus 4.1       Claude · High›╯
  *
- *        ( 📁 theodore ⌄ )  on  ( 🖥 mac-A ⌄ )    WhereChips: project sheet,
- *                                                  computer sheet (+ Mode)
  *  ╭ Run lets the agent run any command… ╮          only in Run
  * ╭──────────────────────────────────────────────╮
  * │ What should the agent work on?               │
- * │ (Opus 4.1 High ⌄)                        (↑) │  the model chip
+ * │ (📎)                                     (↑) │
  * ╰──────────────────────────────────────────────╯
  *
  * picks: src/state/compose.ts (shared with the sheets, remembered per
@@ -54,12 +54,11 @@ import {
   useAttach,
 } from '../../src/components/chat';
 import { MainHeader } from '../../src/components/main-header';
-import { ModelChip } from '../../src/components/pickers/composer-chips';
 import {
   useHome,
   useTeamPolicy,
 } from '../../src/components/pickers/use-picker';
-import { WhereChips } from '../../src/components/pickers/where-chips';
+import { RunCard } from '../../src/components/pickers/run-card';
 import { SymbolImage } from '../../src/components/symbol-image';
 import { useServices } from '../../src/services';
 import { limitUpgrade, upgradeLink } from '../../src/plans/plan';
@@ -115,7 +114,7 @@ import { useHomeLoadState } from '../../src/ui/useLoadState';
 
 const TITLE = 'New space';
 const PLACEHOLDER = 'What should the agent work on?';
-const HINT = 'It runs on your computer; follow it from here.';
+const HINT = 'Runs on your computer. Follow it from here.';
 const web = process.env.EXPO_OS === 'web';
 
 const setGoal = (text: string) => setDraftText(HOME_DRAFT, text);
@@ -266,14 +265,11 @@ export default function NewSpaceScreen() {
   const settled = load === 'ready' || load === 'empty';
   const chips =
     device && project ? (
-      <>
-        <AttachButton
-          onPick={(s) => void attach.pick(s)}
-          busy={attach.picking}
-          testID="start-attach"
-        />
-        <ModelChip />
-      </>
+      <AttachButton
+        onPick={(s) => void attach.pick(s)}
+        busy={attach.picking}
+        testID="start-attach"
+      />
     ) : settled ? null : (
       <SkeletonChip />
     );
@@ -291,23 +287,14 @@ export default function NewSpaceScreen() {
       <Pressable
         accessible={false}
         onPress={web ? undefined : Keyboard.dismiss}
-        className="flex-1 items-center justify-center gap-2 px-6"
+        className={`flex-1 gap-2 px-4 ${device && project ? 'justify-start pt-4' : 'items-center justify-center px-6'}`}
       >
         {device && project ? (
           <>
-            <SymbolImage name="chat" size={44} color={p.muted} />
-            <Text
-              accessibilityRole="header"
-              className="text-xl font-semibold text-foreground"
-            >
-              {TITLE}
-            </Text>
-            <Text className="max-w-xs text-center text-sm text-muted-foreground">
+            <Text className="px-1 pb-1 text-sm text-muted-foreground">
               {HINT}
             </Text>
-            <View className="mt-3 w-full">
-              <WhereChips />
-            </View>
+            <RunCard />
           </>
         ) : !settled ? (
           <FirstConnect
@@ -404,30 +391,17 @@ function FirstConnect({
   const loading = loadingText(switching);
   return (
     <>
-      <SymbolImage name="chat" size={44} color={p.muted} />
-      <Text
-        accessibilityRole="header"
-        className="text-xl font-semibold text-foreground"
-      >
-        {TITLE}
-      </Text>
       <View
         testID="start-where-loading"
-        className="mt-3 flex-row flex-wrap items-center justify-center gap-x-2 gap-y-2"
+        className="w-full overflow-hidden rounded-2xl"
+        style={{
+          backgroundColor: p.surface,
+          borderWidth: 1,
+          borderColor: p.border,
+        }}
       >
-        {last.project ? (
-          <MutedChip icon="folder" label={last.project} />
-        ) : (
-          <SkeletonChip width={120} />
-        )}
-        <View className="flex-row items-center gap-2">
-          <Text className="text-[13px] text-muted-foreground">on</Text>
-          {last.host ? (
-            <MutedChip icon="computer" label={last.host} />
-          ) : (
-            <SkeletonChip width={96} />
-          )}
-        </View>
+        <MutedRow label="Runs on" value={last.host} />
+        <MutedRow label="Project" value={last.project} rule />
       </View>
       {unreachable ? (
         <View
@@ -469,30 +443,36 @@ function FirstConnect({
   );
 }
 
-/** A last pick as a quiet chip: what was picked, until the devices confirm it. */
-function MutedChip({
-  icon,
+/** A last pick as a quiet row: what was picked, until the devices confirm it. */
+function MutedRow({
   label,
+  value,
+  rule,
 }: {
-  icon: 'folder' | 'computer';
   label: string;
+  value: string | null | undefined;
+  rule?: boolean;
 }) {
   const p = usePalette();
   return (
     <View
       accessible
       accessibilityRole="text"
-      accessibilityLabel={label}
-      className="h-[30px] max-w-60 flex-row items-center gap-1 rounded-full px-2.5 opacity-60"
-      style={{ backgroundColor: p.surfaceMuted }}
+      accessibilityLabel={value ? `${label} ${value}` : label}
+      className="h-14 flex-row items-center gap-3 px-4"
+      style={rule ? { borderTopWidth: 1, borderTopColor: p.border } : null}
     >
-      <SymbolImage name={icon} size={13} color={p.muted} />
-      <Text
-        numberOfLines={1}
-        className="shrink text-[13px] font-medium text-muted-foreground"
-      >
-        {label}
-      </Text>
+      <Text className="w-16 text-[13px] text-muted-foreground">{label}</Text>
+      {value ? (
+        <Text
+          numberOfLines={1}
+          className="shrink text-[16px] font-medium text-muted-foreground opacity-70"
+        >
+          {value}
+        </Text>
+      ) : (
+        <SkeletonChip width={120} />
+      )}
     </View>
   );
 }
