@@ -47,6 +47,7 @@ describe('the other pages keep the site nav and footer', () => {
     expect(html).toContain(text);
     expect(html).toContain('aria-label="Theodore home"');
     expect(html).toContain('aria-label="Footer"');
-    expect(html).not.toContain('class="mh"');
+    expect(html.match(/aria-label="Main"/g)).toHaveLength(1);
+    expect(html.match(/aria-label="Footer"/g)).toHaveLength(1);
   });
 });

@@ -1,80 +1,108 @@
-import { PRICING_LIVE } from '../pricing/live';
-import { LogoGithub, Moon, Sun } from '@gravity-ui/icons';
+import { useState } from 'react';
 import { Link } from '../app/router';
-import { toggleTheme } from '../app/theme';
-import { DOCS, GITHUB } from '../content/links';
+import { DOCS } from '../content/links';
+import { useEscape } from '../home/hooks';
+import { PRICING_LIVE } from '../pricing/live';
 import { LogoArt } from '../shared/LogoArt';
-import { ButtonLink, Container } from './ui';
 
-const ICON_BTN =
-  'press grid size-9 shrink-0 place-items-center rounded-xl text-ink-2 transition-colors hover:bg-default hover:text-foreground';
-const TEXT_BTN =
-  'press h-9 items-center rounded-xl px-3 text-[15px] text-ink-2 transition-colors hover:bg-default hover:text-foreground';
-
-/** Light or dark. Both icons are in the markup and CSS shows one, so the
- *  server-rendered page needs no script to be right. */
-function ThemeToggle() {
-  return (
-    <button
-      type="button"
-      aria-label="Switch between light and dark theme"
-      onClick={toggleTheme}
-      className={ICON_BTN}
-    >
-      <Sun className="only-dark size-4" aria-hidden />
-      <Moon className="only-light size-4" aria-hidden />
-    </button>
-  );
-}
+/** The same on every page: the home's sections are `/#id`, so they work from anywhere. */
+const LINKS: readonly (readonly [string, string])[] = [
+  ['Spaces', '/#spaces'],
+  ['Review', '/#review'],
+  ['Phone', '/#phone'],
+  ['Plans', PRICING_LIVE ? '/pricing' : '/#plans'],
+  ['Changelog', '/releases'],
+  ['Docs', DOCS],
+];
 
 export function Nav() {
+  const [open, setOpen] = useState(false);
+  useEscape(open, () => setOpen(false));
   return (
-    <header className="sticky top-0 z-40 border-b border-separator/70 bg-background/80 backdrop-blur-md [padding-top:env(safe-area-inset-top)]">
-      <Container className="flex h-14 items-center gap-2">
+    <nav
+      aria-label="Main"
+      className="fixed inset-x-0 top-0 z-50 flex justify-center px-4 pt-4 md:pt-5"
+      style={{}}
+    >
+      <div
+        className="glass relative flex w-full max-w-[860px] items-center justify-between rounded-full py-2 pl-3 pr-2"
+        style={{ background: 'rgb(13 15 18 / 0.86)' }}
+      >
         <Link
           href="/"
-          className="press flex items-center gap-2 rounded-xl text-[17px] font-semibold tracking-tight"
+          className="flex items-center gap-2.5 rounded-full pr-2"
           aria-label="Theodore home"
         >
-          <LogoArt size={24} />
-          Theodore
+          <LogoArt size={32} className="rounded-[9px]" />
+          <span className="text-[15px] font-medium tracking-[-0.02em]">
+            Theodore
+          </span>
         </Link>
-        <nav aria-label="Main" className="ms-auto flex items-center gap-0.5">
-          {PRICING_LIVE && (
-            <Link
-              href="/pricing"
-              className={`${TEXT_BTN} hidden sm:inline-flex`}
-            >
-              Pricing
-            </Link>
-          )}
+        <ul className="hidden items-center gap-1 md:flex">
+          {LINKS.map(([label, href]) => (
+            <li key={href}>
+              <Link
+                href={href}
+                className="rounded-full px-4 py-2 text-[14px] text-fg-80 transition-colors hover:bg-white/10 hover:text-white"
+              >
+                {label}
+              </Link>
+            </li>
+          ))}
+        </ul>
+        <div className="flex items-center gap-1">
           <Link
-            href="/releases"
-            className={`${TEXT_BTN} hidden sm:inline-flex`}
-          >
-            Changelog
-          </Link>
-          <Link href={DOCS} className={`${TEXT_BTN} hidden sm:inline-flex`}>
-            Docs
-          </Link>
-          <Link
-            href={GITHUB}
-            aria-label="Theodore on GitHub"
-            className={ICON_BTN}
-          >
-            <LogoGithub className="size-4" aria-hidden />
-          </Link>
-          <ThemeToggle />
-          <ButtonLink
             href="/download"
-            tone="primary"
-            size="sm"
-            className="ms-1.5"
+            className="inline-flex min-h-11 items-center rounded-full bg-[#f2f3f5] px-5 text-[14px] font-medium text-[#07080a] transition-transform active:scale-[0.97]"
           >
             Download
-          </ButtonLink>
-        </nav>
-      </Container>
-    </header>
+          </Link>
+          <button
+            type="button"
+            className="grid size-11 place-items-center rounded-full md:hidden"
+            aria-expanded={open}
+            aria-controls="mobile-menu"
+            aria-label={open ? 'Close menu' : 'Open menu'}
+            onClick={() => setOpen((o) => !o)}
+          >
+            <svg
+              viewBox="0 0 20 20"
+              width="20"
+              height="20"
+              aria-hidden
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.7"
+              strokeLinecap="round"
+            >
+              {open ? (
+                <path d="M5 5l10 10M15 5L5 15" />
+              ) : (
+                <path d="M3 7h14M3 13h14" />
+              )}
+            </svg>
+          </button>
+        </div>
+        {open && (
+          <ul
+            id="mobile-menu"
+            className="glass absolute inset-x-0 top-[calc(100%+8px)] rounded-3xl p-2 md:hidden"
+            style={{ background: 'rgb(14 16 20 / 0.92)' }}
+          >
+            {LINKS.map(([label, href]) => (
+              <li key={href}>
+                <Link
+                  href={href}
+                  onClick={() => setOpen(false)}
+                  className="flex min-h-12 items-center rounded-2xl px-4 text-[16px] hover:bg-white/10"
+                >
+                  {label}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </nav>
   );
 }

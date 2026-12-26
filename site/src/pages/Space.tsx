@@ -6,7 +6,7 @@
  * platform gets after it mounts, so hydration matches.
  */
 import { useEffect, useState } from 'react';
-import { ButtonLink, Container } from '../components/ui';
+import { ButtonLink, Container, PageHead } from '../components/ui';
 import { detectInBrowser } from '../download/platform';
 import {
   DOWNLOAD,
@@ -61,15 +61,16 @@ export function Space() {
   const state = useOpenState();
   if (state.kind === 'bad-link') {
     return (
-      <div className="py-24">
+      <div className="pt-36 pb-24 md:pt-48">
         <Container className="flex flex-col items-start gap-5">
-          <h1 className="text-4xl font-semibold tracking-tight">
-            This isn't a space link
-          </h1>
-          <p className="text-muted">
+          <PageHead
+            eyebrow="Space link"
+            title="This isn't a"
+            accent="space link"
+          >
             A space link looks like theodore.cloud/s/ followed by the space's
             id. Check the link you were given.
-          </p>
+          </PageHead>
           <ButtonLink href={DOWNLOAD} tone="primary">
             Download Theodore
           </ButtonLink>
@@ -79,16 +80,17 @@ export function Space() {
   }
   const buttons = state.kind === 'opening' && state.buttons ? state.plan : null;
   return (
-    <div className="py-24">
+    <div className="pt-36 pb-24 md:pt-48">
       <Container className="flex flex-col items-start gap-5">
-        <h1 className="text-4xl font-semibold tracking-tight">
-          Opening this space in Theodore…
-        </h1>
-        <p className="max-w-2xl text-muted">
+        <PageHead
+          eyebrow="Space link"
+          title="Opening this space in"
+          accent="Theodore…"
+        >
           This page carries only the space's id and shows nothing of the space.
           Only devices signed in to your organization and trusted by your
           computer can open it.
-        </p>
+        </PageHead>
         {buttons && (
           <div
             className="flex flex-wrap gap-2"
