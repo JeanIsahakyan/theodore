@@ -922,8 +922,8 @@ const AgentModelRow = observer(function AgentModelRow({
   );
 });
 
-/** Appearance → "Show notifications": the pill in the bottom-left corner
- *  stays out of sight until you hover it, or is always shown. */
+/** Appearance → "Show notifications": the red dot at the bottom right
+ *  opens the list on hover, or the list is always shown. */
 const NotificationsSetting = observer(function NotificationsSetting() {
   const store = useRootStore();
   const mode = noticesMode(store);
@@ -937,8 +937,8 @@ const NotificationsSetting = observer(function NotificationsSetting() {
         <span className="flex flex-1 flex-col">
           <span className="text-sm">Show notifications</span>
           <span className="text-xs text-muted">
-            On hover keeps a small dot in the bottom-left corner until you point
-            at it.
+            On hover keeps a small dot at the bottom right until you point at
+            it.
           </span>
         </span>
         <ToggleButtonGroup

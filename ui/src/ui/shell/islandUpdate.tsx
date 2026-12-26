@@ -35,15 +35,7 @@ export function waitingText(running: number): string {
     : 'Restarts once pending GitHub actions finish';
 }
 
-/** The update's title in the island's summary and list: found and
- *  downloading, or installed and waiting for a restart. */
-export function updateTitle(update: UpdateInfo): string {
-  return update.downloaded
-    ? `Theodore ${update.version} is installed`
-    : `Downloading Theodore ${update.version}…`;
-}
-
-/** Restart / waiting state, shared by the collapsed pill and the list row. */
+/** Restart / waiting state, shared by the popup's row. */
 export function useRestart(): {
   waiting: boolean;
   restart: () => void;

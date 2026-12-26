@@ -296,8 +296,8 @@ export function hintsShown(store: RootStore): boolean {
   return store.models.settings.get(`user:${HINTS_KEY}`)?.value === true;
 }
 
-/** The setting behind the notification pill (user scope): `hover` (unset)
- *  keeps it out of sight until the pointer comes, `always` keeps it shown. */
+/** The setting behind the notification island (user scope): `hover` (unset)
+ *  is a red dot that opens the list on hover, `always` keeps the list open. */
 export const NOTICES_KEY = 'ui.notifications';
 export type NoticesMode = 'hover' | 'always';
 
