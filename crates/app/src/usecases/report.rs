@@ -12,12 +12,27 @@
 //! A draft only names the chat, the message (or the agent's run) and the
 //! scope; the conversation is read when the window previews or posts it,
 //! so a turn still running when the agent drafted shows how it ended.
-//! Nothing here sends anything: only `submit_issue` does, from the window.
+//! Nothing in `draft_report` sends anything: only `submit_issue` does, from the
+//! window. The agent's `report_problem` goes the other way by default
+//! (`report_by_agent`): it files the issue itself through the same path the
+//! window's Send uses (`ReportFiler`), or comments on the open issue that is
+//! the same problem, and the user is told by a toast with the link.
+//!
+//! ```text
+//! report_problem ─▶ report_by_agent ─ report.agent_auto off / no filer ─▶ draft_report (window)
+//!                        │ on
+//!                        └─ limits ─▶ draft (memory, redacted) ─▶ filer.file ─▶ #N (new | comment)
+//!                                                                     └─ error ─▶ nothing filed
+//! ```
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
+use std::sync::Arc;
+
+use async_trait::async_trait;
 
 use theodore_contract::{
-    ChatMessage, DraftReportRequest, Ephemeral, ReportDraft, ReportScope, Space, TurnStep, models,
+    ChatMessage, DraftReportRequest, Ephemeral, IssueRequest, ReportDraft, ReportScope, Space,
+    TurnStep, models,
 };
 use theodore_domain::{Author, PrId};
 use theodore_telemetry::issue::{ChatContext, built_at};
@@ -43,12 +58,52 @@ struct Stored {
     run: Option<String>,
 }
 
+/// The setting behind [`Core::report_agent_auto`]: `true` (default) files
+/// an agent's report itself, `false` opens the review window instead.
+pub const REPORT_AGENT_AUTO: &str = "report.agent_auto";
+
+/// Issues one chat may file (or comment on) per rolling day through
+/// `report_problem`: a looping agent can't spam the tracker.
+pub const MAX_FILED_PER_DAY: usize = 5;
+const DAY_MS: i64 = 24 * 60 * 60_000;
+
+/// What filing a report did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FiledReport {
+    pub number: u64,
+    pub url: String,
+    /// An open issue that was the same problem got the report as a
+    /// comment; no new issue was opened.
+    pub existing: bool,
+}
+
+/// Files a chat report on GitHub, as the report window's Send does — plus
+/// the duplicate check. Implemented by the shell, which owns the tracker,
+/// the app info and the log files; `Err` is the message for the agent and
+/// the user, and nothing was filed.
+#[async_trait]
+pub trait ReportFiler: Send + Sync {
+    async fn file(&self, req: IssueRequest) -> Result<FiledReport, String>;
+}
+
+/// What `report_problem` did.
+#[derive(Debug, Clone, PartialEq)]
+pub enum AgentReport {
+    /// The review window opened on a draft; the user decides.
+    Drafted(ReportDraft),
+    /// The issue is filed.
+    Filed(FiledReport),
+}
+
 /// Drafted chat reports, in memory only: a restart forgets them.
 #[derive(Default)]
 pub struct ReportDrafts {
     drafts: std::sync::Mutex<VecDeque<Stored>>,
     /// Agent runs that drafted one (newest last, as many as `CLAIMS`).
     claimed: std::sync::Mutex<VecDeque<String>>,
+    filer: std::sync::Mutex<Option<Arc<dyn ReportFiler>>>,
+    /// Per chat: when the agent's reports were filed (unix millis).
+    filed: std::sync::Mutex<HashMap<String, VecDeque<i64>>>,
 }
 
 /// Agent runs remembered as having drafted: far more than ever run at once.
@@ -66,6 +121,26 @@ impl ReportDrafts {
     fn get(&self, id: &str) -> Option<Stored> {
         let q = self.drafts.lock().unwrap_or_else(|p| p.into_inner());
         q.iter().find(|s| s.draft.id == id).cloned()
+    }
+
+    fn filer(&self) -> Option<Arc<dyn ReportFiler>> {
+        self.filer.lock().unwrap_or_else(|p| p.into_inner()).clone()
+    }
+
+    /// Whether `chat` may file another report at `now`; drops what is
+    /// older than a day.
+    fn may_file(&self, chat: &str, now: i64) -> bool {
+        let mut m = self.filed.lock().unwrap_or_else(|p| p.into_inner());
+        let q = m.entry(chat.to_string()).or_default();
+        while q.front().is_some_and(|t| now - t >= DAY_MS) {
+            q.pop_front();
+        }
+        q.len() < MAX_FILED_PER_DAY
+    }
+
+    fn filed(&self, chat: &str, now: i64) {
+        let mut m = self.filed.lock().unwrap_or_else(|p| p.into_inner());
+        m.entry(chat.to_string()).or_default().push_back(now);
     }
 
     /// Claims the agent run `run`'s one draft: `false` when it had it.
@@ -201,6 +276,123 @@ impl Core {
         req: DraftReportRequest,
         run: Option<String>,
     ) -> AppResult<ReportDraft> {
+        let draft = self.store_draft(req, run).await?;
+        tracing::info!(
+            scope = wire_str(&draft.scope),
+            by_agent = draft.by_agent,
+            "chat report drafted"
+        );
+        self.emit(Ephemeral::ReportDraft {
+            draft: draft.clone(),
+        });
+        Ok(draft)
+    }
+
+    /// Lets the shell file agents' reports (real runs only: sandbox and
+    /// fixture runs have no tracker, so `report_problem` still drafts).
+    pub fn set_report_filer(&self, filer: Option<Arc<dyn ReportFiler>>) {
+        *self
+            .0
+            .report_drafts
+            .filer
+            .lock()
+            .unwrap_or_else(|p| p.into_inner()) = filer;
+    }
+
+    /// `report.agent_auto` (user scope): unset = on.
+    pub async fn report_agent_auto(&self) -> bool {
+        let store = self.0.deps.store.clone();
+        let rows = tokio::task::spawn_blocking(move || {
+            store.query(models::SETTING, "key", REPORT_AGENT_AUTO)
+        })
+        .await
+        .ok()
+        .and_then(|r| r.ok())
+        .unwrap_or_default();
+        rows.into_iter()
+            .filter_map(|r| serde_json::from_value::<theodore_contract::Setting>(r.data).ok())
+            .find(|s| s.scope == crate::settings::SCOPE_USER)
+            .and_then(|s| s.value.as_bool())
+            .unwrap_or(true)
+    }
+
+    /// An agent's `report_problem` (the run `run`): files the issue right
+    /// away, or comments on the open issue that is the same problem — or,
+    /// with `report.agent_auto` off or no tracker (sandbox, fixtures), opens
+    /// the review window as `draft_report` does. At most one per turn
+    /// and `MAX_FILED_PER_DAY` per chat per day. When filing fails, nothing
+    /// was filed and the error says why; that turn's one report is spent.
+    pub async fn report_by_agent(
+        &self,
+        req: DraftReportRequest,
+        run: String,
+    ) -> AppResult<AgentReport> {
+        let filer = match self.0.report_drafts.filer() {
+            Some(f) if self.report_agent_auto().await => f,
+            _ => {
+                return Ok(AgentReport::Drafted(
+                    self.draft_report(req, Some(run)).await?,
+                ));
+            }
+        };
+        let chat = req.chat.0.clone();
+        let now = self.0.deps.clock.now();
+        // Before the turn's one report is spent: a fixable refusal.
+        if clip(req.title.clone(), MAX_TITLE).is_empty()
+            || clip(req.description.clone(), MAX_DESCRIPTION).is_empty()
+        {
+            return Err(AppError::Invalid(
+                "give a title and a description: the report is filed as you send it".into(),
+            ));
+        }
+        if !self.0.report_drafts.may_file(&chat, now) {
+            return Err(AppError::Invalid(format!(
+                "this chat already filed {MAX_FILED_PER_DAY} reports today; don't file more — \
+                 tell the user, who can use \"Report this\" under a reply"
+            )));
+        }
+        let with_logs = req.include_logs.unwrap_or(true);
+        let draft = self.store_draft(req, Some(run)).await?;
+        let filed = filer
+            .file(IssueRequest {
+                title: draft.title.clone(),
+                comment: draft.description.clone(),
+                with_logs,
+                draft: None,
+                context: Some(draft.id.clone()),
+            })
+            .await
+            .map_err(|e| {
+                tracing::warn!(error = %e, "agent report not filed");
+                AppError::Refused(format!("nothing was filed: {e}"))
+            })?;
+        self.0.report_drafts.filed(&chat, now);
+        tracing::info!(
+            number = filed.number,
+            existing = filed.existing,
+            "agent report filed"
+        );
+        let text = if filed.existing {
+            format!("Your agent added this to the open report #{}", filed.number)
+        } else {
+            format!("Your agent reported the problem: #{}", filed.number)
+        };
+        self.emit(Ephemeral::ReportUpdate {
+            number: filed.number,
+            url: filed.url.clone(),
+            title: draft.title,
+            text,
+        });
+        Ok(AgentReport::Filed(filed))
+    }
+
+    /// Reads the chat, redacts an agent's prefill, remembers the draft.
+    /// Spends the run's one report. Neither opens the window nor sends.
+    async fn store_draft(
+        &self,
+        req: DraftReportRequest,
+        run: Option<String>,
+    ) -> AppResult<ReportDraft> {
         // One report window per agent turn: an agent told to call it over
         // and over (a prompt injection in the repo) opens it once.
         if let Some(r) = &run
@@ -261,14 +453,6 @@ impl Core {
         self.0.report_drafts.put(Stored {
             draft: draft.clone(),
             ..stored
-        });
-        tracing::info!(
-            scope = wire_str(&draft.scope),
-            by_agent = draft.by_agent,
-            "chat report drafted"
-        );
-        self.emit(Ephemeral::ReportDraft {
-            draft: draft.clone(),
         });
         Ok(draft)
     }

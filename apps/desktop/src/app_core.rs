@@ -3,7 +3,7 @@
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
-use theodore_app::{AppError, Core};
+use theodore_app::{AppError, Core, FiledReport, ReportFiler};
 use theodore_contract::{
     AccountSignInRequest, AccountSignInStart, AccountSignInState, AccountStatus,
 };
@@ -165,6 +165,17 @@ impl AppCore {
         {
             return Ok(d.clone());
         }
+        let draft = self.collect_issue_draft(req).await?;
+        *lock() = Some(draft.clone());
+        Ok(draft)
+    }
+
+    /// A fresh draft for `req`: app info, the chat's conversation and the
+    /// log lines when asked for. Not remembered as the window's preview.
+    async fn collect_issue_draft(
+        &self,
+        req: &theodore_contract::IssueRequest,
+    ) -> Result<IssueDraft, CommandError> {
         // A chat report (docs/telemetry.md "Report from a chat"): its
         // conversation, read now, and its run's log lines instead of the
         // app's newest.
@@ -209,8 +220,108 @@ impl AppCore {
             logs,
             context,
         };
-        *lock() = Some(draft.clone());
         Ok(draft)
+    }
+
+    /// Posts the report `req` is, from `draft`: a new issue, or — with
+    /// `dedupe`, for an agent's report — a comment on the open issue that is
+    /// the same problem. One write at the end: nothing partial on error.
+    async fn post_issue(
+        &self,
+        req: &theodore_contract::IssueRequest,
+        draft: &IssueDraft,
+        dedupe: bool,
+    ) -> Result<FiledReport, CommandError> {
+        // Never reaches GitHub without a real tracker: sandbox and fixture
+        // runs have none.
+        let tracker = self.issues.clone().ok_or_else(|| CommandError {
+            code: "unavailable".into(),
+            message: "This run never posts to GitHub.".into(),
+        })?;
+        let (title, body) = Self::issue_body(req, draft)?;
+        let (owner, name) = self.report_repo().await;
+        let mode = if req.with_logs {
+            "issue_with_logs"
+        } else {
+            "issue"
+        };
+        let same = if dedupe {
+            match issue::duplicate_query(&req.title, &req.comment) {
+                Some(q) => tracker
+                    .find_open_issues(&owner, &name, &q)
+                    .await
+                    .map_err(issue_err)?
+                    .into_iter()
+                    .find(|i| issue::same_problem(&req.title, &req.comment, &i.title, &i.body)),
+                None => None,
+            }
+        } else {
+            None
+        };
+        if let Some(found) = same {
+            let again = theodore_contract::IssueRequest {
+                comment: format!("{}\n\n{}", issue::AGAIN, req.comment.trim()),
+                ..req.clone()
+            };
+            let (_, body) = Self::issue_body(&again, draft)?;
+            tracker
+                .comment_issue(&owner, &name, found.number, &body.body)
+                .await
+                .map_err(issue_err)?;
+            let created = theodore_ports::CreatedIssue {
+                number: found.number,
+                url: found.url.clone(),
+            };
+            self.track_report(&owner, &name, &created, &found.title)
+                .await;
+            tracing::info!(
+                number = found.number,
+                "problem report added to an open issue"
+            );
+            theodore_telemetry::product(theodore_telemetry::ProductEvent::ProblemReported {
+                mode: mode.into(),
+            });
+            return Ok(FiledReport {
+                number: found.number,
+                url: found.url,
+                existing: true,
+            });
+        }
+        let created = tracker
+            .create_issue(
+                &owner,
+                &name,
+                &NewIssue {
+                    title: title.clone(),
+                    body: body.body,
+                    labels: vec![issue::LABEL.to_string()],
+                },
+            )
+            .await
+            .map_err(issue_err)?;
+        self.track_report(&owner, &name, &created, &title).await;
+        tracing::info!(
+            number = created.number,
+            with_logs = req.with_logs,
+            "problem report issue opened"
+        );
+        theodore_telemetry::product(theodore_telemetry::ProductEvent::ProblemReported {
+            mode: mode.into(),
+        });
+        Ok(FiledReport {
+            number: created.number,
+            url: created.url,
+            existing: false,
+        })
+    }
+
+    /// Lets agents' `report_problem` file issues through this (real runs
+    /// only: it needs the tracker). Held weakly: the core outlives nothing.
+    pub fn register_report_filer(self: &Arc<Self>) {
+        if self.issues.is_some() {
+            self.core
+                .set_report_filer(Some(Arc::new(AgentFiler(Arc::downgrade(self)))));
+        }
     }
 
     /// The title and body `req` would post, from `draft`.
@@ -232,6 +343,21 @@ impl AppCore {
         })
         .map_err(invalid)?;
         Ok((title, body))
+    }
+}
+
+/// What `report_problem` files through: the same body and tracker as the
+/// window's Send, plus the duplicate check.
+struct AgentFiler(std::sync::Weak<AppCore>);
+
+#[async_trait::async_trait]
+impl ReportFiler for AgentFiler {
+    async fn file(&self, req: theodore_contract::IssueRequest) -> Result<FiledReport, String> {
+        let app = self.0.upgrade().ok_or("Theodore is shutting down")?;
+        let draft = app.collect_issue_draft(&req).await.map_err(|e| e.message)?;
+        app.post_issue(&req, &draft, true)
+            .await
+            .map_err(|e| e.message)
     }
 }
 
@@ -877,45 +1003,12 @@ impl CoreApi for AppCore {
         &self,
         req: theodore_contract::IssueRequest,
     ) -> Result<theodore_contract::ReportedIssue, CommandError> {
-        // Never reaches GitHub without a real tracker: sandbox and fixture
-        // runs have none.
-        let tracker = self.issues.clone().ok_or_else(|| CommandError {
-            code: "unavailable".into(),
-            message: "This run never posts to GitHub.".into(),
-        })?;
         let draft = self.issue_draft(&req).await?;
-        let (title, body) = Self::issue_body(&req, &draft)?;
-        let (owner, name) = self.report_repo().await;
-        let created = tracker
-            .create_issue(
-                &owner,
-                &name,
-                &NewIssue {
-                    title: title.clone(),
-                    body: body.body,
-                    labels: vec![issue::LABEL.to_string()],
-                },
-            )
-            .await
-            .map_err(issue_err)?;
+        let filed = self.post_issue(&req, &draft, false).await?;
         *self.issue_draft.lock().unwrap_or_else(|p| p.into_inner()) = None;
-        self.track_report(&owner, &name, &created, &title).await;
-        tracing::info!(
-            number = created.number,
-            with_logs = req.with_logs,
-            "problem report issue opened"
-        );
-        let mode = if req.with_logs {
-            "issue_with_logs"
-        } else {
-            "issue"
-        };
-        theodore_telemetry::product(theodore_telemetry::ProductEvent::ProblemReported {
-            mode: mode.into(),
-        });
         Ok(theodore_contract::ReportedIssue {
-            number: created.number,
-            url: created.url,
+            number: filed.number,
+            url: filed.url,
         })
     }
     async fn draft_report(
@@ -1822,6 +1915,11 @@ mod tests {
         /// `login` and posts fail with GitHub's rate limit, reset then.
         rate_limited: Mutex<Option<i64>>,
         posted: Mutex<Vec<(String, String, NewIssue)>>,
+        /// Open issues a search finds.
+        open: Vec<theodore_ports::FoundIssue>,
+        /// The search fails like a dropped network.
+        search_down: bool,
+        commented: Mutex<Vec<(u64, String)>>,
     }
 
     #[async_trait]
@@ -1837,6 +1935,27 @@ mod tests {
                 return Err(HostError::RateLimited { reset_at });
             }
             Ok("octocat".into())
+        }
+        async fn find_open_issues(
+            &self,
+            _: &str,
+            _: &str,
+            _: &str,
+        ) -> theodore_ports::HostResult<Vec<theodore_ports::FoundIssue>> {
+            if self.search_down {
+                return Err(HostError::Network("down".into()));
+            }
+            Ok(self.open.clone())
+        }
+        async fn comment_issue(
+            &self,
+            _: &str,
+            _: &str,
+            number: u64,
+            body: &str,
+        ) -> theodore_ports::HostResult<()> {
+            self.commented.lock().unwrap().push((number, body.into()));
+            Ok(())
         }
         async fn create_issue(
             &self,
@@ -1863,6 +1982,86 @@ mod tests {
         let (core, rx) = Core::start(f.deps());
         let issues = issues.map(|t| t as Arc<dyn IssueTracker>);
         (AppCore::new(core).with_issues(issues), rx)
+    }
+
+    async fn file_as_agent(
+        app: &AppCore,
+        req: theodore_contract::IssueRequest,
+    ) -> Result<FiledReport, String> {
+        let draft = app.collect_issue_draft(&req).await.map_err(|e| e.message)?;
+        app.post_issue(&req, &draft, true)
+            .await
+            .map_err(|e| e.message)
+    }
+
+    #[tokio::test]
+    async fn an_agents_report_with_no_twin_opens_an_issue() {
+        let tracker = Arc::new(FakeTracker {
+            open: vec![theodore_ports::FoundIssue {
+                number: 3,
+                title: "Settings crash on quit".into(),
+                url: "https://github.com/JeanIsahakyan/theodore/issues/3".into(),
+                body: String::new(),
+            }],
+            ..Default::default()
+        });
+        let (app, _rx) = app(Some(tracker.clone()));
+        let filed = file_as_agent(&app, request(None)).await.unwrap();
+        assert_eq!((filed.number, filed.existing), (7, false));
+        assert_eq!(tracker.posted.lock().unwrap().len(), 1);
+        assert!(tracker.commented.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_agents_report_of_an_open_problem_is_a_comment_not_a_duplicate() {
+        let tracker = Arc::new(FakeTracker {
+            open: vec![theodore_ports::FoundIssue {
+                number: 3,
+                title: "Diff pane blank after a push".into(),
+                url: "https://github.com/JeanIsahakyan/theodore/issues/3".into(),
+                body: String::new(),
+            }],
+            ..Default::default()
+        });
+        let (app, _rx) = app(Some(tracker.clone()));
+        let filed = file_as_agent(&app, request(None)).await.unwrap();
+        assert_eq!((filed.number, filed.existing), (3, true));
+        assert!(filed.url.ends_with("/issues/3"));
+        assert!(tracker.posted.lock().unwrap().is_empty(), "no new issue");
+        let c = tracker.commented.lock().unwrap().clone();
+        assert_eq!(c.len(), 1);
+        assert!(c[0].1.starts_with(issue::AGAIN), "{}", c[0].1);
+        assert!(c[0].1.contains("| App info |"), "same body as the window's");
+    }
+
+    #[tokio::test]
+    async fn a_search_that_fails_files_nothing() {
+        let tracker = Arc::new(FakeTracker {
+            search_down: true,
+            ..Default::default()
+        });
+        let (app, _rx) = app(Some(tracker.clone()));
+        let e = file_as_agent(&app, request(None)).await.unwrap_err();
+        assert!(e.contains("Couldn't reach GitHub"), "{e}");
+        assert!(tracker.posted.lock().unwrap().is_empty());
+        assert!(tracker.commented.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_window_never_dedupes_what_the_user_sends() {
+        let tracker = Arc::new(FakeTracker {
+            open: vec![theodore_ports::FoundIssue {
+                number: 3,
+                title: "Diff pane blank after a push".into(),
+                url: "u".into(),
+                body: String::new(),
+            }],
+            ..Default::default()
+        });
+        let (app, _rx) = app(Some(tracker.clone()));
+        let got = app.submit_issue(request(None)).await.unwrap();
+        assert_eq!(got.number, 7);
+        assert_eq!(tracker.posted.lock().unwrap().len(), 1);
     }
 
     fn request(draft: Option<String>) -> theodore_contract::IssueRequest {

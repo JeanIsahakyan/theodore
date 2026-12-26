@@ -417,6 +417,89 @@ pub fn built_at(ms: i64) -> String {
         .unwrap_or_else(|| "unknown".into())
 }
 
+// ── the same problem again ──────────────────────────────────────────────────
+
+/// An error code as the log writes it: `app.start_failed`, `host.auth`.
+static CODE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\b[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+\b").expect("code regex"));
+
+/// What a dotted word ending in one of these is: a file or a host, not a code.
+const NOT_CODES: &[&str] = &[
+    "rs", "ts", "tsx", "js", "jsx", "json", "md", "toml", "yaml", "yml", "lock", "sh", "py", "txt",
+    "log", "html", "css", "com", "io", "dev", "app", "org", "net", "cloud", "zip", "dmg", "png",
+];
+
+/// The error codes `text` names (`app.start_failed`), first seen first, at
+/// most three.
+pub fn problem_codes(text: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for m in CODE.find_iter(text) {
+        let code = m.as_str();
+        let last = code.rsplit('.').next().unwrap_or("");
+        if NOT_CODES.contains(&last) || out.iter().any(|c| c == code) {
+            continue;
+        }
+        out.push(code.to_string());
+        if out.len() == 3 {
+            break;
+        }
+    }
+    out
+}
+
+const STOP: &[&str] = &[
+    "the", "and", "for", "with", "that", "this", "from", "into", "when", "after", "before", "not",
+    "are", "was", "were", "has", "have", "had", "its", "but", "can", "cannot", "does", "doesn",
+    "didn", "isn", "wasn", "won", "off", "out", "all", "any", "too", "still", "again", "theodore",
+];
+
+/// The lowercase words of a title that tell problems apart.
+fn title_words(title: &str) -> Vec<String> {
+    let mut words: Vec<String> = title
+        .split(|c: char| !c.is_alphanumeric() && c != '_' && c != '.')
+        .map(|w| w.trim_matches('.').to_lowercase())
+        .filter(|w| w.chars().count() >= 3 && !STOP.contains(&w.as_str()))
+        .collect();
+    words.sort();
+    words.dedup();
+    words
+}
+
+/// What to search open issues for: an error code in the report, else the
+/// title's words. `None` when the title has nothing to search with.
+pub fn duplicate_query(title: &str, description: &str) -> Option<String> {
+    let codes = problem_codes(&format!("{title}\n{description}"));
+    if let Some(code) = codes.first() {
+        return Some(format!("\"{code}\" in:title,body"));
+    }
+    let words: Vec<String> = title_words(title).into_iter().take(6).collect();
+    (!words.is_empty()).then(|| format!("{} in:title", words.join(" ")))
+}
+
+/// Whether an open issue (`title`, `body`) is the problem a new report
+/// (`new_title`, `new_description`) describes: it names the same error
+/// code, or its title shares most of the report's title words.
+pub fn same_problem(new_title: &str, new_description: &str, title: &str, body: &str) -> bool {
+    let theirs = format!("{title}\n{body}").to_lowercase();
+    if problem_codes(&format!("{new_title}\n{new_description}"))
+        .iter()
+        .any(|c| theirs.contains(c.as_str()))
+    {
+        return true;
+    }
+    let (a, b) = (title_words(new_title), title_words(title));
+    if a.len() < 2 || b.len() < 2 {
+        return false;
+    }
+    let common = a.iter().filter(|w| b.contains(w)).count();
+    let union = a.len() + b.len() - common;
+    common * 10 >= union * 6
+}
+
+/// The comment that opens a duplicate's body: said once, so a reader of
+/// the issue knows another install hit it.
+pub const AGAIN: &str = "Seen again — another report of this problem, filed from the app:";
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -770,5 +853,55 @@ mod tests {
     #[test]
     fn built_at_reads_as_a_utc_minute() {
         assert_eq!(built_at(1_761_298_200_000), "2025-10-24 09:30 UTC");
+    }
+
+    #[test]
+    fn error_codes_are_found_and_file_names_are_not() {
+        assert_eq!(
+            problem_codes(
+                "Failed with app.start_failed in main.rs, then host.auth and app.start_failed"
+            ),
+            ["app.start_failed", "host.auth"]
+        );
+        assert!(problem_codes("see docs/plan.md and theodore.cloud").is_empty());
+    }
+
+    #[test]
+    fn the_same_code_or_most_of_the_title_is_the_same_problem() {
+        assert!(same_problem(
+            "Crash",
+            "error.code app.start_failed",
+            "Start fails",
+            "app.start_failed again"
+        ));
+        assert!(same_problem(
+            "Diff pane is blank after Undo",
+            "",
+            "Diff pane blank after undo",
+            ""
+        ));
+        assert!(!same_problem(
+            "Diff pane is blank",
+            "",
+            "Settings window crashes on quit",
+            ""
+        ));
+        assert!(
+            !same_problem("Blank", "", "Blank", ""),
+            "one word is too little"
+        );
+    }
+
+    #[test]
+    fn the_duplicate_search_prefers_the_code() {
+        assert_eq!(
+            duplicate_query("Start broke", "code app.start_failed").as_deref(),
+            Some("\"app.start_failed\" in:title,body")
+        );
+        assert_eq!(
+            duplicate_query("Diff pane is blank", "").as_deref(),
+            Some("blank diff pane in:title")
+        );
+        assert_eq!(duplicate_query("a b", ""), None);
     }
 }

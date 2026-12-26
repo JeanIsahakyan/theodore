@@ -25,6 +25,16 @@ pub struct CreatedIssue {
     pub url: String,
 }
 
+/// An open issue a new report may repeat (`IssueTracker::find_open_issues`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FoundIssue {
+    pub number: u64,
+    pub title: String,
+    pub url: String,
+    /// The start of its text, for matching an error code the title lacks.
+    pub body: String,
+}
+
 /// Where a report issue stands (`IssueTracker::issue_status`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IssueStatus {
@@ -71,6 +81,28 @@ pub trait IssueTracker: Send + Sync {
         name: &str,
         issue: &NewIssue,
     ) -> HostResult<CreatedIssue>;
+    /// Open issues in `owner/name` matching `query` (words, as GitHub's
+    /// search takes them), best first, at most a handful.
+    async fn find_open_issues(
+        &self,
+        owner: &str,
+        name: &str,
+        query: &str,
+    ) -> HostResult<Vec<FoundIssue>> {
+        let _ = (owner, name, query);
+        Err(crate::HostError::Unsupported("find_open_issues"))
+    }
+    /// Adds a comment to issue `number` in `owner/name`.
+    async fn comment_issue(
+        &self,
+        owner: &str,
+        name: &str,
+        number: u64,
+        body: &str,
+    ) -> HostResult<()> {
+        let _ = (owner, name, number, body);
+        Err(crate::HostError::Unsupported("comment_issue"))
+    }
     /// The state of issue `number` in `owner/name` ("My reports").
     async fn issue_status(&self, owner: &str, name: &str, number: u64) -> HostResult<IssueStatus> {
         let _ = (owner, name, number);

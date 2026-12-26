@@ -94,6 +94,8 @@ fn main() {
         channel: telemetry.meta().channel,
     });
     let api = Arc::new(app_core);
+    // `report_problem` files issues itself (unless the user asks to review).
+    api.register_report_filer();
 
     // A fixture run (dev, e2e) never reaches a real host; the release feed
     // would only add a failed check to its log on every launch.

@@ -132,6 +132,9 @@ pub use usecases::code_intel::{CodeEdits, CodeRoot, CodeScope, LspPolicy, code_p
 pub use usecases::fleet_shard::{CloudPreset, HostHooks, PresetPin, ShardAuth};
 pub use usecases::grouping::{SymbolLinkLimits, symbol_links};
 pub use usecases::open_pr::parse_pr_ref;
+pub use usecases::report::{
+    AgentReport, FiledReport, MAX_FILED_PER_DAY, REPORT_AGENT_AUTO, ReportFiler,
+};
 pub use usecases::space_restart::{PAUSE_BUDGET, RestartPaused, continuation_text};
 pub use usecases::spaces::space_chat_key;
 pub use usecases::telemetry::TelemetrySettings;

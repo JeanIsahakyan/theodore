@@ -40,7 +40,7 @@ use crate::tools::{
     CodeAnswerResult, CodeEditResult, CodeStatusResult, DiagnosticItem, DiagnosticsParams,
     FindSymbolParams, GetBaseFileParams, GetGroupParams, GetSymbolParams, GroupResult, HitItem,
     InsertAfterSymbolParams, PositionParams, PrContextResult, ProposePatchParams,
-    ProposePatchResult, REPORT_NOTE, ReadLogsParams, ReadTerminalParams, RenameSymbolParams,
+    ProposePatchResult, ReadLogsParams, ReadTerminalParams, RenameSymbolParams,
     ReplaceSymbolBodyParams, ReportProblemParams, ReportProblemResult, SecretRequestParams,
     SecretRequestResult, SymbolBodyResult, SymbolItem,
 };
@@ -303,7 +303,7 @@ impl ReviewToolsServer {
     }
 
     #[tool(
-        description = "Draft a problem report about Theodore itself (not the user's code) from this conversation: Theodore misbehaved, a tool failed oddly, the app showed something wrong, or the user asks to report this. Opens Theodore's report window prefilled with your title and description plus this turn's context (agent, model, prompt, reply, tool calls, error, this run's redacted logs). You only draft: the user reviews exactly what will be posted as a public GitHub issue and sends it or not. Once per turn: a second call is refused. Write no secrets in it."
+        description = "Report a problem with Theodore itself (not the user's code) from this conversation: Theodore misbehaved, a tool failed oddly, the app showed something wrong, or the user asks to report this. It files a PUBLIC GitHub issue right away, as the user, with your title and description plus this turn's context (agent, model, prompt, reply, tool calls, error, this run's redacted logs); if the same problem is already open (same error code or title) your report is added to it as a comment instead. Returns the issue's number and link: tell the user, with the link. Both title and description are required; write no secrets in them (they are redacted, but don't rely on it). Once per turn and a few per day per chat: a repeat is refused. On an error nothing was filed. If the user chose to review reports first, it opens Theodore's report window with your draft instead and you cannot send it."
     )]
     async fn report_problem(
         &self,
@@ -312,11 +312,8 @@ impl ReviewToolsServer {
     ) -> Result<CallToolResult, ErrorData> {
         let run = run_context(&parts)?;
         match self.backend.report_problem(&run, params.into()).await {
-            Ok(draft) => {
-                let result = ReportProblemResult {
-                    draft,
-                    note: REPORT_NOTE,
-                };
+            Ok(outcome) => {
+                let result = ReportProblemResult::from(outcome);
                 Ok(CallToolResult::success(vec![ContentBlock::json(result)?]))
             }
             Err(err) => Ok(backend_error_result(err)),

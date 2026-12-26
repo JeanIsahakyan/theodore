@@ -137,3 +137,50 @@ async fn login_is_the_viewer() {
         .await;
     assert_eq!(s.adapter.login().await.unwrap(), "octocat");
 }
+
+#[tokio::test]
+async fn find_open_issues_searches_the_repo_and_skips_pull_requests() {
+    use wiremock::matchers::query_param;
+    let s = support::servers().await;
+    Mock::given(method("GET"))
+        .and(path("/search/issues"))
+        .and(query_param(
+            "q",
+            "repo:acme/theodore is:issue is:open diff blank",
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "items": [
+                { "number": 7, "title": "Diff pane is blank", "body": "app.diff_failed",
+                  "html_url": "https://github.com/acme/theodore/issues/7" },
+                { "number": 8, "title": "A PR", "body": null, "pull_request": {},
+                  "html_url": "https://github.com/acme/theodore/pull/8" }
+            ]
+        })))
+        .expect(1)
+        .mount(&s.rest)
+        .await;
+    let got = s
+        .adapter
+        .find_open_issues("acme", "theodore", "diff blank")
+        .await
+        .unwrap();
+    assert_eq!(got.len(), 1);
+    assert_eq!(got[0].number, 7);
+    assert_eq!(got[0].body, "app.diff_failed");
+}
+
+#[tokio::test]
+async fn comment_issue_posts_the_body_to_the_issue() {
+    let s = support::servers().await;
+    Mock::given(method("POST"))
+        .and(path("/repos/acme/theodore/issues/7/comments"))
+        .and(body_json(serde_json::json!({ "body": "Again." })))
+        .respond_with(ResponseTemplate::new(201).set_body_json(serde_json::json!({ "id": 1 })))
+        .expect(1)
+        .mount(&s.rest)
+        .await;
+    s.adapter
+        .comment_issue("acme", "theodore", 7, "Again.")
+        .await
+        .unwrap();
+}
