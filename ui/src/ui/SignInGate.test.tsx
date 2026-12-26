@@ -125,8 +125,15 @@ describe('App behind the account gate', () => {
         downloaded: true,
       }),
     );
-    const pill = host.querySelector('.update-ready');
-    expect(pill?.textContent).toContain('0.1.1');
+    // Only the dot until the pointer comes.
+    expect(host.querySelector('.update-ready')).toBeNull();
+    await act(async () => {
+      host
+        .querySelector('.island')
+        ?.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+    });
+    const row = host.querySelector('.update-ready');
+    expect(row?.textContent).toContain('0.1.1');
     await act(async () => {
       buttons()
         .find((b) => /restart to update/i.test(b.textContent ?? ''))
