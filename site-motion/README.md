@@ -6,7 +6,7 @@ Tailwind v4, one page, no router, no prerender (it is a preview, `noindex`).
 
 ```sh
 pnpm -C site-motion install
-pnpm -C site-motion dev            # http://localhost:4180
+pnpm -C site-motion dev            # http://localhost:4180 (?hero=a default, ?hero=b)
 pnpm -C site-motion typecheck && pnpm -C site-motion lint && pnpm -C site-motion format:check
 pnpm -C site-motion build          # site-motion/dist
 pnpm -C site-motion shoot          # screenshots/ (needs Chrome and the dev server)
@@ -28,7 +28,8 @@ pnpm -C site-motion shoot          # screenshots/ (needs Chrome and the dev serv
 
 | Where | Technique |
 | --- | --- |
-| Hero | staggered blur-rise entrance, serif-italic accent words, pointer-parallax depth layers on the pince-nez, edge-blend scrim |
+| Hero A (default, `?hero=a`) | staggered blur-rise entrance, serif-italic accent words, a pince-nez whose lenses magnify the product under them: pointer-driven on desktop, a slow scripted path on phones, still with reduced motion |
+| Hero B (`?hero=b`) | in-page product UI mockup: the app and the phone, a looped sequence (an agent writes, a sub-space appears, the phone asks, the answer goes back); plays only on screen, rests on its last frame with reduced motion |
 | Hero → app | the app tilted back, straightening with scroll (scroll-linked CSS variable) |
 | Band | seamless infinite marquee of giant type |
 | Why | scroll-linked word opacity reveal |

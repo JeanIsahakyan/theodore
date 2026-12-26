@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
-import { usePointerDepth, useScrollProgress, useEscape } from '../hooks';
-import { Glasses, Tile } from '../Mark';
+import { useScrollProgress, useEscape } from '../hooks';
+import { Tile } from '../Mark';
 import { GhostButton, PrimaryButton, Words } from '../ui';
 import { RELEASES_LATEST } from '../links';
 
@@ -103,67 +103,38 @@ export function Nav() {
   );
 }
 
-export function Hero() {
-  const root = useRef<HTMLElement>(null);
-  usePointerDepth(root);
+/** The headline, the line under it, the calls to action: shared by both hero variants. */
+export function HeroText() {
   return (
-    <header
-      id="top"
-      ref={root}
-      className="relative flex min-h-[100svh] flex-col justify-end overflow-x-clip px-5 pb-14 pt-28 sm:px-8 md:pb-20 lg:px-16"
-    >
-      {/* the signature: the pince-nez, big, behind the headline */}
-      <div
-        aria-hidden={false}
-        className="pointer-events-none absolute inset-x-0 top-[9svh] flex justify-center md:top-[7svh] md:justify-end md:-mr-[5vw]"
-        style={{ animation: 'blur-rise 1.8s var(--ease-out) 0.2s both' }}
+    <div className="relative z-10">
+      <h1 className="max-w-[14ch] text-[clamp(2.7rem,6.4vw,5.9rem)] font-normal leading-[0.97] tracking-[-0.05em] text-balance">
+        <Words
+          text="Your agents keep"
+          accent="working after you leave the desk."
+        />
+      </h1>
+      <p
+        className="rise mt-7 max-w-[34rem] text-[16px] leading-relaxed text-fg-60 md:text-[18px]"
+        style={{ ['--i' as string]: 8 }}
       >
-        <Glasses className="w-[118vw] max-w-none md:w-[52vw] md:max-w-[860px]" />
-      </div>
+        Theodore runs Claude Code, Codex and Gemini CLI on your computer, each
+        change in its own space. When an agent needs you, your phone follows
+        along. Then you review the result by meaning.
+      </p>
       <div
-        className="pointer-events-none absolute inset-x-0 bottom-0 h-1/2"
-        style={{
-          background: 'linear-gradient(to top, #07080a 8%, transparent)',
-        }}
-        aria-hidden
-      />
-      <div className="relative z-10 mx-auto w-full max-w-[1320px]">
-        <p
-          className="label rise mb-6 flex items-center gap-3"
-          style={{ ['--i' as string]: 0 }}
-        >
-          <span
-            className="inline-block size-1.5 rounded-full bg-brand-ink"
-            aria-hidden
-          />
-          macOS · Linux · local-first · keyboard-first
-        </p>
-        <h1 className="max-w-[16ch] text-[clamp(2.7rem,7.4vw,6.8rem)] font-normal leading-[0.96] tracking-[-0.05em] text-balance md:max-w-[13ch]">
-          <Words
-            text="Your agents keep"
-            accent="working after you leave the desk."
-            start={1}
-          />
-        </h1>
-        <p
-          className="rise mt-7 max-w-[34rem] text-[16px] leading-relaxed text-fg-60 md:text-[18px]"
-          style={{ ['--i' as string]: 9 }}
-        >
-          Theodore runs Claude Code, Codex and Gemini CLI on your computer, each
-          change in its own space. When an agent needs you, your phone follows
-          along. Then you review the result by meaning.
-        </p>
-        <div
-          className="rise mt-9 flex flex-col items-stretch gap-3 sm:flex-row sm:items-center"
-          style={{ ['--i' as string]: 10 }}
-        >
-          <PrimaryButton href={RELEASES_LATEST}>
-            Download Theodore
-          </PrimaryButton>
-          <GhostButton href="#spaces">See how it works</GhostButton>
-        </div>
+        className="rise mt-9 flex flex-col items-stretch gap-3 sm:flex-row sm:items-center"
+        style={{ ['--i' as string]: 9 }}
+      >
+        <PrimaryButton href={RELEASES_LATEST}>Download Theodore</PrimaryButton>
+        <GhostButton href="#spaces">See how it works</GhostButton>
       </div>
-    </header>
+      <p
+        className="rise mt-5 text-[14px] text-fg-60"
+        style={{ ['--i' as string]: 10 }}
+      >
+        For macOS and Linux. Local-first and keyboard-first.
+      </p>
+    </div>
   );
 }
 

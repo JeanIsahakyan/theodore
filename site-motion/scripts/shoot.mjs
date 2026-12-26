@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import { chromium } from 'playwright';
 
 const url = process.argv[2] ?? 'http://127.0.0.1:4180/';
+const tag = process.argv[3] ? `${process.argv[3]}-` : ''; // e.g. `a`: file names get an a- prefix
 const browser = await chromium.launch({ channel: 'chrome' });
 fs.mkdirSync('screenshots', { recursive: true });
 const dataUrl = (f) => `data:image/png;base64,${fs.readFileSync(f).toString('base64')}`;
@@ -18,7 +19,7 @@ for (const [name, width, height] of [['390', 390, 844], ['1440', 1440, 900]]) {
   page.on('requestfailed', (r) => errors.push('failed ' + r.url()));
   await page.goto(url, { waitUntil: 'networkidle' });
   await page.waitForTimeout(1800);
-  await page.screenshot({ path: `screenshots/first-screen-${name}.png` });
+  await page.screenshot({ path: `screenshots/first-screen-${tag}${name}.png` });
   // A pinned stage cannot be photographed in one tall shot, so walk the page
   // (which fires every reveal) and stack the viewport frames.
   const total = await page.evaluate(() => document.documentElement.scrollHeight);
@@ -60,7 +61,7 @@ for (const [name, width, height] of [['390', 390, 844], ['1440', 1440, 900]]) {
     return `<div style="height:${Math.round(visible)}px;overflow:hidden;position:relative"><img style="position:absolute;bottom:0;left:0;width:${width}px;height:${height}px" src="data:image/png;base64,${f.buf.toString('base64')}"></div>`;
   });
   await stack.setContent(`<body style="margin:0;background:#07080a">${items.join('')}</body>`);
-  await stack.screenshot({ path: `screenshots/fullpage-${name}.png`, fullPage: true });
+  await stack.screenshot({ path: `screenshots/fullpage-${tag}${name}.png`, fullPage: true });
   pages[name] = { total: await stack.evaluate(() => document.documentElement.scrollHeight), width };
   await stack.close();
   await page.close();
@@ -72,7 +73,7 @@ const cols = (name, n, w) => {
   const scale = w / width;
   const colH = Math.ceil((total * scale) / n);
   return Array.from({ length: n }, (_, i) =>
-    `<div style="width:${w}px;height:${colH}px;overflow:hidden;position:relative;border-radius:6px;box-shadow:0 0 0 1px #ffffff22"><img style="position:absolute;left:0;top:${-i * colH}px;width:${w}px" src="${dataUrl(`screenshots/fullpage-${name}.png`)}"></div>`).join('');
+    `<div style="width:${w}px;height:${colH}px;overflow:hidden;position:relative;border-radius:6px;box-shadow:0 0 0 1px #ffffff22"><img style="position:absolute;left:0;top:${-i * colH}px;width:${w}px" src="${dataUrl(`screenshots/fullpage-${tag}${name}.png`)}"></div>`).join('');
 };
 const sheet = await browser.newPage({ viewport: { width: 1600, height: 800 } });
 await sheet.setContent(`<body style="margin:0;padding:32px;width:1536px;background:#07080a;color:#f2f3f5;font:600 28px system-ui">
@@ -80,5 +81,5 @@ await sheet.setContent(`<body style="margin:0;padding:32px;width:1536px;backgrou
   <div style="display:flex;gap:12px;margin-bottom:48px">${cols('1440', 3, 504)}</div>
   <div style="margin-bottom:14px">Phone · 390 px</div>
   <div style="display:flex;gap:12px">${cols('390', 4, 372)}</div></body>`);
-await sheet.screenshot({ path: 'screenshots/overview.png', fullPage: true });
+await sheet.screenshot({ path: `screenshots/overview${tag ? '-' + tag.slice(0, -1) : ''}.png`, fullPage: true });
 await browser.close();

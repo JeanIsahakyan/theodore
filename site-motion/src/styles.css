@@ -198,16 +198,6 @@ button {
   transform: none;
 }
 
-/* ── the pince-nez: the lens stripes drift, very slowly ─────────────── */
-@keyframes stripes {
-  to {
-    transform: translateY(110px);
-  }
-}
-.stripes {
-  animation: stripes 22s linear infinite;
-}
-
 /* ── marquee ────────────────────────────────────────────────────────── */
 @keyframes marquee {
   to {
@@ -253,7 +243,6 @@ button {
     scroll-behavior: auto;
   }
   .rise,
-  .stripes,
   .marquee-track {
     animation: none !important;
   }
