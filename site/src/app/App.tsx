@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { Footer } from '../components/Footer';
+import { useRevealAll } from '../home/hooks';
 import { Nav } from '../components/Nav';
 import { Download } from '../pages/Download';
 import { Home } from '../pages/Home';
@@ -39,17 +40,18 @@ function Page() {
   }
 }
 
-/** Every page but the home sits in the site's nav and footer; the home brings its own. */
+/** One shell for every page: the nav, the page, the footer, on the home's dark. */
 function Shell({ year }: { year: number }) {
   const { path } = useRouter();
-  if (routeFor(path).path === '/') return <Page />;
+  useRevealAll(path);
   return (
-    <div className="flex min-h-svh flex-col">
+    <div className="mh flex min-h-svh flex-col">
       <Nav />
       <main className="flex-1">
         <Page />
       </main>
       <Footer year={year} />
+      <div className="grain" aria-hidden />
     </div>
   );
 }

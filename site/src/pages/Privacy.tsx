@@ -5,22 +5,19 @@
  * (diagnostics), docs/mobile.md (push, kept on the phone). Keep it true when
  * data handling changes.
  */
-import { Container, Prose } from '../components/ui';
+import { Container, PageHead, Prose } from '../components/ui';
 import { CONTACT_EMAIL, DOC } from '../content/links';
 
 export const PRIVACY_EFFECTIVE = 'November 25, 2026';
 
 export function Privacy() {
   return (
-    <div className="py-14 md:py-20">
+    <div className="pt-32 pb-20 md:pt-44 md:pb-28">
       <Container>
-        <h1 className="text-4xl font-semibold tracking-tight md:text-5xl">
-          Privacy policy
-        </h1>
-        <p className="mt-2 text-muted">
+        <PageHead eyebrow="Legal" title="Privacy" accent="policy">
           Theodore, Theodore Code and the Theodore cloud · Effective{' '}
           {PRIVACY_EFFECTIVE}
-        </p>
+        </PageHead>
         <Prose>
           <p>
             Theodore is a desktop app for macOS and Linux that runs AI coding
@@ -185,8 +182,7 @@ export function Privacy() {
             theodore.cloud is a static site served by Cloudflare Pages, which
             keeps ordinary request logs. The download page asks GitHub's API for
             the latest release from your browser, so GitHub sees that request.
-            Your theme choice is kept in your browser's local storage. There are
-            no cookies.
+            There are no cookies.
           </p>
 
           <h2>How long we keep it</h2>

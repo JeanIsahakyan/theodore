@@ -1,5 +1,5 @@
 import { Link } from '../app/router';
-import { Container, Prose } from '../components/ui';
+import { Container, PageHead, Prose } from '../components/ui';
 import {
   CONTACT_EMAIL,
   GITHUB,
@@ -12,12 +12,11 @@ export const TERMS_EFFECTIVE = 'November 21, 2026';
 
 export function Terms() {
   return (
-    <div className="py-14 md:py-20">
+    <div className="pt-32 pb-20 md:pt-44 md:pb-28">
       <Container>
-        <h1 className="text-4xl font-semibold tracking-tight md:text-5xl">
-          Terms of use
-        </h1>
-        <p className="mt-2 text-muted">Effective {TERMS_EFFECTIVE}</p>
+        <PageHead eyebrow="Legal" title="Terms" accent="of use">
+          Effective {TERMS_EFFECTIVE}
+        </PageHead>
         <Prose>
           <p>
             These terms cover the Theodore apps and the hosted Theodore cloud,

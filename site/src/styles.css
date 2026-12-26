@@ -100,17 +100,6 @@ summary {
   transform: scale(0.97);
 }
 
-/* ── the theme toggle: one icon per theme, no script needed to pick ──── */
-.only-dark {
-  display: none;
-}
-.dark .only-dark {
-  display: inline-flex;
-}
-.dark .only-light {
-  display: none;
-}
-
 /* ── product mocks: the desktop's code and diff styles ────────────────── */
 .lines {
   font-family: var(--font-mono);

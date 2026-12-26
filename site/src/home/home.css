@@ -20,6 +20,10 @@
   color: var(--fg);
   overflow-x: clip;
 }
+/* Anchors land below the floating nav. */
+.mh [id] {
+  scroll-margin-top: 6rem;
+}
 /* The page is always dark: no light flash when the scroll bounces. */
 body:has(.mh) {
   background: #07080a;

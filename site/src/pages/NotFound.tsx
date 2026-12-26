@@ -1,13 +1,12 @@
-import { ButtonLink, Container } from '../components/ui';
+import { ButtonLink, Container, PageHead } from '../components/ui';
 
 export function NotFound() {
   return (
-    <div className="py-24">
+    <div className="pt-36 pb-24 md:pt-48">
       <Container className="flex flex-col items-start gap-5">
-        <h1 className="text-4xl font-semibold tracking-tight">
-          Page not found
-        </h1>
-        <p className="text-muted">There is nothing at this address.</p>
+        <PageHead eyebrow="404" title="Page" accent="not found">
+          There is nothing at this address.
+        </PageHead>
         <ButtonLink href="/" tone="primary">
           Back to the start
         </ButtonLink>

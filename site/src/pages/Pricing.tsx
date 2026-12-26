@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { PLANS } from '@plans';
-import { ButtonLink, Container, TextLink } from '../components/ui';
+import { ButtonLink, Container, PageHead, TextLink } from '../components/ui';
+import { CONTACT_EMAIL } from '../content/links';
 import { PRICING_LIVE } from '../pricing/live';
 import {
   bannerText,
@@ -29,7 +30,7 @@ function CheckoutBanner() {
   return (
     <div
       role="status"
-      className="mt-8 rounded-xl bg-default px-4 py-3 text-[15px] shadow-[inset_0_0_0_1px_var(--separator)]"
+      className="glass mt-8 rounded-2xl px-5 py-3.5 text-[15px]"
     >
       {bannerText(result, PLANS.pro.name)}
     </div>
@@ -42,14 +43,17 @@ function PlanCard({ id }: { id: 'free' | 'pro' | 'team' }) {
   const featured = id === 'pro';
   return (
     <div
-      className={`flex flex-col gap-5 rounded-2xl bg-surface p-6 ${featured ? 'shadow-[inset_0_0_0_2px_var(--accent)]' : 'shadow-[inset_0_0_0_1px_var(--separator)]'}`}
+      data-reveal
+      className={`glass flex flex-col gap-5 rounded-[28px] p-7 md:p-8 ${featured ? 'shadow-[inset_0_0_0_1.5px_var(--brand-ink)]' : ''}`}
     >
       <div>
-        <h2 className="text-xl font-semibold">{p.name}</h2>
-        <p className="mt-1 min-h-10 text-[15px] text-ink-2">{TAGLINES[id]}</p>
+        <h2 className="text-[28px] font-normal tracking-[-0.04em]">{p.name}</h2>
+        <p className="accent mt-1 min-h-14 text-[22px] leading-tight">
+          {TAGLINES[id]}
+        </p>
       </div>
       <p className="flex items-baseline gap-2">
-        <span className="text-4xl font-semibold tracking-tight">
+        <span className="text-5xl font-normal tracking-[-0.045em]">
           {price.amount}
         </span>
         <span className="text-[15px] text-ink-2">{price.unit}</span>
@@ -62,6 +66,14 @@ function PlanCard({ id }: { id: 'free' | 'pro' | 'team' }) {
         <ButtonLink href={upgradeUrl(id)} tone="primary">
           Get {p.name}
         </ButtonLink>
+      )}
+      {id !== 'free' && (
+        <a
+          href={`mailto:${CONTACT_EMAIL}?subject=Theodore%20${p.name}`}
+          className="press inline-flex min-h-11 items-center justify-center rounded-full text-[15px] font-medium text-fg-80 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.16)] transition-colors hover:bg-white/8 hover:text-white"
+        >
+          Contact us
+        </a>
       )}
     </div>
   );
@@ -112,15 +124,12 @@ const FAQ: { q: string; a: ReactNode }[] = [
 /** /pricing before plans launch: no prices, no buttons. */
 function ComingSoon() {
   return (
-    <div className="py-14 md:py-20">
+    <div className="pt-32 pb-20 md:pt-44 md:pb-28">
       <Container>
-        <h1 className="text-4xl font-semibold tracking-tight text-balance md:text-5xl">
-          Pricing
-        </h1>
-        <p className="mt-4 max-w-[62ch] text-[18px] leading-relaxed text-ink-2 md:text-xl">
+        <PageHead eyebrow="Plans" title="Pricing">
           Coming soon. Everything local, and your agents on your own Claude,
           Codex or Gemini subscription, are free, forever.
-        </p>
+        </PageHead>
         <p className="mt-6">
           <TextLink href="/download">Download Theodore</TextLink>.
         </p>
@@ -134,15 +143,12 @@ export function Pricing({ live = PRICING_LIVE }: { live?: boolean } = {}) {
   const groups = comparison();
   const columns = plans();
   return (
-    <div className="py-14 md:py-20">
+    <div className="pt-32 pb-20 md:pt-44 md:pb-28">
       <Container>
-        <h1 className="text-4xl font-semibold tracking-tight text-balance md:text-5xl">
-          Pricing
-        </h1>
-        <p className="mt-4 max-w-[62ch] text-[18px] leading-relaxed text-ink-2 md:text-xl">
+        <PageHead eyebrow="Plans" title="Pricing">
           Everything local, and your agents on your own Claude, Codex or Gemini
           subscription, are free, forever. You pay for what runs in our cloud.
-        </p>
+        </PageHead>
         <CheckoutBanner />
 
         <div className="mt-12 grid grid-cols-1 gap-5 md:grid-cols-3">
@@ -151,7 +157,7 @@ export function Pricing({ live = PRICING_LIVE }: { live?: boolean } = {}) {
           ))}
         </div>
 
-        <h2 className="mt-20 text-2xl font-semibold tracking-tight">
+        <h2 className="mt-24 text-[clamp(1.8rem,3.6vw,2.8rem)] font-normal leading-none tracking-[-0.04em]">
           Compare plans
         </h2>
         <div className="mt-6 overflow-x-auto">
@@ -165,7 +171,7 @@ export function Pricing({ live = PRICING_LIVE }: { live?: boolean } = {}) {
                   <th
                     key={p.id}
                     scope="col"
-                    className="px-3 py-3 text-start font-semibold"
+                    className="px-3 py-3 text-start font-medium"
                   >
                     {p.name}
                   </th>
@@ -178,13 +184,13 @@ export function Pricing({ live = PRICING_LIVE }: { live?: boolean } = {}) {
                   <th
                     colSpan={columns.length + 1}
                     scope="colgroup"
-                    className="pt-8 pb-2 text-start text-[13px] font-semibold uppercase tracking-wide text-ink-2"
+                    className="label pt-9 pb-2 text-start font-normal"
                   >
                     {g.title}
                   </th>
                 </tr>
                 {g.rows.map((r) => (
-                  <tr key={r.label} className="border-t border-separator">
+                  <tr key={r.label} className="border-t border-line">
                     <th
                       scope="row"
                       className="py-3 pe-4 text-start font-normal text-ink-2"
@@ -203,14 +209,16 @@ export function Pricing({ live = PRICING_LIVE }: { live?: boolean } = {}) {
           </table>
         </div>
 
-        <h2 className="mt-20 text-2xl font-semibold tracking-tight">
+        <h2 className="mt-24 text-[clamp(1.8rem,3.6vw,2.8rem)] font-normal leading-none tracking-[-0.04em]">
           Questions
         </h2>
         <dl className="mt-6 grid grid-cols-1 gap-8 md:grid-cols-2">
           {FAQ.map((f) => (
             <div key={f.q}>
-              <dt className="text-[17px] font-semibold">{f.q}</dt>
-              <dd className="mt-1.5 max-w-[56ch] text-[15.5px] leading-relaxed text-ink-2">
+              <dt className="text-[18px] font-medium tracking-[-0.02em]">
+                {f.q}
+              </dt>
+              <dd className="mt-2 max-w-[56ch] text-[15.5px] leading-relaxed text-fg-60">
                 {f.a}
               </dd>
             </div>

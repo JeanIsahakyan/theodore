@@ -54,7 +54,8 @@ export function useScrollProgress<T extends HTMLElement>(
 }
 
 /** Adds `.is-in` to every `[data-reveal]` under the document once, as it scrolls in. */
-export function useRevealAll() {
+/** `key` (the route) re-runs it when the page changes. */
+export function useRevealAll(key?: string) {
   useEffect(() => {
     const els = document.querySelectorAll<HTMLElement>('[data-reveal]');
     if (reducedMotion() || typeof IntersectionObserver === 'undefined') {
@@ -73,7 +74,7 @@ export function useRevealAll() {
     );
     els.forEach((e) => io.observe(e));
     return () => io.disconnect();
-  }, []);
+  }, [key]);
 }
 
 /** A pointer position in -1..1 for fine pointers only, written to `--mx` / `--my`. */

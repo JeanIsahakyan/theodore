@@ -9,7 +9,7 @@ import {
 } from '@gravity-ui/icons';
 import { usePageData } from '../app/data';
 import { Link } from '../app/router';
-import { ButtonLink, Container } from '../components/ui';
+import { ButtonLink, Container, PageHead } from '../components/ui';
 import { DOC, RELEASES, RELEASES_LATEST, WEB_APP } from '../content/links';
 import { detectInBrowser, type Platform } from '../download/platform';
 import {
@@ -282,44 +282,42 @@ export function Download() {
     ? [first, ...OPTIONS.filter((o) => o !== first)]
     : OPTIONS;
   return (
-    <div className="py-14 md:py-20">
+    <div className="pt-32 pb-20 md:pt-44 md:pb-28">
       <Container>
-        <div className="max-w-3xl">
-          <h1 className="text-[2.5rem] font-semibold leading-[1.05] tracking-[-0.025em] md:text-6xl">
-            Download Theodore
-          </h1>
-          <p className="mt-4 text-[18px] leading-relaxed text-ink-2 md:text-xl">
-            {release ? (
-              <>
-                Version{' '}
-                <span className="font-medium text-foreground">
-                  {release.version}
-                </span>
-                {release.publishedAt && (
-                  <>, released {formatDate(release.publishedAt)}</>
-                )}
-                . Free, open source, updates itself.
-              </>
-            ) : (
-              <>
-                The latest release is on{' '}
-                <Link
-                  href={RELEASES_LATEST}
-                  className="underline underline-offset-2"
-                >
-                  GitHub
-                </Link>
-                . Free, open source, updates itself.
-              </>
-            )}
-          </p>
-          <p className="mt-3 max-w-[60ch] text-[15px] leading-relaxed text-ink-2">
-            You need git and at least one agent CLI installed and signed in
-            (claude, codex or gemini), and a GitHub account for your pull
-            requests.
-          </p>
-        </div>
-        <ul className="mt-10 grid grid-cols-1 gap-4 md:grid-cols-2">
+        <PageHead eyebrow="Download" title="Download" accent="Theodore">
+          {release ? (
+            <>
+              Version{' '}
+              <span className="font-medium text-foreground">
+                {release.version}
+              </span>
+              {release.publishedAt && (
+                <>, released {formatDate(release.publishedAt)}</>
+              )}
+              . Free, open source, updates itself.
+            </>
+          ) : (
+            <>
+              The latest release is on{' '}
+              <Link
+                href={RELEASES_LATEST}
+                className="underline underline-offset-2"
+              >
+                GitHub
+              </Link>
+              . Free, open source, updates itself.
+            </>
+          )}
+        </PageHead>
+        <p
+          className="rise mt-5 max-w-[60ch] text-[15px] leading-relaxed text-fg-60"
+          style={{ ['--i' as string]: 4 }}
+        >
+          You need git and at least one agent CLI installed and signed in
+          (claude, codex or gemini), and a GitHub account for your pull
+          requests.
+        </p>
+        <ul className="mt-12 grid grid-cols-1 gap-4 md:grid-cols-2">
           {ordered.map((o) => (
             <OptionCard
               key={o.id}
