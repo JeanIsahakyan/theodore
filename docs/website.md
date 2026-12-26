@@ -172,3 +172,9 @@ https://staging.theodore-site-6ni.pages.dev, and https://staging.theodore.cloud
 (a proxied CNAME `staging` → `staging.theodore-site-6ni.pages.dev` in the
 theodore.cloud zone, made by hand: `pages.yml` doesn't create it, so after
 an account move it must be pointed at the new project's pages.dev host). Production (`main`) stays https://theodore.cloud.
+
+## Alternative landing: `site-motion/`
+
+A separate one-page app (own `package.json` and lockfile) built as an
+alternative look for the home page, not deployed and `noindex`. It shares no
+code with `site/` and does not change it; see `site-motion/README.md`.
