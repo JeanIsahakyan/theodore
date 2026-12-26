@@ -9,9 +9,8 @@ site/
   index.html            the template: theme script, favicon, <!--app-head-->, <!--app-html-->
   src/app/              App, the tiny router, routes + meta, head tags, theme (as the desktop's)
   src/pages/            Home, Download, Pricing, Releases, Privacy, Terms, Space (/s/<id>), NotFound
+  src/home/             the home page's sections, nav, footer, hooks and its own scoped CSS (home.css)
   src/pricing/          the /pricing table and formatters, built from the plan catalog (tested)
-  src/demo/             the hero story: an agent asks, the phone answers, a PR opens
-  src/mocks/            product UI built from the app's pieces (chat, review, spaces, phone)
   src/releases/         the changelog's entries: which releases count, a markdown renderer
   src/shared/           LogoArt and Ring, copied from ui/src (no store); colours from @desktop
   src/download/         platform detection, the latest GitHub release
@@ -24,7 +23,7 @@ site/
 
 | Page | Path | Content |
 | --- | --- | --- |
-| Home | `/` | the night band: hero + live demo, trust strip; Spaces, Review, Your phone (each with a live mock), the rest as a list, open source, CTA |
+| Home | `/` | the motion landing, dark whatever the theme, with its own nav and footer (same links as the site's): hero (the app's screenshot under a pince-nez whose lenses magnify it), the app tilted back, the agents band, a scroll-read manifesto, Spaces / Review / Your phone as a pinned stage (stacked below 1024 px and with reduced motion), the rest of the window, plans (what each adds, no numbers; Contact us on Pro and Team is `mailto:hello@theodore.cloud`), CTA |
 | Download | `/download` | the visitor's platform first; every asset of the latest release; iOS / Android / web status |
 | Pricing | `/pricing` | Free / Pro / Team columns and the comparison table, built from the one catalog `cloud/src/plans/contract.ts` (`@plans` alias; never retype a number); FAQ; `?checkout=success\|cancel` shows a banner; Free → Download, Pro / Team → `app.theodore.cloud/upgrade?plan=pro\|team` |
 | Changelog | `/releases` | every app release (`v*` tags, no drafts or pre-releases), newest first, notes rendered from markdown; the newest ten open, older ones folded |
@@ -69,13 +68,17 @@ the page then navigate in place; `/releases` reached that way loads
   adds only `--ink-2` (body text, darker than `--muted`), soft layered
   shadows instead of borders, and the app's `--warning` as the attention
   dot where the agent waits for you.
-- Scenes (`src/demo/useScene.ts`): the hero and the three mocks play when
-  scrolled into view and again when they come back, pause off screen and in
-  a hidden tab, and keep their final frame for the server, no JavaScript
-  and reduced motion. The hero loops (~13 s) from its key frame (the
-  question on the computer, the push on the phone). Motion is transform and
-  opacity (plus one progress ring), ease-out entrances, one short overshoot
-  on things that land.
+- The home (`src/home/`, built with the MotionSites web-builder skill) is
+  its own look: everything is scoped under `.mh` in `home/home.css`, so no
+  other page changes, and `App.tsx` leaves the site's nav and footer out of
+  `/` (the home's carry the same links; the theme toggle is not on the home,
+  which is always dark). Its scroll effects write CSS variables from a
+  passive, rAF-throttled listener (no re-render); reveals hide content only
+  while the `js` class (set in `index.html`) is on `<html>`. Reduced motion:
+  no entrances, marquee or pinning, and the pince-nez rests in a fixed spot;
+  so does it on touch screens. Plans copy has no prices: they stay in
+  `cloud/src/plans/contract.ts` and /pricing. The three product shots in
+  `public/shots/` come from `docs/screenshots/`.
 - Release notes are rendered by `src/releases/markdown.ts`, which escapes
   every string and emits only its own tags; a release whose notes are empty
   or only GitHub's generated "What's Changed" list shows as "Maintenance
@@ -91,7 +94,7 @@ nothing and shows no space data; it says so: "Only devices signed in to
 your organization and trusted by your computer can open it."
 
 ```
-GET /s/<id>  ─▶ public/_redirects: /s/* /s/index.html 200 ─▶ the prerendered shell (src/pages/Space.tsx)
+GET /s/<id>  ─▶ public/_redirects: /s/* /s/ 200 ─▶ the prerendered shell (src/pages/Space.tsx)
   browser ─▶ id from the address (src/space/open.ts: [A-Za-z0-9_-]{1,64}, else "This isn't a space link")
           ─▶ platform (src/download/platform.ts) ─▶ channel (the host: theodore.cloud = production,
              anything else = staging: theodore-staging://, app-staging.theodore.cloud)

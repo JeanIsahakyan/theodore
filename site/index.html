@@ -21,6 +21,10 @@
       media="(prefers-color-scheme: dark)"
     />
     <script>
+      // `js`: the home's scroll reveals hide only while a script runs.
+      document.documentElement.classList.add('js');
+    </script>
+    <script>
       // The theme before the first paint, as the desktop app does: the
       // stored choice, else the system's. Same `.dark` class HeroUI reads.
       (function () {

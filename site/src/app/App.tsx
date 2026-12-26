@@ -39,6 +39,21 @@ function Page() {
   }
 }
 
+/** Every page but the home sits in the site's nav and footer; the home brings its own. */
+function Shell({ year }: { year: number }) {
+  const { path } = useRouter();
+  if (routeFor(path).path === '/') return <Page />;
+  return (
+    <div className="flex min-h-svh flex-col">
+      <Nav />
+      <main className="flex-1">
+        <Page />
+      </main>
+      <Footer year={year} />
+    </div>
+  );
+}
+
 export function App({
   initialPath,
   data,
@@ -49,13 +64,7 @@ export function App({
   return (
     <PageDataContext.Provider value={data}>
       <RouterProvider initialPath={initialPath}>
-        <div className="flex min-h-svh flex-col">
-          <Nav />
-          <main className="flex-1">
-            <Page />
-          </main>
-          <Footer year={data.year} />
-        </div>
+        <Shell year={data.year} />
       </RouterProvider>
     </PageDataContext.Provider>
   );
