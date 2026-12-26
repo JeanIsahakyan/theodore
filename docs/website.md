@@ -176,5 +176,23 @@ an account move it must be pointed at the new project's pages.dev host). Product
 ## Alternative landing: `site-motion/`
 
 A separate one-page app (own `package.json` and lockfile) built as an
-alternative look for the home page, not deployed and `noindex`. It shares no
-code with `site/` and does not change it; see `site-motion/README.md`.
+alternative look for the home page. It shares no code with `site/` and does
+not change it; see `site-motion/README.md`. It is a preview: `noindex` (meta,
+`X-Robots-Tag`, `robots.txt`) with a canonical to https://theodore.cloud/.
+
+```
+push main, site-motion/**    ──▶ pages-motion.yml: checks ──▶ build ──▶ wrangler pages deploy site-motion/dist
+push staging, site-motion/**                                    --project-name theodore-motion --branch <main|staging>
+PR touching site-motion/     ──▶ the same ──▶ --branch <pr branch> ──▶ a "Motion preview:" comment on the PR
+```
+
+| | |
+| --- | --- |
+| Pages project | `theodore-motion`, production branch `main`; the workflow creates it on first deploy ("already exists" is fine) |
+| URLs | `theodore-motion.pages.dev` (main), `staging.theodore-motion.pages.dev` (staging), `<branch>.theodore-motion.pages.dev` (PRs) |
+| Secrets | `CLOUDFLARE_API_TOKEN` (Cloudflare Pages: Edit), `CLOUDFLARE_ACCOUNT_ID`, as `pages.yml` |
+| Not touched | `pages.yml`, the `theodore-site` project, theodore.cloud and its domains |
+
+A push that touches nothing under `site-motion/` deploys nothing. On an
+account move the `.pages.dev` host may carry a suffix, as `theodore-site-6ni`
+does: read the real one from the PR comment.
