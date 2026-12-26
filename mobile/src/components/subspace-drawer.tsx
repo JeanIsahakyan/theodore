@@ -227,6 +227,10 @@ export function SubSpaceDrawer({ children }: { children: ReactNode }) {
     return () => sub.remove();
   }, [open]);
 
+  // A worklet copies what it captures to the UI thread; `Keyboard` is a
+  // class instance it can't copy (it arrives `undefined`), so the call goes
+  // through a function made here, as the left drawer's does.
+  const dismissKeyboard = useCallback(() => Keyboard.dismiss(), []);
   const buzz = useCallback(() => {
     if (process.env.EXPO_OS !== 'web')
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
@@ -240,7 +244,7 @@ export function SubSpaceDrawer({ children }: { children: ReactNode }) {
       })
       .onStart(() => {
         'worklet';
-        scheduleOnRN(Keyboard.dismiss);
+        scheduleOnRN(dismissKeyboard);
       })
       .onChange((e) => {
         'worklet';
@@ -273,7 +277,17 @@ export function SubSpaceDrawer({ children }: { children: ReactNode }) {
         .failOffsetY([-10, 10]);
     }
     return g;
-  }, [buzz, enabled, open, openValue, settle, startX, width, x]);
+  }, [
+    buzz,
+    dismissKeyboard,
+    enabled,
+    open,
+    openValue,
+    settle,
+    startX,
+    width,
+    x,
+  ]);
 
   const scrim = useAnimatedStyle(
     () => ({ opacity: interpolate(x.value, [0, width], [0.32, 0]) }),
