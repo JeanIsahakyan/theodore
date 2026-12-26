@@ -5,12 +5,15 @@ import { HeroText } from './Hero';
 const SRC = '/shots/12-space.webp';
 const ZOOM = 2.3;
 const GAP = 0.3; // between the two lenses, in lens radii
+// Where the glasses rest (fractions of the picture): over the code in the diff, not the chat.
+const REST_X = 0.72;
+const REST_Y = 0.36;
 
 /**
  * Hero A, "reading glasses": the real product (a space: the agent's reply
  * beside its diff) with the pince-nez resting on it. Its two lenses magnify
  * what is under them. On a desktop the glasses follow the pointer; on a phone
- * they drift along a slow scripted path; with reduced motion they sit still.
+ * they rest in a fixed spot, as with reduced motion.
  */
 export function HeroA() {
   const box = useRef<HTMLDivElement>(null);
@@ -21,8 +24,9 @@ export function HeroA() {
     const el = box.current;
     const rg = rig.current;
     if (!el || !rg) return;
-    const still = reducedMotion();
     const fine = matchMedia('(hover: hover) and (pointer: fine)').matches;
+    // Reduced motion and touch screens: static, in the rest spot.
+    const still = reducedMotion() || !fine;
     let W = 0,
       H = 0,
       r = 0;
@@ -49,19 +53,19 @@ export function HeroA() {
       });
     };
 
-    const place = (t: number) => {
+    const place = () => {
       const half = r * (2 + GAP / 2);
       let tx: number, ty: number;
       if (still) {
-        tx = W * 0.6;
-        ty = H * 0.42;
-      } else if (fine && px !== null) {
+        tx = W * REST_X;
+        ty = H * REST_Y;
+      } else if (px !== null) {
         tx = px;
         ty = py;
       } else {
-        // a slow Lissajous, over the chat and the diff in turn
-        tx = W * (0.5 + 0.27 * Math.sin(t / 3400));
-        ty = H * (0.5 + 0.24 * Math.sin(t / 2300 + 1));
+        // the pointer left: glide back to rest
+        tx = W * REST_X;
+        ty = H * REST_Y;
       }
       tx = Math.min(W - half, Math.max(half, tx));
       ty = Math.min(H - r, Math.max(r, ty));
@@ -80,8 +84,8 @@ export function HeroA() {
       });
     };
 
-    const tick = (t: number) => {
-      place(t);
+    const tick = () => {
+      place();
       raf = visible && !still ? requestAnimationFrame(tick) : 0;
     };
     const start = () => {
@@ -89,15 +93,15 @@ export function HeroA() {
     };
 
     measure();
-    gx = W * 0.6;
-    gy = H * 0.42;
-    place(0);
+    gx = W * REST_X;
+    gy = H * REST_Y;
+    place();
     if (still) {
       const ro = new ResizeObserver(() => {
         measure();
-        gx = W * 0.6;
-        gy = H * 0.42;
-        place(0);
+        gx = W * REST_X;
+        gy = H * REST_Y;
+        place();
       });
       ro.observe(el);
       return () => ro.disconnect();
@@ -116,10 +120,8 @@ export function HeroA() {
       py = e.clientY - b.top;
     };
     const leave = () => (px = null);
-    if (fine) {
-      el.addEventListener('pointermove', move);
-      el.addEventListener('pointerleave', leave);
-    }
+    el.addEventListener('pointermove', move);
+    el.addEventListener('pointerleave', leave);
     start();
     return () => {
       cancelAnimationFrame(raf);
@@ -223,7 +225,7 @@ function Rim() {
         {...line}
       />
       <path
-        d={`M1.94 0.7 Q${W / 2} 0.36 ${W - 1.94 + 0}  0.7`.replace('  ', ' ')}
+        d={`M1.94 0.7 Q${W / 2} 0.36 ${W - 1.94} 0.7`}
         strokeWidth="5"
         {...line}
       />
