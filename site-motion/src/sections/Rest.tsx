@@ -3,6 +3,7 @@ import { useScrollProgress } from '../hooks';
 import { Tile } from '../Mark';
 import { Eyebrow, PrimaryButton } from '../ui';
 import {
+  CONTACT_EMAIL,
   DOCS,
   GITHUB,
   LICENSE,
@@ -167,6 +168,22 @@ export function Plans() {
                   </li>
                 ))}
               </ul>
+              {p.name !== 'Free' && (
+                <div className="mt-auto flex flex-wrap items-center gap-x-5 gap-y-2 pt-9">
+                  <a
+                    href={`mailto:${CONTACT_EMAIL}?subject=Theodore%20${p.name}`}
+                    className="btn btn-ghost glass"
+                  >
+                    Contact us
+                  </a>
+                  <a
+                    href={PRICING}
+                    className="inline-flex min-h-11 items-center text-[15px] text-fg-80 underline decoration-white/30 underline-offset-4 hover:text-white hover:decoration-white"
+                  >
+                    See pricing
+                  </a>
+                </div>
+              )}
             </article>
           ))}
         </div>

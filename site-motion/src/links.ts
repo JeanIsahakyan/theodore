@@ -9,3 +9,4 @@ export const PRICING = `${SITE}/pricing`;
 export const PRIVACY = `${SITE}/privacy`;
 export const TERMS = `${SITE}/terms`;
 export const WEB_APP = 'https://app.theodore.cloud';
+export const CONTACT_EMAIL = 'hello@theodore.cloud'; // the same address as site/src/content/links.ts
