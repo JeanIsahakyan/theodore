@@ -67,14 +67,20 @@ import {
   usePending,
 } from '../state/pending';
 import { log, track } from '../telemetry/log';
-import { computerSubTree } from '../fleet/computers';
 import { canSendWith } from '../ui/attachments';
 import { Button, Empty, Notice } from '../ui/kit';
-import { SubSpaces } from '../ui/SubSpaces';
+import {
+  useRegisterContextMeter,
+  useRegisterSpaceTree,
+} from '../state/spaceTree';
+import { contextMeter } from '../ui/contextMeter';
+import { hasSubSpaces, rootState, type TreeSource } from '../ui/spaceTree';
+import { computerSpaceHref, spaceHref } from '../shell/navigate';
 import { subTreeUnder } from '../ui/subSpaceTree';
 import { errorText, refusalCode, spaceTitle } from '../ui/logic';
 import { Glass } from '../ui/native';
 import { MainHeader } from './main-header';
+import { SpaceTools } from './space-tools';
 import { rowOfSubSpaceMessage, sentMs, unmatched } from '../ui/pending';
 import { QuestionCard } from '../ui/QuestionCard';
 import { PendingRow } from '../ui/SpaceChat';
@@ -139,7 +145,10 @@ function ScreenTitle({
   subtitle?: string;
 }) {
   if (root) return <MainHeader title={title} subtitle={subtitle} />;
-  return <Stack.Screen options={{ title }} />;
+  // A sub-space: Back, and the ring and tree button at the right.
+  return (
+    <Stack.Screen options={{ title, headerRight: () => <SpaceTools /> }} />
+  );
 }
 
 /** Its running turn's text so far, with a timer since this screen saw it run. */
@@ -192,15 +201,6 @@ export function RemoteSpaceScreen({
   );
   const mirrors = useFleetState((s) => s.mirrors[parent]?.subSpaces);
   const mirrored = mirrors?.[child];
-  // Its own sub-spaces: from the followed parent's mirror, or from the
-  // computer's list (`list_spaces`).
-  const subs = useMemo(
-    () =>
-      mirrors
-        ? subTreeUnder(child, mirrors)
-        : computerSubTree(computerRows, parent, child),
-    [mirrors, computerRows, parent, child],
-  );
   const connected = useFleetState((s) => s.connection === 'connected');
   const welcomed = useFleetState((s) => s.welcomed);
   // Read state of one space: another one opened in place starts afresh.
@@ -321,6 +321,46 @@ export function RemoteSpaceScreen({
     child;
   const toEnd = useCallback(() => list.current?.scrollToEnd(), []);
   const view = openView({ read, error });
+
+  // The header's ring and the right drawer's whole tree: the followed
+  // space's, or the computer's row the space is in.
+  const context = read?.context;
+  const meter = useMemo(() => contextMeter(context), [context]);
+  useRegisterContextMeter(meter);
+  const tree = useMemo<TreeSource | null>(() => {
+    if (host) {
+      return hasSubSpaces(mirrors)
+        ? {
+            root: parent,
+            rootTitle: spaceTitle(host),
+            rootState: rootState(host.status),
+            current: child,
+            openFrom: parent,
+            rootPath: String(spaceHref(parent)),
+            subs: mirrors ?? {},
+          }
+        : null;
+    }
+    const row = computerRows.find(
+      (r) =>
+        r.hostDevice === parent &&
+        (r.space === child || r.subSpaces.some((s) => s.space === child)),
+    );
+    if (!row) return null;
+    const under = subTreeUnder(row.space, row.subSpaces);
+    return hasSubSpaces(under)
+      ? {
+          root: row.space,
+          rootTitle: row.title || row.space,
+          rootState: rootState(row.status),
+          current: child,
+          openFrom: parent,
+          rootPath: String(computerSpaceHref(parent, row.space)),
+          subs: under,
+        }
+      : null;
+  }, [host, mirrors, computerRows, parent, child]);
+  useRegisterSpaceTree(tree);
 
   if (!hostDevice && !welcomed) {
     // The fleet isn't there yet: nothing says the space is gone.
@@ -445,15 +485,6 @@ export function RemoteSpaceScreen({
         </Text>
       ) : null}
       {read?.error ? <Notice tone="danger">{read.error}</Notice> : null}
-      {hostDevice ? (
-        <SubSpaces
-          root={child}
-          subs={subs}
-          // A followed space's sub-spaces open under it; a computer's under
-          // the computer (`/sub-space/<dev_…>/<id>`).
-          openFrom={host ? parent : hostDevice}
-        />
-      ) : null}
     </View>
   );
   const footer = (

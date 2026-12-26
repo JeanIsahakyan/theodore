@@ -345,6 +345,12 @@ impl Core {
                     .map_err(tool_refusal)?;
                 // Its sub-spaces: a list names top-level spaces only.
                 let v = json(serde_json::to_value(read))?;
+                let context = self
+                    .space_row_any(&local)
+                    .await
+                    .ok()
+                    .and_then(|r| r.context);
+                let v = crate::usecases::fleet_list::with_context(v, context.as_ref());
                 self.fleet_with_sub_tree(&local, v).await
             }
             RemoteOp::AskSpace { space, question } => {

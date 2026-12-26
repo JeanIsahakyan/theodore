@@ -2,6 +2,7 @@
  * What may be shown, and how, mirroring the desktop core
  * (`crates/app/src/usecases/fleet.rs`, `fleet_origin.rs`).
  */
+import { cleanContext } from '../ui/contextMeter';
 import type {
   ConfirmAction,
   FleetMode,
@@ -405,6 +406,8 @@ export function spaceReadOf(
     live: optStr(value.live, READ_TEXT_MAX),
     question: ask && q ? { ask, questions: uiQuestions(q.questions) } : null,
     error: optStr(value.error, 2000),
+    // An older host sends none: no ring.
+    context: cleanContext(value.context),
   };
 }
 

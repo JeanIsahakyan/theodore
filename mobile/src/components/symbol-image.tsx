@@ -43,6 +43,7 @@ import {
   Globe,
   Info,
   Laptop,
+  ListTree,
   LogOut,
   UserX,
   Menu,
@@ -86,6 +87,8 @@ export const SYMBOLS = {
   plus: { sf: 'plus', md: 'add', web: Plus },
   compose: { sf: 'square.and.pencil', md: 'edit_square', web: SquarePen },
   menu: { sf: 'line.3.horizontal', md: 'menu', web: Menu },
+  /** The sub-space tree (the right drawer's button). */
+  tree: { sf: 'list.bullet.indent', md: 'account_tree', web: ListTree },
   bell: { sf: 'bell', md: 'notifications', web: Bell },
   settings: { sf: 'gearshape', md: 'settings', web: Settings },
   devices: {
