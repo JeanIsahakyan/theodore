@@ -6,8 +6,8 @@ prerendered to static HTML and served by Cloudflare Pages.
 
 ```
 site/
-  index.html            the template: theme script, favicon, <!--app-head-->, <!--app-html-->
-  src/app/              App, the tiny router, routes + meta, head tags, theme (as the desktop's)
+  index.html            the template: favicon, <!--app-head-->, <!--app-html-->
+  src/app/              App (the one shell: nav, footer, grain), the tiny router, routes + meta, head tags
   src/pages/            Home, Download, Pricing, Releases, Privacy, Terms, Space (/s/<id>), NotFound
   src/home/             the home page's sections, nav, footer, hooks and its own scoped CSS (home.css)
   src/pricing/          the /pricing table and formatters, built from the plan catalog (tested)
@@ -21,15 +21,15 @@ site/
   deploy/pages.yml      the GitHub Actions workflow, to move into .github/workflows/
 ```
 
-| Page | Path | Content |
-| --- | --- | --- |
-| Home | `/` | the motion landing, dark whatever the theme, with its own nav and footer (same links as the site's): hero (the app's screenshot under a pince-nez whose lenses magnify it), the app tilted back, the agents band, a scroll-read manifesto, Spaces / Review / Your phone as a pinned stage (stacked below 1024 px and with reduced motion), the rest of the window, plans (what each adds, no numbers; Contact us on Pro and Team is `mailto:hello@theodore.cloud`), CTA |
-| Download | `/download` | the visitor's platform first; every asset of the latest release; iOS / Android / web status |
-| Pricing | `/pricing` | Free / Pro / Team columns and the comparison table, built from the one catalog `cloud/src/plans/contract.ts` (`@plans` alias; never retype a number); FAQ; `?checkout=success\|cancel` shows a banner; Free → Download, Pro / Team → `app.theodore.cloud/upgrade?plan=pro\|team` |
-| Changelog | `/releases` | every app release (`v*` tags, no drafts or pre-releases), newest first, notes rendered from markdown; the newest ten open, older ones folded |
-| Privacy | `/privacy` | the privacy policy for the desktop, the phone app and the cloud (the App Store listing links it) |
-| Terms | `/terms` | terms for the open-source apps and the hosted cloud |
-| Space link | `/s/<id>` | "Opening this space in Theodore…": opens the space in the app for the visitor's platform ("Space links" below); `noindex`, not in the sitemap |
+| Page       | Path        | Content                                                                                                                                                                                                                                                                                                                                                                                |
+| ---------- | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Home       | `/`         | the motion landing: hero (the app's screenshot under a pince-nez whose lenses magnify it), the app tilted back, the agents band, a scroll-read manifesto, Spaces / Review / Your phone as a pinned stage (stacked below 1024 px and with reduced motion), the rest of the window, plans (what each adds, no numbers; Contact us on Pro and Team is `mailto:hello@theodore.cloud`), CTA |
+| Download   | `/download` | the visitor's platform first; every asset of the latest release; iOS / Android / web status                                                                                                                                                                                                                                                                                            |
+| Pricing    | `/pricing`  | Free / Pro / Team columns and the comparison table, built from the one catalog `cloud/src/plans/contract.ts` (`@plans` alias; never retype a number); FAQ; `?checkout=success\|cancel` shows a banner; Free → Download, Pro / Team → `app.theodore.cloud/upgrade?plan=pro\|team`                                                                                                       |
+| Changelog  | `/releases` | every app release (`v*` tags, no drafts or pre-releases), newest first, notes rendered from markdown; the newest ten open, older ones folded                                                                                                                                                                                                                                           |
+| Privacy    | `/privacy`  | the privacy policy for the desktop, the phone app and the cloud (the App Store listing links it)                                                                                                                                                                                                                                                                                       |
+| Terms      | `/terms`    | terms for the open-source apps and the hosted cloud                                                                                                                                                                                                                                                                                                                                    |
+| Space link | `/s/<id>`   | "Opening this space in Theodore…": opens the space in the app for the visitor's platform ("Space links" below); `noindex`, not in the sitemap                                                                                                                                                                                                                                          |
 
 ## Build
 
@@ -60,19 +60,15 @@ the page then navigate in place; `/releases` reached that way loads
 - `@desktop/*` is `ui/src/*`: only pure modules (today `ui/logoColors.ts`).
   Presentational pieces with store or Tauri imports are copied into
   `src/shared/` with a note saying where from.
-- The theme is the desktop's rule: `theodore-theme` in localStorage, else
-  the system; the `.dark` class HeroUI reads, applied by an inline script
-  before the first paint.
-- The look is the desktop's: HeroUI's tokens (background, surfaces,
-  separators, greys, the accent and its buttons), light or dark. The site
-  adds only `--ink-2` (body text, darker than `--muted`), soft layered
-  shadows instead of borders, and the app's `--warning` as the attention
-  dot where the agent waits for you.
-- The home (`src/home/`, built with the MotionSites web-builder skill) is
-  its own look: everything is scoped under `.mh` in `home/home.css`, so no
-  other page changes, and `App.tsx` leaves the site's nav and footer out of
-  `/` (the home's carry the same links; the theme toggle is not on the home,
-  which is always dark). Its scroll effects write CSS variables from a
+- The whole site is dark, with no theme toggle: `<html class="dark">` is
+  permanent, so HeroUI's tokens are dark everywhere and the home's look
+  (`.mh` in `home/home.css`) is the one design. Every page renders inside
+  the same shell (`App.tsx`: `Nav`, `Footer`, grain). Page heads use
+  `PageHead` (mono eyebrow, big title with a serif-italic accent); long
+  text (Privacy, Terms, release notes) uses `Prose`, ~68ch, no effects.
+- The home (`src/home/`, built with the MotionSites web-builder skill)
+  is scoped under `.mh` in `home/home.css`, which wraps every page.
+  Its scroll effects write CSS variables from a
   passive, rAF-throttled listener (no re-render); reveals hide content only
   while the `js` class (set in `index.html`) is on `<html>`. Reduced motion:
   no entrances, marquee or pinning, and the pince-nez rests in a fixed spot;
@@ -114,10 +110,10 @@ after it mounts, so hydration matches whatever the id is. The route is
 as is; `public/_headers` gives both `Content-Type: application/json` — the
 Apple file has no extension):
 
-| File | Names | Paths |
-| --- | --- | --- |
-| `/.well-known/apple-app-site-association` | `J33CB2C73P.app.theodore.mobile` (team + the bundle id in `mobile/app.json`) | `/s/*` |
-| `/.well-known/assetlinks.json` | package `app.theodore.mobile`, its signing certificate's SHA-256 | all (`handle_all_urls`; the intent filter limits it to `/s/`) |
+| File                                      | Names                                                                        | Paths                                                         |
+| ----------------------------------------- | ---------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| `/.well-known/apple-app-site-association` | `J33CB2C73P.app.theodore.mobile` (team + the bundle id in `mobile/app.json`) | `/s/*`                                                        |
+| `/.well-known/assetlinks.json`            | package `app.theodore.mobile`, its signing certificate's SHA-256             | all (`handle_all_urls`; the intent filter limits it to `/s/`) |
 
 The Android fingerprint is **a placeholder until the owner fills it in**
 (`PLACEHOLDER_ANDROID_SIGNING_CERT_SHA256_REPLACE_ME`): the signing key
@@ -137,13 +133,13 @@ push main, site/** ──▶ pages.yml: checks ──▶ build ──▶ wrangle
 PR touching site/  ──▶ the same ──▶ --branch <pr branch> ──▶ a preview URL, commented on the PR
 ```
 
-| | |
-| --- | --- |
-| Pages project | `theodore-site`, production branch `main` |
-| Domains | `theodore.cloud`, `www.theodore.cloud` (custom domains on the project; `theodore-site-6ni.pages.dev` stays: the plain `theodore-site.pages.dev` belongs to the old shared account, docs/cloud.md "Accounts") |
-| Secrets | `CLOUDFLARE_API_TOKEN` (Cloudflare Pages: Edit), `CLOUDFLARE_ACCOUNT_ID`, as `cloud.yml` |
-| Headers | `public/_headers`: immutable cache for `/assets`, nosniff, referrer policy, no framing; `application/json` for the two `.well-known` files |
-| Rewrites | `public/_redirects`: `/s/*` to the space link shell, status 200 |
+|               |                                                                                                                                                                                                              |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Pages project | `theodore-site`, production branch `main`                                                                                                                                                                    |
+| Domains       | `theodore.cloud`, `www.theodore.cloud` (custom domains on the project; `theodore-site-6ni.pages.dev` stays: the plain `theodore-site.pages.dev` belongs to the old shared account, docs/cloud.md "Accounts") |
+| Secrets       | `CLOUDFLARE_API_TOKEN` (Cloudflare Pages: Edit), `CLOUDFLARE_ACCOUNT_ID`, as `cloud.yml`                                                                                                                     |
+| Headers       | `public/_headers`: immutable cache for `/assets`, nosniff, referrer policy, no framing; `application/json` for the two `.well-known` files                                                                   |
+| Rewrites      | `public/_redirects`: `/s/*` to the space link shell, status 200                                                                                                                                              |
 
 The workflow file is `.github/workflows/pages.yml`; it belongs at
 `.github/workflows/pages.yml` (a token without the `workflow` scope can't

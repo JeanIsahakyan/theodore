@@ -49,7 +49,11 @@ export function RouterProvider({
     window.history.pushState(null, '', url);
     window.dispatchEvent(new Event(NAVIGATE_EVENT));
     if (url.hash) {
-      document.getElementById(url.hash.slice(1))?.scrollIntoView();
+      // The page may be rendering after the event: look again next frame.
+      const id = decodeURIComponent(url.hash.slice(1));
+      const go = () => document.getElementById(id)?.scrollIntoView();
+      go();
+      requestAnimationFrame(() => requestAnimationFrame(go));
     } else {
       window.scrollTo(0, 0);
     }
