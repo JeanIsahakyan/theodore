@@ -94,7 +94,7 @@ nothing and shows no space data; it says so: "Only devices signed in to
 your organization and trusted by your computer can open it."
 
 ```
-GET /s/<id>  ─▶ public/_redirects: /s/* /s/index.html 200 ─▶ the prerendered shell (src/pages/Space.tsx)
+GET /s/<id>  ─▶ public/_redirects: /s/* /s/ 200 ─▶ the prerendered shell (src/pages/Space.tsx)
   browser ─▶ id from the address (src/space/open.ts: [A-Za-z0-9_-]{1,64}, else "This isn't a space link")
           ─▶ platform (src/download/platform.ts) ─▶ channel (the host: theodore.cloud = production,
              anything else = staging: theodore-staging://, app-staging.theodore.cloud)
