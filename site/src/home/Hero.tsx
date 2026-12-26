@@ -1,15 +1,18 @@
 import { useRef, useState } from 'react';
-import { useScrollProgress, useEscape } from '../hooks';
-import { Tile } from '../Mark';
-import { GhostButton, PrimaryButton, Words } from '../ui';
-import { RELEASES_LATEST } from '../links';
+import { useScrollProgress, useEscape } from './hooks';
+import { LogoArt } from '../shared/LogoArt';
+import { GhostButton, PrimaryButton, Words } from './bits';
+import { Link } from '../app/router';
+import { DOCS } from '../content/links';
 
-const LINKS = [
+const LINKS: readonly (readonly [string, string])[] = [
   ['Spaces', '#spaces'],
   ['Review', '#review'],
   ['Phone', '#phone'],
   ['Plans', '#plans'],
-] as const;
+  ['Changelog', '/releases'],
+  ['Docs', DOCS],
+];
 
 export function Nav() {
   const [open, setOpen] = useState(false);
@@ -18,41 +21,41 @@ export function Nav() {
     <nav
       aria-label="Main"
       className="fixed inset-x-0 top-0 z-50 flex justify-center px-4 pt-4 md:pt-5"
-      style={{ animation: 'fade-down 0.8s var(--ease-out) both' }}
+      style={{}}
     >
       <div
         className="glass relative flex w-full max-w-[860px] items-center justify-between rounded-full py-2 pl-3 pr-2"
         style={{ background: 'rgb(13 15 18 / 0.86)' }}
       >
-        <a
+        <Link
           href="#top"
           className="flex items-center gap-2.5 rounded-full pr-2"
           aria-label="Theodore, top of the page"
         >
-          <Tile size={32} className="rounded-[9px]" />
+          <LogoArt size={32} className="rounded-[9px]" />
           <span className="text-[15px] font-medium tracking-[-0.02em]">
             Theodore
           </span>
-        </a>
+        </Link>
         <ul className="hidden items-center gap-1 md:flex">
           {LINKS.map(([label, href]) => (
             <li key={href}>
-              <a
+              <Link
                 href={href}
                 className="rounded-full px-4 py-2 text-[14px] text-fg-80 transition-colors hover:bg-white/10 hover:text-white"
               >
                 {label}
-              </a>
+              </Link>
             </li>
           ))}
         </ul>
         <div className="flex items-center gap-1">
-          <a
-            href={RELEASES_LATEST}
+          <Link
+            href="/download"
             className="inline-flex min-h-11 items-center rounded-full bg-[#f2f3f5] px-5 text-[14px] font-medium text-[#07080a] transition-transform active:scale-[0.97]"
           >
             Download
-          </a>
+          </Link>
           <button
             type="button"
             className="grid size-11 place-items-center rounded-full md:hidden"
@@ -87,13 +90,13 @@ export function Nav() {
           >
             {LINKS.map(([label, href]) => (
               <li key={href}>
-                <a
+                <Link
                   href={href}
                   onClick={() => setOpen(false)}
                   className="flex min-h-12 items-center rounded-2xl px-4 text-[16px] hover:bg-white/10"
                 >
                   {label}
-                </a>
+                </Link>
               </li>
             ))}
           </ul>
@@ -103,7 +106,7 @@ export function Nav() {
   );
 }
 
-/** The headline, the line under it, the calls to action: shared by both hero variants. */
+/** The headline, the line under it, the calls to action: shared by the hero. */
 export function HeroText() {
   return (
     <div className="relative z-10">
@@ -125,7 +128,7 @@ export function HeroText() {
         className="rise mt-9 flex flex-col items-stretch gap-3 sm:flex-row sm:items-center"
         style={{ ['--i' as string]: 9 }}
       >
-        <PrimaryButton href={RELEASES_LATEST}>Download Theodore</PrimaryButton>
+        <PrimaryButton href="/download">Download Theodore</PrimaryButton>
         <GhostButton href="#spaces">See how it works</GhostButton>
       </div>
       <p

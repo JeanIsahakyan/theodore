@@ -1,18 +1,16 @@
 import { useRef } from 'react';
-import { useScrollProgress } from '../hooks';
-import { Tile } from '../Mark';
-import { Eyebrow, PrimaryButton } from '../ui';
+import { useScrollProgress } from './hooks';
+import { LogoArt } from '../shared/LogoArt';
+import { Eyebrow, PrimaryButton } from './bits';
+import { Link } from '../app/router';
 import {
+  CLOUD_LICENSE,
   CONTACT_EMAIL,
-  DOCS,
   GITHUB,
   LICENSE,
-  PRICING,
-  PRIVACY,
-  RELEASES_LATEST,
-  TERMS,
   WEB_APP,
-} from '../links';
+} from '../content/links';
+import { PRICING_LIVE } from '../pricing/live';
 
 /** What the window holds besides the three chapters (README "What works today"). */
 const MORE = [
@@ -176,27 +174,31 @@ export function Plans() {
                   >
                     Contact us
                   </a>
-                  <a
-                    href={PRICING}
-                    className="inline-flex min-h-11 items-center text-[15px] text-fg-80 underline decoration-white/30 underline-offset-4 hover:text-white hover:decoration-white"
-                  >
-                    See pricing
-                  </a>
+                  {PRICING_LIVE && (
+                    <Link
+                      href="/pricing"
+                      className="inline-flex min-h-11 items-center text-[15px] text-fg-80 underline decoration-white/30 underline-offset-4 hover:text-white hover:decoration-white"
+                    >
+                      See pricing
+                    </Link>
+                  )}
                 </div>
               )}
             </article>
           ))}
         </div>
-        <p className="mt-8 text-[15px] text-fg-60" data-reveal>
-          Exact prices and limits are on{' '}
-          <a
-            href={PRICING}
-            className="text-fg underline decoration-white/30 underline-offset-4 hover:decoration-white"
-          >
-            theodore.cloud/pricing
-          </a>
-          .
-        </p>
+        {PRICING_LIVE && (
+          <p className="mt-8 text-[15px] text-fg-60" data-reveal>
+            Exact prices and limits are on the{' '}
+            <Link
+              href="/pricing"
+              className="text-fg underline decoration-white/30 underline-offset-4 hover:decoration-white"
+            >
+              pricing page
+            </Link>
+            .
+          </p>
+        )}
       </div>
     </section>
   );
@@ -217,18 +219,16 @@ export function Close() {
         className="relative z-10 mx-auto flex max-w-[1320px] flex-col items-start gap-8"
         data-reveal
       >
-        <Tile size={72} className="rounded-[20px]" />
+        <LogoArt size={72} className="rounded-[20px]" />
         <h2 className="max-w-[14ch] text-[clamp(2.4rem,7vw,6.4rem)] font-normal leading-[0.96] tracking-[-0.05em] text-balance">
           Let the agents work.{' '}
           <span className="accent">You decide what ships.</span>
         </h2>
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-          <PrimaryButton href={RELEASES_LATEST}>
-            Download Theodore
-          </PrimaryButton>
-          <a href={WEB_APP} className="btn btn-ghost glass">
+          <PrimaryButton href="/download">Download Theodore</PrimaryButton>
+          <Link href={WEB_APP} className="btn btn-ghost glass">
             Open the web app
-          </a>
+          </Link>
         </div>
         <p className="text-[14px] text-fg-60">
           macOS (Apple Silicon) and Linux (x86_64, aarch64). It updates itself.
@@ -252,42 +252,38 @@ export function Close() {
   );
 }
 
-export function Footer() {
+/** The same links as the site's footer (components/Footer.tsx), in this page's dark. */
+export function Footer({ year }: { year: number }) {
   const links = [
-    ['GitHub', GITHUB],
-    ['Docs', DOCS],
-    ['Releases', RELEASES_LATEST],
-    ['Pricing', PRICING],
-    ['Privacy', PRIVACY],
-    ['Terms', TERMS],
-    ['License', LICENSE],
-  ] as const;
+    { href: '/download', label: 'Download' },
+    ...(PRICING_LIVE ? [{ href: '/pricing', label: 'Pricing' }] : []),
+    { href: '/releases', label: 'Changelog' },
+    { href: GITHUB, label: 'GitHub' },
+    { href: LICENSE, label: 'MIT License' },
+    { href: CLOUD_LICENSE, label: 'Cloud license (FSL)' },
+    { href: '/privacy', label: 'Privacy' },
+    { href: '/terms', label: 'Terms' },
+  ];
   return (
-    <footer className="relative z-10 border-t border-line bg-[#07080a] px-5 py-10 sm:px-8 lg:px-16">
+    <footer className="relative z-10 border-t border-line bg-[#07080a] px-5 pt-10 sm:px-8 lg:px-16 [padding-bottom:calc(2.5rem+env(safe-area-inset-bottom))]">
       <div className="mx-auto flex max-w-[1320px] flex-col gap-6 md:flex-row md:items-center md:justify-between">
-        <p className="text-[14px] text-fg-60">
-          An alternative landing page for Theodore, built as a preview. The site
-          is{' '}
-          <a
-            href="https://theodore.cloud"
-            className="text-fg underline decoration-white/30 underline-offset-4"
-          >
-            theodore.cloud
-          </a>
-          .
-        </p>
-        <ul className="flex flex-wrap gap-x-6 gap-y-2 text-[14px]">
-          {links.map(([l, h]) => (
-            <li key={l}>
-              <a
-                href={h}
-                className="inline-flex min-h-11 items-center text-fg-80 hover:text-white"
-              >
-                {l}
-              </a>
-            </li>
-          ))}
-        </ul>
+        <span className="inline-flex items-center gap-2 text-[14px] text-fg-60">
+          <LogoArt size={18} />© {year} Theodore
+        </span>
+        <nav aria-label="Footer">
+          <ul className="flex flex-wrap gap-x-6 gap-y-1 text-[14px]">
+            {links.map((l) => (
+              <li key={l.href}>
+                <Link
+                  href={l.href}
+                  className="inline-flex min-h-11 items-center text-fg-80 hover:text-white"
+                >
+                  {l.label}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </nav>
       </div>
     </footer>
   );

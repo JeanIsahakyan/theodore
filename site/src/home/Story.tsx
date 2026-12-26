@@ -1,6 +1,6 @@
 import { useRef, useSyncExternalStore, type ReactNode } from 'react';
-import { reducedMotion, useScrollProgress } from '../hooks';
-import { Eyebrow } from '../ui';
+import { reducedMotion, useScrollProgress } from './hooks';
+import { Eyebrow } from './bits';
 
 /** The agents Theodore runs, as a giant band. Text only: the names are the claim. */
 export function Marquee() {

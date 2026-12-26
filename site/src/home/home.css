@@ -1,77 +1,41 @@
-@import 'tailwindcss';
-@import '@fontsource-variable/geist';
-@import '@fontsource-variable/geist-mono';
-@import '@fontsource/instrument-serif/400-italic.css';
-
-/* First rule: the page colour on html and body, so nothing flashes white. */
-html,
-body {
-  background: #07080a;
-  color: #f2f3f5;
-}
-
-:root {
+/*
+ * The home page's own look (src/home/): a dark, cinematic page. Everything is
+ * scoped under `.mh` (the page's root), so no other page is touched. The
+ * tokens below live on `.mh` too; Tailwind reads them through `@theme inline`
+ * in styles.css.
+ */
+.mh {
   /* The brand: the app icon's blue (ui/src/ui/logoColors.ts, production). */
   --brand: #3f86d6;
-  --brand-deep: #0c5bc0;
-  --brand-ink: #8dbbf0; /* the brand, lifted for text on the dark page: 9:1 */
-  --bg: #07080a;
-  --bg-2: #0d0f12;
+  --brand-ink: #8dbbf0; /* the brand, lifted for text on this dark page */
+  --mh-bg: #07080a;
   --fg: #f2f3f5;
   --fg-80: rgb(242 243 245 / 0.8);
   --fg-60: rgb(242 243 245 / 0.64);
   --fg-40: rgb(242 243 245 / 0.46);
   --line: rgb(242 243 245 / 0.1);
-  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-reveal: cubic-bezier(0.25, 0.1, 0.25, 1);
-  --font-sans: 'Geist Variable', ui-sans-serif, system-ui, sans-serif;
-  --font-mono: 'Geist Mono Variable', ui-monospace, Menlo, monospace;
-  --font-serif: 'Instrument Serif', 'Iowan Old Style', Georgia, serif;
-}
-
-@theme inline {
-  --font-sans: var(--font-sans);
-  --font-mono: var(--font-mono);
-  --font-serif: var(--font-serif);
-  --color-brand: var(--brand);
-  --color-brand-ink: var(--brand-ink);
-  --color-fg-80: var(--fg-80);
-  --color-fg-60: var(--fg-60);
-  --color-fg-40: var(--fg-40);
-  --color-line: var(--line);
-  --color-bg-2: var(--bg-2);
-  --ease-out: var(--ease-out);
-}
-
-html {
-  -webkit-text-size-adjust: 100%;
-  -webkit-tap-highlight-color: transparent;
-  scroll-behavior: smooth;
+  --mh-serif: 'Instrument Serif', 'Iowan Old Style', Georgia, serif;
+  background: var(--mh-bg);
+  color: var(--fg);
   overflow-x: clip;
 }
-body {
-  font-family: var(--font-sans);
-  font-feature-settings: 'ss01', 'tnum';
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-  overflow-x: clip;
+/* The page is always dark: no light flash when the scroll bounces. */
+body:has(.mh) {
+  background: #07080a;
 }
-::selection {
+.mh ::selection {
   background: rgb(63 134 214 / 0.38);
   color: #fff;
 }
-:focus-visible {
+.mh :focus-visible {
   outline: 2px solid var(--brand-ink);
   outline-offset: 3px;
   border-radius: 6px;
 }
-a,
-button {
-  touch-action: manipulation;
-}
 
 /* ── one material: the glass of the nav, chips and cards ────────────── */
-.glass {
+.mh .glass {
   background: rgb(255 255 255 / 0.06);
   backdrop-filter: blur(18px) saturate(1.4);
   -webkit-backdrop-filter: blur(18px) saturate(1.4);
@@ -82,7 +46,7 @@ button {
 }
 
 /* ── buttons: pills; primary is solid and inverse ───────────────────── */
-.btn {
+.mh .btn {
   display: inline-flex;
   align-items: center;
   gap: 10px;
@@ -96,24 +60,24 @@ button {
     transform 0.2s var(--ease-out),
     background-color 0.2s;
 }
-.btn:active {
+.mh .btn:active {
   transform: scale(0.97);
 }
-.btn-primary {
+.mh .btn-primary {
   background: #f2f3f5;
   color: #07080a;
 }
-.btn-primary:hover {
+.mh .btn-primary:hover {
   background: #fff;
 }
-.btn-ghost {
+.mh .btn-ghost {
   padding-right: 24px;
   color: var(--fg);
 }
-.btn-ghost:hover {
+.mh .btn-ghost:hover {
   background: rgb(255 255 255 / 0.12);
 }
-.btn .chip {
+.mh .btn .chip {
   display: grid;
   place-items: center;
   width: 34px;
@@ -123,12 +87,12 @@ button {
   color: #f2f3f5;
   transition: transform 0.3s var(--ease-out);
 }
-.btn:hover .chip {
+.mh .btn:hover .chip {
   transform: rotate(-45deg);
 }
 
 /* ── labels: mono, tracked, quiet ───────────────────────────────────── */
-.label {
+.mh .label {
   font-family: var(--font-mono);
   font-size: 12px;
   line-height: 1.2;
@@ -138,8 +102,8 @@ button {
 }
 
 /* ── serif italic accent words ──────────────────────────────────────── */
-.accent {
-  font-family: var(--font-serif);
+.mh .accent {
+  font-family: var(--mh-serif);
   font-style: italic;
   font-weight: 400;
   letter-spacing: -0.02em;
@@ -147,7 +111,7 @@ button {
 }
 
 /* ── grain: unifies the flat dark and kills banding ─────────────────── */
-.grain {
+.mh .grain {
   position: fixed;
   inset: 0;
   z-index: 100;
@@ -158,7 +122,7 @@ button {
 }
 
 /* ── entrance: staggered blur-rise, plays once on load ──────────────── */
-@keyframes blur-rise {
+@keyframes mh-blur-rise {
   from {
     opacity: 0;
     transform: translate3d(0, 28px, 0);
@@ -170,11 +134,7 @@ button {
     filter: blur(0);
   }
 }
-.rise {
-  animation: blur-rise 0.9s var(--ease-out) both;
-  animation-delay: calc(0.15s + var(--i, 0) * 0.1s);
-}
-@keyframes fade-down {
+@keyframes mh-fade-down {
   from {
     opacity: 0;
     transform: translate3d(0, -14px, 0);
@@ -184,34 +144,41 @@ button {
     transform: none;
   }
 }
+.mh .rise {
+  animation: mh-blur-rise 0.9s var(--ease-out) both;
+  animation-delay: calc(0.15s + var(--i, 0) * 0.1s);
+}
+.mh .nav-in {
+  animation: mh-fade-down 0.8s var(--ease-out) both;
+}
 
-/* ── scroll reveal: hidden only while JS runs, so nothing is lost without it ── */
-.js [data-reveal] {
+/* ── scroll reveal: hidden only while JS runs (the `js` class on <html>) ── */
+.js .mh [data-reveal] {
   opacity: 0;
   transform: translate3d(0, var(--y, 28px), 0);
   transition:
     opacity 0.8s var(--ease-reveal) var(--d, 0s),
     transform 0.8s var(--ease-reveal) var(--d, 0s);
 }
-.js [data-reveal].is-in {
+.js .mh [data-reveal].is-in {
   opacity: 1;
   transform: none;
 }
 
 /* ── marquee ────────────────────────────────────────────────────────── */
-@keyframes marquee {
+@keyframes mh-marquee {
   to {
     transform: translate3d(-50%, 0, 0);
   }
 }
-.marquee-track {
+.mh .marquee-track {
   display: flex;
   width: max-content;
-  animation: marquee 38s linear infinite;
+  animation: mh-marquee 38s linear infinite;
 }
 
 /* ── manifesto: each word's opacity is a function of the scroll ─────── */
-.mword {
+.mh .mword {
   opacity: clamp(
     0.16,
     calc(0.16 + (var(--p, 0) * (var(--n) + 3) - var(--i))),
@@ -221,37 +188,35 @@ button {
 
 /* ── chapters: crossfade by the pinned runway's progress; chapter c is
    centred at q = c (q = 2p), full over ±0.42, gone at ±0.62 ──────────── */
-.pin {
+.mh .pin {
   --q: calc(var(--p, 0) * 2);
 }
-.chapter,
-.chapter-tick {
+.mh .chapter,
+.mh .chapter-tick {
   --d: calc(var(--q) - var(--c));
   --a: clamp(0, calc((0.62 - max(var(--d), var(--d) * -1)) * 5), 1);
 }
-.chapter {
+.mh .chapter {
   opacity: var(--a);
   transform: translate3d(0, calc((1 - var(--a)) * 26px), 0);
 }
-.chapter-tick {
+.mh .chapter-tick {
   opacity: calc(0.28 + var(--a) * 0.72);
   color: var(--fg);
 }
 
 @media (prefers-reduced-motion: reduce) {
-  html {
-    scroll-behavior: auto;
-  }
-  .rise,
-  .marquee-track {
+  .mh .rise,
+  .mh .nav-in,
+  .mh .marquee-track {
     animation: none !important;
   }
-  .js [data-reveal] {
+  .js .mh [data-reveal] {
     opacity: 1;
     transform: none;
     transition: none;
   }
-  .mword {
+  .mh .mword {
     opacity: 1;
   }
 }

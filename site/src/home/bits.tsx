@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { Link } from '../app/router';
 
 export function Arrow({ className = '' }: { className?: string }) {
   return (
@@ -27,12 +28,12 @@ export function PrimaryButton({
   children: ReactNode;
 }) {
   return (
-    <a href={href} className="btn btn-primary">
+    <Link href={href} className="btn btn-primary">
       {children}
       <span className="chip">
         <Arrow />
       </span>
-    </a>
+    </Link>
   );
 }
 
@@ -44,9 +45,9 @@ export function GhostButton({
   children: ReactNode;
 }) {
   return (
-    <a href={href} className="btn btn-ghost glass">
+    <Link href={href} className="btn btn-ghost glass">
       {children}
-    </a>
+    </Link>
   );
 }
 

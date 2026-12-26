@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { reducedMotion } from '../hooks';
+import { reducedMotion } from './hooks';
 import { HeroText } from './Hero';
 
 const SRC = '/shots/12-space.webp';
